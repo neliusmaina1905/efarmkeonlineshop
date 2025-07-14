@@ -1,0 +1,229 @@
+// pages/products/[id].js
+import Head from 'next/head'
+import Link from 'next/link'
+import { useState, useEffect, useContext } from 'react'
+import { useRouter } from 'next/router'
+import { AuthContext } from '../../context/AuthContext'
+import getNearestHub, { MAX_BY_HUB } from '../../lib/getNearestHub'
+
+export default function ProductDetail({ product }) {
+  if (!product) return null
+
+  const { user } = useContext(AuthContext)
+  const router = useRouter()
+  const CART_KEY = 'efarmerke_cart'
+
+  // store only primitives:
+  const [hubName,    setHubName]    = useState('') // string
+  const [distanceKm, setDistanceKm] = useState(0)  // number
+  const [maxGoats,   setMaxGoats]   = useState(1)
+
+  const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
+  const [quantity,      setQuantity]      = useState(1)
+
+  // on mount, fetch and unpack nearest‐hub info
+  useEffect(() => {
+    getNearestHub()
+      .then(({ hub, distKm }) => {
+        setHubName(hub)
+        setDistanceKm(distKm)
+        setMaxGoats(MAX_BY_HUB[hub] ?? 1)
+      })
+      .catch(() => {
+        // fallback
+        setHubName('')
+        setDistanceKm(0)
+        setMaxGoats(1)
+      })
+  }, [])
+
+  const isReserved =
+    !!reservedUntil && new Date(reservedUntil).getTime() > Date.now()
+
+  async function addToCart() {
+    if (typeof window === 'undefined') return
+
+    // require signin
+    if (!user) {
+      const next = encodeURIComponent(`/products/${product._id}`)
+      return router.push(`/signin?next=${next}`)
+    }
+
+    // enforce per-hub limit
+    if (quantity > maxGoats) {
+      return alert(`Max ${maxGoats} goats allowed (nearest hub: ${hubName}).`)
+    }
+
+    // update local cart
+    const raw  = localStorage.getItem(CART_KEY) || '[]'
+    const cart = JSON.parse(raw)
+    const idx  = cart.findIndex(i => i.id === product._id)
+
+    if (idx > -1) {
+      cart[idx].quantity = Math.min(maxGoats, cart[idx].quantity + quantity)
+    } else {
+      cart.push({
+        id:       product._id,
+        name:     product.name,
+        price:    product.price,
+        image:    product.images?.[0] || '',
+        quantity,
+      })
+    }
+
+    localStorage.setItem(CART_KEY, JSON.stringify(cart))
+
+    // reserve server‐side
+    try {
+      const res = await fetch('/api/products/reserve', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ id: product._id, expiresIn: 300 }),
+      })
+      if (res.ok) {
+        const { reservedUntil: iso } = await res.json()
+        setReservedUntil(iso)
+      }
+    } catch (err) {
+      console.error('reserve failed', err)
+    }
+
+    alert(`Added ${quantity} goat(s) to cart—and reserved for 5 minutes!`)
+  }
+
+  return (
+    <>
+      <Head>
+        <title>{product.name} • EfarmerKE</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+      </Head>
+
+      <div className="container py-4">
+        <Link href="/products" legacyBehavior>
+          <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
+        </Link>
+
+        {/* only render once we have strings/numbers */}
+        {hubName && (
+          <p className="text-muted mb-3">
+            Nearest hub: <strong>{hubName}</strong> —{' '}
+            {distanceKm.toFixed(1)} km away &ndash; max{' '}
+            <strong>{maxGoats}</strong> goats
+          </p>
+        )}
+
+        <div className="row g-4">
+          <div className="col-md-6">
+            <div
+              id="prodCarousel"
+              className="carousel slide"
+              data-bs-ride="carousel"
+            >
+              <div className="carousel-inner">
+                {product.images.map((src, i) => (
+                  <div
+                    key={i}
+                    className={`carousel-item ${i === 0 ? 'active' : ''}`}
+                  >
+                    <img
+                      src={src}
+                      className="d-block w-100 rounded"
+                      style={{
+                        maxHeight: '400px',
+                        objectFit: 'cover',
+                      }}
+                      alt={`${product.name} ${i + 1}`}
+                    />
+                  </div>
+                ))}
+              </div>
+              {product.images.length > 1 && (
+                <>
+                  <button
+                    className="carousel-control-prev"
+                    type="button"
+                    data-bs-target="#prodCarousel"
+                    data-bs-slide="prev"
+                  >
+                    <span className="carousel-control-prev-icon" />
+                  </button>
+                  <button
+                    className="carousel-control-next"
+                    type="button"
+                    data-bs-target="#prodCarousel"
+                    data-bs-slide="next"
+                  >
+                    <span className="carousel-control-next-icon" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {product.video && (
+              <video
+                controls
+                className="w-100 rounded mt-3"
+                style={{ maxHeight: '300px' }}
+              >
+                <source src={product.video} type="video/mp4" />
+                Your browser does not support the video tag.
+              </video>
+            )}
+          </div>
+
+          <div className="col-md-6 d-flex flex-column">
+            <h1 className="mb-3">{product.name}</h1>
+            <p className="h4 text-success mb-4">
+              KSH {product.price.toLocaleString()}
+            </p>
+            <p className="flex-grow-1">{product.description}</p>
+
+            <div className="d-flex align-items-center mb-3">
+              <button
+                className="btn btn-outline-secondary"
+                disabled={quantity <= 1}
+                onClick={() => setQuantity(q => q - 1)}
+              >
+                –
+              </button>
+              <span className="mx-3">{quantity}</span>
+              <button
+                className="btn btn-outline-secondary"
+                disabled={quantity >= maxGoats}
+                onClick={() => setQuantity(q => q + 1)}
+              >
+                +
+              </button>
+            </div>
+
+            <button
+              onClick={addToCart}
+              disabled={isReserved}
+              className="btn btn-success btn-lg mt-3"
+            >
+              {isReserved ? 'Reserved' : `Add ${quantity} to Cart`}
+            </button>
+            {isReserved && (
+              <small className="text-muted mt-2">
+                Reserved until{' '}
+                {new Date(reservedUntil).toLocaleTimeString()}
+              </small>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export async function getServerSideProps({ params, req }) {
+  const protocol = req.headers['x-forwarded-proto'] || 'http'
+  const host     = req.headers['host']
+  const baseUrl  = `${protocol}://${host}`
+
+  const res = await fetch(`${baseUrl}/api/products/${params.id}`)
+  if (!res.ok) return { notFound: true }
+  const product = await res.json()
+
+  return { props: { product } }
+}
