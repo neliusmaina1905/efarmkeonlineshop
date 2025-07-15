@@ -17,11 +17,11 @@ export default function Products({ initialProducts }) {
   const [minGoats, setMinGoats] = useState(1)
   const [quantities, setQuantities] = useState({})
 
-  // pagination
+  // pagination state
   const perPage = 9
   const [page, setPage] = useState(1)
 
-  // find nearest hub → set minimum purchase
+  // Determine nearest hub → set minimum purchase
   useEffect(() => {
     getNearestHub()
       .then(({ hub: nearest }) => {
@@ -34,23 +34,26 @@ export default function Products({ initialProducts }) {
       })
   }, [])
 
-  // refresh stock every 10s
+  // Poll server every 10s for updated stock
   useEffect(() => {
     let iv
     async function refresh() {
       try {
         const res = await fetch('/api/products')
-        if (res.ok) setProducts(await res.json())
+        if (res.ok) {
+          const data = await res.json()
+          setProducts(data)
+        }
       } catch (err) {
         console.error('refresh failed', err)
       }
     }
     refresh()
-    iv = setInterval(refresh, 10_000)
+    iv = setInterval(refresh, 10000)
     return () => clearInterval(iv)
   }, [])
 
-  // initialize quantity inputs whenever products or minGoats change
+  // Initialize quantity inputs when products or minGoats change
   useEffect(() => {
     const init = {}
     products.forEach(p => {
@@ -67,7 +70,7 @@ export default function Products({ initialProducts }) {
 
     if (qty < minGoats) {
       return alert(
-        `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats}.`
+        `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats} goats.`
       )
     }
     if (qty > prod.quantity) {
@@ -76,7 +79,7 @@ export default function Products({ initialProducts }) {
 
     const CART_KEY = 'efarmerke_cart'
     const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
-    const idx = cart.findIndex(i => i.id === prod._id)
+    const idx = cart.findIndex(item => item.id === prod._id)
 
     if (idx > -1) {
       cart[idx].quantity = qty
@@ -100,6 +103,7 @@ export default function Products({ initialProducts }) {
     alert(`Added ${qty} to cart—and reserved for 5 minutes!`)
   }
 
+  // Filter out sold or still-reserved items
   const now = Date.now()
   const available = products.filter(p => {
     if (p.sold) return false
@@ -145,13 +149,22 @@ export default function Products({ initialProducts }) {
                   <h5 className="card-title">{prod.name}</h5>
                   <p className="card-text">{prod.description}</p>
                   <ul className="list-unstyled mb-3">
-                    <li><strong>Price:</strong> KSH {prod.price.toLocaleString()}</li>
-                    <li><strong>Available:</strong> {prod.quantity}</li>
-                    <li><strong>Gender:</strong> {prod.gender}</li>
+                    <li>
+                      <strong>Price:</strong> KSH {prod.price.toLocaleString()}
+                    </li>
+                    <li>
+                      <strong>Available:</strong> {prod.quantity}
+                    </li>
+                    <li>
+                      <strong>Gender:</strong> {prod.gender}
+                    </li>
                   </ul>
 
                   <div className="mb-3">
-                    <label htmlFor={`qty-${prod._id}`} className="form-label small">
+                    <label
+                      htmlFor={`qty-${prod._id}`}
+                      className="form-label small"
+                    >
                       Quantity
                     </label>
                     <input
@@ -172,7 +185,11 @@ export default function Products({ initialProducts }) {
                   </div>
 
                   <div className="mt-auto">
-                    <Link href={`/products/${prod._id}`} prefetch={false} legacyBehavior>
+                    <Link
+                      href={`/products/${prod._id}`}
+                      prefetch={false}
+                      legacyBehavior
+                    >
                       <a
                         className="btn text-white w-100 mb-2"
                         style={{ backgroundColor: '#001f3f' }}
@@ -224,14 +241,14 @@ export async function getStaticProps() {
     name:          p.name,
     description:   p.description,
     price:         p.price,
-    quantity:      p.quantity,
-    gender:        p.gender,
+    quantity:      p.quantity != null ? p.quantity : 0,
+    gender:        p.gender || null,
     images:        p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
-    sold:          p.sold || false,
+    sold:          Boolean(p.sold),
   }))
   return {
     props: { initialProducts },
-    revalidate: 60,
+    revalidate: 60, // regenerate at most once per minute
   }
 }
