@@ -16,7 +16,11 @@ export default function Products({ initialProducts }) {
   const [hub, setHub] = useState(null)
   const [maxGoats, setMaxGoats] = useState(1)
 
-  // 1) figure out nearest hub on mount
+  // pagination state
+  const perPage = 9
+  const [page, setPage] = useState(1)
+
+  // nearest hub on mount
   useEffect(() => {
     getNearestHub()
       .then(({ hub: nearestHub }) => {
@@ -29,7 +33,7 @@ export default function Products({ initialProducts }) {
       })
   }, [])
 
-  // 2) poll server every second for updated reserved/sold flags
+  // throttled polling: every 10s
   useEffect(() => {
     let iv
     async function refresh() {
@@ -41,13 +45,13 @@ export default function Products({ initialProducts }) {
       }
     }
     refresh()
-    iv = setInterval(refresh, 1000)
+    iv = setInterval(refresh, 10_000)
     return () => clearInterval(iv)
   }, [])
 
   const handleAddToCart = prod => {
     if (!user) {
-      router.push('/signin')    // prompt signin, not /login
+      router.push('/signin')
       return
     }
 
@@ -75,7 +79,6 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve on server for 5 minutes
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
@@ -94,6 +97,8 @@ export default function Products({ initialProducts }) {
     return new Date(p.reservedUntil).getTime() <= now
   })
 
+  const paginated = available.slice(0, page * perPage)
+
   return (
     <>
       <Head>
@@ -102,9 +107,8 @@ export default function Products({ initialProducts }) {
       </Head>
 
       <div className="container py-4">
-        {/* ← Home button */}
         <div className="mb-3 text-end">
-          <Link href="/" legacyBehavior>
+          <Link href="/" prefetch={false} legacyBehavior>
             <a className="btn btn-success">← Home</a>
           </Link>
         </div>
@@ -116,12 +120,14 @@ export default function Products({ initialProducts }) {
             <strong>{maxGoats}</strong> goats.
           </p>
         )}
+
         <div className="row">
-          {available.map(prod => (
+          {paginated.map(prod => (
             <div key={prod._id} className="col-md-4 mb-4">
               <div className="card h-100 shadow-sm">
                 <img
                   src={prod.images?.[0] || ''}
+                  loading="lazy"
                   className="card-img-top"
                   alt={prod.name}
                   style={{ objectFit: 'cover', height: '220px' }}
@@ -132,7 +138,7 @@ export default function Products({ initialProducts }) {
                     KSH {prod.price.toLocaleString()}
                   </p>
                   <div className="mt-auto">
-                    <Link href={`/products/${prod._id}`} legacyBehavior>
+                    <Link href={`/products/${prod._id}`} prefetch={false} legacyBehavior>
                       <a
                         className="btn text-white w-100 mb-2"
                         style={{ backgroundColor: '#001f3f' }}
@@ -151,19 +157,30 @@ export default function Products({ initialProducts }) {
               </div>
             </div>
           ))}
-          {available.length === 0 && (
+          {paginated.length === 0 && (
             <p className="text-center">No goats available right now.</p>
           )}
         </div>
+
+        {paginated.length < available.length && (
+          <div className="text-center mt-3">
+            <button
+              onClick={() => setPage(prev => prev + 1)}
+              className="btn btn-outline-primary"
+            >
+              Load More
+            </button>
+          </div>
+        )}
       </div>
     </>
   )
 }
 
 // ----------------------------------------------------------------
-// Runs server-side
+// Static generation with ISR
 // ----------------------------------------------------------------
-export async function getServerSideProps() {
+export async function getStaticProps() {
   await dbConnect()
   const raw = await Product.find({}).lean()
   const initialProducts = raw.map(p => ({
@@ -174,5 +191,8 @@ export async function getServerSideProps() {
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          p.sold || false,
   }))
-  return { props: { initialProducts } }
+  return {
+    props: { initialProducts },
+    revalidate: 60, // regenerate at most once per minute
+  }
 }
