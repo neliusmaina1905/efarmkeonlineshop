@@ -9,75 +9,73 @@ export default function AdminProducts() {
   const [showForm, setShowForm] = useState(false)
 
   // Form state
-  const [form, setForm] = useState({ name: '', description: '', price: '' })
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    price: '',
+  })
   const [imageFiles, setImageFiles] = useState([])
   const [videoFile, setVideoFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
 
-  // Fetch products from API
+  // Fetch products
   const fetchProducts = async () => {
     setLoading(true)
     try {
       const res = await fetch('/api/products')
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`)
-      const data = await res.json()
-      setProducts(data)
+      setProducts(await res.json())
     } catch (err) {
-      console.error('Error fetching products:', err)
+      console.error(err)
       alert(`Error fetching products: ${err.message}`)
     }
     setLoading(false)
   }
+  useEffect(fetchProducts, [])
 
   // Delete product
-  const handleDelete = async (id) => {
-    if (!confirm('Are you sure you want to delete this product?')) return
-
+  const handleDelete = async id => {
+    if (!confirm('Are you sure?')) return
     try {
-      const res = await fetch(`/api/products/${id}`, {
-        method: 'DELETE',
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || res.statusText)
-      }
-      // remove from state immediately
-      setProducts(prev => prev.filter(p => p._id !== id))
+      const res = await fetch(`/api/products/${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(await res.text() || res.statusText)
+      setProducts(p => p.filter(x => x._id !== id))
     } catch (err) {
-      console.error('Delete failed:', err)
+      console.error(err)
       alert(`Delete failed: ${err.message}`)
     }
   }
 
-  useEffect(fetchProducts, [])
-
-  const handleChange = e =>
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
-  const handleImageSelect = e => setImageFiles(Array.from(e.target.files))
-  const handleVideoSelect = e => setVideoFile(e.target.files[0] || null)
-
+  // Utility to upload a single file
   const uploadFile = async file => {
     const fd = new FormData()
     fd.append('file', file)
     const res = await fetch('/api/upload', { method: 'POST', body: fd })
     if (!res.ok) throw new Error('Upload failed')
-    const { url } = await res.json()
-    return url
+    return (await res.json()).url
   }
 
+  // Form handlers
+  const handleChange = e =>
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
+  const handleImageSelect = e => setImageFiles(Array.from(e.target.files))
+  const handleVideoSelect = e => setVideoFile(e.target.files[0] || null)
+
+  // Submit new product
   const handleSubmit = async e => {
     e.preventDefault()
     setSaving(true)
     setMessage('')
     try {
-      const uploadedImages = await Promise.all(imageFiles.map(uploadFile))
-      const uploadedVideo = videoFile ? await uploadFile(videoFile) : ''
+      const images = await Promise.all(imageFiles.map(uploadFile))
+      const video = videoFile ? await uploadFile(videoFile) : undefined
+
       const payload = {
         ...form,
         price: Number(form.price),
-        images: uploadedImages,
-        video: uploadedVideo || undefined,
+        images,
+        ...(video && { video }),
       }
       const res = await fetch('/api/products', {
         method: 'POST',
@@ -121,7 +119,7 @@ export default function AdminProducts() {
           <h2 className="text-primary">Manage Products</h2>
           <button
             className="btn btn-success"
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => setShowForm(v => !v)}
           >
             {showForm ? 'Hide Form' : '+ Add New Product'}
           </button>
@@ -133,10 +131,66 @@ export default function AdminProducts() {
             encType="multipart/form-data"
             className="border p-4 rounded mb-5 shadow-sm"
           >
-            {message && <div className="alert alert-success">{message}</div>}
-            {/* ... form fields unchanged ... */}
+            {message && <div className="alert alert-info">{message}</div>}
+
+            <div className="mb-3">
+              <label className="form-label">Name</label>
+              <input
+                name="name"
+                value={form.name}
+                onChange={handleChange}
+                required
+                className="form-control"
+              />
+            </div>
+
+            <div className="mb-3">
+              <label className="form-label">Description</label>
+              <textarea
+                name="description"
+                value={form.description}
+                onChange={handleChange}
+                rows={3}
+                className="form-control"
+              />
+            </div>
+
+            <div className="mb-3">
+              <label className="form-label">Price (KSH)</label>
+              <input
+                type="number"
+                name="price"
+                value={form.price}
+                onChange={handleChange}
+                required
+                className="form-control"
+              />
+            </div>
+
+            <div className="mb-3">
+              <label className="form-label">Images</label>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleImageSelect}
+                required
+                className="form-control"
+              />
+            </div>
+
+            <div className="mb-3">
+              <label className="form-label">Video (optional)</label>
+              <input
+                type="file"
+                accept="video/*"
+                onChange={handleVideoSelect}
+                className="form-control"
+              />
+            </div>
+
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving...' : 'Save'}
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </form>
         )}
@@ -156,31 +210,26 @@ export default function AdminProducts() {
                 </tr>
               </thead>
               <tbody>
-                {products.map(prod => (
-                  <tr key={prod._id}>
+                {products.map(p => (
+                  <tr key={p._id}>
                     <td>
-                      {prod.images?.[0] && (
+                      {p.images?.[0] && (
                         <img
-                          src={prod.images[0]}
-                          alt={prod.name}
+                          src={p.images[0]}
+                          alt=""
                           width={60}
                           height={60}
-                          style={{
-                            objectFit: 'cover',
-                            borderRadius: '0.25rem',
-                          }}
+                          style={{ objectFit: 'cover', borderRadius: '4px' }}
                         />
                       )}
                     </td>
-                    <td>{prod.name}</td>
-                    <td>KSH {prod.price.toLocaleString()}</td>
-                    <td>
-                      {new Date(prod.createdAt).toLocaleDateString()}
-                    </td>
+                    <td>{p.name}</td>
+                    <td>KSH {p.price.toLocaleString()}</td>
+                    <td>{new Date(p.createdAt).toLocaleDateString()}</td>
                     <td>
                       <button
                         className="btn btn-sm btn-outline-danger"
-                        onClick={() => handleDelete(prod._id)}
+                        onClick={() => handleDelete(p._id)}
                       >
                         Delete
                       </button>
