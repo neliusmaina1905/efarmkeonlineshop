@@ -7,24 +7,27 @@ export default function AdminProducts() {
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
+  const [editingId, setEditingId] = useState(null)
 
-  // Form state
+  // Form state now includes quantity & gender
   const [form, setForm] = useState({
     name: '',
     description: '',
     price: '',
+    quantity: '',
+    gender: 'Buck',
   })
   const [imageFiles, setImageFiles] = useState([])
   const [videoFile, setVideoFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
 
-  // Fetch products
+  // Fetch all products
   const fetchProducts = async () => {
     setLoading(true)
     try {
       const res = await fetch('/api/products')
-      if (!res.ok) throw new Error(`Fetch failed: ${res.status}`)
+      if (!res.ok) throw new Error(res.statusText)
       setProducts(await res.json())
     } catch (err) {
       console.error(err)
@@ -34,20 +37,35 @@ export default function AdminProducts() {
   }
   useEffect(fetchProducts, [])
 
-  // Delete product
+  // Delete
   const handleDelete = async id => {
-    if (!confirm('Are you sure?')) return
+    if (!confirm('Delete this product?')) return
     try {
       const res = await fetch(`/api/products/${id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(await res.text() || res.statusText)
-      setProducts(p => p.filter(x => x._id !== id))
+      if (!res.ok) throw new Error(await res.text())
+      setProducts(ps => ps.filter(p => p._id !== id))
     } catch (err) {
-      console.error(err)
       alert(`Delete failed: ${err.message}`)
     }
   }
 
-  // Utility to upload a single file
+  // Edit → load into form
+  const handleEdit = prod => {
+    setForm({
+      name: prod.name || '',
+      description: prod.description || '',
+      price: prod.price.toString(),
+      quantity: (prod.quantity || 0).toString(),
+      gender: prod.gender || 'Buck',
+    })
+    setImageFiles([])   // clear any new uploads
+    setVideoFile(null)
+    setEditingId(prod._id)
+    setShowForm(true)
+    setMessage('')
+  }
+
+  // file upload helper
   const uploadFile = async file => {
     const fd = new FormData()
     fd.append('file', file)
@@ -56,37 +74,52 @@ export default function AdminProducts() {
     return (await res.json()).url
   }
 
-  // Form handlers
+  // form handlers
   const handleChange = e =>
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
-  const handleImageSelect = e => setImageFiles(Array.from(e.target.files))
+  const handleImageSelect = e => setImageFiles([...e.target.files])
   const handleVideoSelect = e => setVideoFile(e.target.files[0] || null)
 
-  // Submit new product
+  // Add or Update
   const handleSubmit = async e => {
     e.preventDefault()
     setSaving(true)
     setMessage('')
+
     try {
+      // Upload new media
       const images = await Promise.all(imageFiles.map(uploadFile))
       const video = videoFile ? await uploadFile(videoFile) : undefined
 
+      // Build payload
       const payload = {
-        ...form,
+        name: form.name,
+        description: form.description,
         price: Number(form.price),
+        quantity: Number(form.quantity),
+        gender: form.gender,
         images,
         ...(video && { video }),
       }
-      const res = await fetch('/api/products', {
-        method: 'POST',
+
+      // Choose method + URL
+      const url = editingId
+        ? `/api/products/${editingId}`
+        : '/api/products'
+      const method = editingId ? 'PUT' : 'POST'
+
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
       if (!res.ok) throw new Error(await res.text())
-      setMessage('Product saved successfully!')
-      setForm({ name: '', description: '', price: '' })
+
+      setMessage(editingId ? 'Product updated!' : 'Product added!')
+      setForm({ name: '', description: '', price: '', quantity: '', gender: 'Buck' })
       setImageFiles([])
       setVideoFile(null)
+      setEditingId(null)
       fetchProducts()
       e.target.reset()
     } catch (err) {
@@ -119,7 +152,15 @@ export default function AdminProducts() {
           <h2 className="text-primary">Manage Products</h2>
           <button
             className="btn btn-success"
-            onClick={() => setShowForm(v => !v)}
+            onClick={() => {
+              setShowForm(f => !f)
+              // if hiding form, also clear edit state
+              if (showForm) {
+                setEditingId(null)
+                setMessage('')
+                setForm({ name: '', description: '', price: '', quantity: '', gender: 'Buck' })
+              }
+            }}
           >
             {showForm ? 'Hide Form' : '+ Add New Product'}
           </button>
@@ -133,6 +174,7 @@ export default function AdminProducts() {
           >
             {message && <div className="alert alert-info">{message}</div>}
 
+            {/* Name */}
             <div className="mb-3">
               <label className="form-label">Name</label>
               <input
@@ -144,6 +186,7 @@ export default function AdminProducts() {
               />
             </div>
 
+            {/* Description */}
             <div className="mb-3">
               <label className="form-label">Description</label>
               <textarea
@@ -155,6 +198,7 @@ export default function AdminProducts() {
               />
             </div>
 
+            {/* Price */}
             <div className="mb-3">
               <label className="form-label">Price (KSH)</label>
               <input
@@ -167,6 +211,36 @@ export default function AdminProducts() {
               />
             </div>
 
+            {/* Quantity */}
+            <div className="mb-3">
+              <label className="form-label">Quantity Available</label>
+              <input
+                type="number"
+                name="quantity"
+                value={form.quantity}
+                onChange={handleChange}
+                min="0"
+                required
+                className="form-control"
+              />
+            </div>
+
+            {/* Gender */}
+            <div className="mb-3">
+              <label className="form-label">Gender</label>
+              <select
+                name="gender"
+                value={form.gender}
+                onChange={handleChange}
+                required
+                className="form-select"
+              >
+                <option value="Buck">Buck</option>
+                <option value="Doe">Doe</option>
+              </select>
+            </div>
+
+            {/* Images */}
             <div className="mb-3">
               <label className="form-label">Images</label>
               <input
@@ -174,11 +248,11 @@ export default function AdminProducts() {
                 accept="image/*"
                 multiple
                 onChange={handleImageSelect}
-                required
                 className="form-control"
               />
             </div>
 
+            {/* Video */}
             <div className="mb-3">
               <label className="form-label">Video (optional)</label>
               <input
@@ -190,7 +264,13 @@ export default function AdminProducts() {
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving
+                ? editingId
+                  ? 'Updating…'
+                  : 'Saving…'
+                : editingId
+                ? 'Update Product'
+                : 'Save Product'}
             </button>
           </form>
         )}
@@ -205,6 +285,8 @@ export default function AdminProducts() {
                   <th>Image</th>
                   <th>Name</th>
                   <th>Price</th>
+                  <th>Qty</th>
+                  <th>Gender</th>
                   <th>Created At</th>
                   <th></th>
                 </tr>
@@ -225,8 +307,16 @@ export default function AdminProducts() {
                     </td>
                     <td>{p.name}</td>
                     <td>KSH {p.price.toLocaleString()}</td>
+                    <td>{p.quantity}</td>
+                    <td>{p.gender}</td>
                     <td>{new Date(p.createdAt).toLocaleDateString()}</td>
                     <td>
+                      <button
+                        className="btn btn-sm btn-outline-primary me-2"
+                        onClick={() => handleEdit(p)}
+                      >
+                        Edit
+                      </button>
                       <button
                         className="btn btn-sm btn-outline-danger"
                         onClick={() => handleDelete(p._id)}
