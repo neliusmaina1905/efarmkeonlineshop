@@ -15,7 +15,7 @@ export default function Products({ initialProducts }) {
 
   const [hub, setHub] = useState(null)
   const [minGoats, setMinGoats] = useState(1)
-  const [quantities, setQuantities] = useState({})   // user‑selected qty per product
+  const [quantities, setQuantities] = useState({})
 
   // pagination
   const perPage = 9
@@ -52,7 +52,7 @@ export default function Products({ initialProducts }) {
 
   // initialize quantity inputs whenever products or minGoats change
   useEffect(() => {
-    const init: Record<string, number> = {}
+    const init = {}
     products.forEach(p => {
       init[p._id] = minGoats
     })
@@ -65,7 +65,6 @@ export default function Products({ initialProducts }) {
       return
     }
 
-    // validate against min & availability
     if (qty < minGoats) {
       return alert(
         `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats}.`
@@ -92,7 +91,6 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve that many on server
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -163,7 +161,7 @@ export default function Products({ initialProducts }) {
                       style={{ maxWidth: '100px' }}
                       min={minGoats}
                       max={prod.quantity}
-                      value={quantities[prod._id] || minGoats}
+                      value={quantities[prod._id]}
                       onChange={e =>
                         setQuantities(qs => ({
                           ...qs,
@@ -184,7 +182,7 @@ export default function Products({ initialProducts }) {
                     </Link>
                     <button
                       onClick={() =>
-                        handleAddToCart(prod, quantities[prod._id] ?? minGoats)
+                        handleAddToCart(prod, quantities[prod._id])
                       }
                       className="btn btn-primary w-100"
                     >
