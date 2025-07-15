@@ -17,11 +17,11 @@ export default function Products({ initialProducts }) {
   const [minGoats, setMinGoats] = useState(1)
   const [quantities, setQuantities] = useState({})
 
-  // pagination state
+  // pagination
   const perPage = 9
   const [page, setPage] = useState(1)
 
-  // Determine nearest hub → set minimum purchase
+  // determine min purchase from hub
   useEffect(() => {
     getNearestHub()
       .then(({ hub: nearest }) => {
@@ -34,26 +34,22 @@ export default function Products({ initialProducts }) {
       })
   }, [])
 
-  // Poll server every 10s for updated stock
+  // refresh stock every 10s
   useEffect(() => {
-    let iv
-    async function refresh() {
+    const refresh = async () => {
       try {
         const res = await fetch('/api/products')
-        if (res.ok) {
-          const data = await res.json()
-          setProducts(data)
-        }
+        if (res.ok) setProducts(await res.json())
       } catch (err) {
-        console.error('refresh failed', err)
+        console.error(err)
       }
     }
     refresh()
-    iv = setInterval(refresh, 10000)
+    const iv = setInterval(refresh, 10000)
     return () => clearInterval(iv)
   }, [])
 
-  // Initialize quantity inputs when products or minGoats change
+  // initialize quantities
   useEffect(() => {
     const init = {}
     products.forEach(p => {
@@ -63,23 +59,20 @@ export default function Products({ initialProducts }) {
   }, [products, minGoats])
 
   const handleAddToCart = (prod, qty) => {
-    if (!user) {
-      router.push('/signin')
-      return
-    }
+    if (!user) return router.push('/signin')
 
     if (qty < minGoats) {
       return alert(
-        `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats} goats.`
+        `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats}.`
       )
     }
     if (qty > prod.quantity) {
-      return alert(`Only ${prod.quantity} goats available right now.`)
+      return alert(`Only ${prod.quantity} available.`)
     }
 
     const CART_KEY = 'efarmerke_cart'
     const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
-    const idx = cart.findIndex(item => item.id === prod._id)
+    const idx = cart.findIndex(i => i.id === prod._id)
 
     if (idx > -1) {
       cart[idx].quantity = qty
@@ -103,13 +96,11 @@ export default function Products({ initialProducts }) {
     alert(`Added ${qty} to cart—and reserved for 5 minutes!`)
   }
 
-  // Filter out sold or still-reserved items
+  // filter out sold or reserved
   const now = Date.now()
-  const available = products.filter(p => {
-    if (p.sold) return false
-    if (!p.reservedUntil) return true
-    return new Date(p.reservedUntil).getTime() <= now
-  })
+  const available = products.filter(p =>
+    !p.sold && (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
+  )
   const paginated = available.slice(0, page * perPage)
 
   return (
@@ -147,18 +138,9 @@ export default function Products({ initialProducts }) {
                 />
                 <div className="card-body d-flex flex-column">
                   <h5 className="card-title">{prod.name}</h5>
-                  <p className="card-text">{prod.description}</p>
-                  <ul className="list-unstyled mb-3">
-                    <li>
-                      <strong>Price:</strong> KSH {prod.price.toLocaleString()}
-                    </li>
-                    <li>
-                      <strong>Available:</strong> {prod.quantity}
-                    </li>
-                    <li>
-                      <strong>Gender:</strong> {prod.gender}
-                    </li>
-                  </ul>
+                  <p className="card-text fw-bold text-success">
+                    KSH {prod.price.toLocaleString()}
+                  </p>
 
                   <div className="mb-3">
                     <label
@@ -218,7 +200,7 @@ export default function Products({ initialProducts }) {
         {paginated.length < available.length && (
           <div className="text-center mt-3">
             <button
-              onClick={() => setPage(prev => prev + 1)}
+              onClick={() => setPage(p => p + 1)}
               className="btn btn-outline-primary"
             >
               Load More
