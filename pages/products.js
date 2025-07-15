@@ -14,26 +14,27 @@ export default function Products({ initialProducts }) {
   const router = useRouter()
 
   const [hub, setHub] = useState(null)
-  const [maxGoats, setMaxGoats] = useState(1)
+  const [minGoats, setMinGoats] = useState(1)
+  const [quantities, setQuantities] = useState({})   // user‑selected qty per product
 
-  // pagination state
+  // pagination
   const perPage = 9
   const [page, setPage] = useState(1)
 
-  // nearest hub on mount
+  // find nearest hub → set minimum purchase
   useEffect(() => {
     getNearestHub()
-      .then(({ hub: nearestHub }) => {
-        setHub(nearestHub)
-        setMaxGoats(MAX_BY_HUB[nearestHub] ?? 1)
+      .then(({ hub: nearest }) => {
+        setHub(nearest)
+        setMinGoats(MAX_BY_HUB[nearest] ?? 1)
       })
       .catch(() => {
         setHub(null)
-        setMaxGoats(1)
+        setMinGoats(1)
       })
   }, [])
 
-  // throttled polling: every 10s
+  // refresh stock every 10s
   useEffect(() => {
     let iv
     async function refresh() {
@@ -49,45 +50,56 @@ export default function Products({ initialProducts }) {
     return () => clearInterval(iv)
   }, [])
 
-  const handleAddToCart = prod => {
+  // initialize quantity inputs whenever products or minGoats change
+  useEffect(() => {
+    const init: Record<string, number> = {}
+    products.forEach(p => {
+      init[p._id] = minGoats
+    })
+    setQuantities(init)
+  }, [products, minGoats])
+
+  const handleAddToCart = (prod, qty) => {
     if (!user) {
       router.push('/signin')
       return
     }
 
+    // validate against min & availability
+    if (qty < minGoats) {
+      return alert(
+        `You’re closest to ${hub || 'a hub'}. Minimum purchase is ${minGoats}.`
+      )
+    }
+    if (qty > prod.quantity) {
+      return alert(`Only ${prod.quantity} goats available right now.`)
+    }
+
     const CART_KEY = 'efarmerke_cart'
     const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const idx = cart.findIndex(i => i.id === prod._id)
-    const newQty = idx > -1 ? cart[idx].quantity + 1 : 1
-
-    if (newQty > maxGoats) {
-      return alert(
-        `As you’re closest to ${hub || 'a hub'}, you may only add up to ${maxGoats} goats.`
-      )
-    }
 
     if (idx > -1) {
-      cart[idx].quantity = newQty
+      cart[idx].quantity = qty
     } else {
       cart.push({
         id:       prod._id,
         name:     prod.name,
         price:    prod.price,
         image:    prod.images?.[0] || '',
-        quantity: 1,
+        quantity: qty,
       })
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
+    // reserve that many on server
     fetch('/api/products/reserve', {
       method: 'POST',
-      headers: { 'Content-Type':'application/json' },
-      body: JSON.stringify({ id: prod._id, expiresIn: 300 })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 }),
     }).catch(console.error)
 
-    alert(
-      `Added to cart—and reserved for 5 minutes!\nMax ${maxGoats} goats from ${hub}.`
-    )
+    alert(`Added ${qty} to cart—and reserved for 5 minutes!`)
   }
 
   const now = Date.now()
@@ -96,7 +108,6 @@ export default function Products({ initialProducts }) {
     if (!p.reservedUntil) return true
     return new Date(p.reservedUntil).getTime() <= now
   })
-
   const paginated = available.slice(0, page * perPage)
 
   return (
@@ -116,8 +127,8 @@ export default function Products({ initialProducts }) {
         <h2 className="text-center text-primary mb-4">Available Goats</h2>
         {hub && (
           <p className="text-center text-muted">
-            Nearest hub: <strong>{hub}</strong>. You may add up to{' '}
-            <strong>{maxGoats}</strong> goats.
+            Nearest hub: <strong>{hub}</strong>. Minimum purchase:{' '}
+            <strong>{minGoats}</strong> goats.
           </p>
         )}
 
@@ -134,9 +145,34 @@ export default function Products({ initialProducts }) {
                 />
                 <div className="card-body d-flex flex-column">
                   <h5 className="card-title">{prod.name}</h5>
-                  <p className="card-text fw-bold text-success">
-                    KSH {prod.price.toLocaleString()}
-                  </p>
+                  <p className="card-text">{prod.description}</p>
+                  <ul className="list-unstyled mb-3">
+                    <li><strong>Price:</strong> KSH {prod.price.toLocaleString()}</li>
+                    <li><strong>Available:</strong> {prod.quantity}</li>
+                    <li><strong>Gender:</strong> {prod.gender}</li>
+                  </ul>
+
+                  <div className="mb-3">
+                    <label htmlFor={`qty-${prod._id}`} className="form-label small">
+                      Quantity
+                    </label>
+                    <input
+                      id={`qty-${prod._id}`}
+                      type="number"
+                      className="form-control"
+                      style={{ maxWidth: '100px' }}
+                      min={minGoats}
+                      max={prod.quantity}
+                      value={quantities[prod._id] || minGoats}
+                      onChange={e =>
+                        setQuantities(qs => ({
+                          ...qs,
+                          [prod._id]: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+
                   <div className="mt-auto">
                     <Link href={`/products/${prod._id}`} prefetch={false} legacyBehavior>
                       <a
@@ -147,7 +183,9 @@ export default function Products({ initialProducts }) {
                       </a>
                     </Link>
                     <button
-                      onClick={() => handleAddToCart(prod)}
+                      onClick={() =>
+                        handleAddToCart(prod, quantities[prod._id] ?? minGoats)
+                      }
                       className="btn btn-primary w-100"
                     >
                       Add to Cart
@@ -186,13 +224,16 @@ export async function getStaticProps() {
   const initialProducts = raw.map(p => ({
     _id:           p._id.toString(),
     name:          p.name,
+    description:   p.description,
     price:         p.price,
+    quantity:      p.quantity,
+    gender:        p.gender,
     images:        p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          p.sold || false,
   }))
   return {
     props: { initialProducts },
-    revalidate: 60, // regenerate at most once per minute
+    revalidate: 60,
   }
 }
