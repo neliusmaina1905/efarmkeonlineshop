@@ -4,59 +4,107 @@ import Product from '../../../models/Product'
 import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
+  const { method } = req
   const { id } = req.query
 
-  // Validate MongoDB ObjectId
+  // Validate ID
   if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({ error: 'Invalid product ID' })
   }
 
   await dbConnect()
 
-  switch (req.method) {
-    case 'GET':
+  switch (method) {
+    case 'GET': {
       try {
         const doc = await Product.findById(id).lean()
-        if (!doc) {
-          return res.status(404).json({ error: 'Product not found' })
-        }
+        if (!doc) return res.status(404).json({ error: 'Product not found' })
 
-        const product = {
+        return res.status(200).json({
           _id:           doc._id.toString(),
           name:          doc.name,
           description:   doc.description,
           price:         doc.price,
+          quantity:      doc.quantity ?? 0,
+          gender:        doc.gender ?? null,
           images:        doc.images || [],
           video:         doc.video || null,
           createdAt:     doc.createdAt.toISOString(),
           reservedUntil: doc.reservedUntil?.toISOString() || null,
           sold:          Boolean(doc.sold),
-        }
-
-        return res.status(200).json(product)
+        })
       } catch (err) {
-        console.error('GET /api/products/[id] error:', err)
-        return res.status(500).json({ error: 'Internal server error' })
+        console.error(err)
+        return res.status(500).json({ error: 'Server error' })
       }
+    }
 
-    case 'DELETE':
+    case 'PUT': {
+      try {
+        const {
+          name,
+          description,
+          price,
+          quantity,
+          gender,
+          images,
+          video
+        } = req.body
+
+        // Build update object
+        const update = {
+          name,
+          description,
+          price,
+          quantity,
+          gender,
+          images,
+        }
+        // only set video if provided
+        if (video !== undefined) update.video = video
+
+        const updated = await Product.findByIdAndUpdate(
+          id,
+          update,
+          { new: true, runValidators: true }
+        ).lean()
+
+        if (!updated) return res.status(404).json({ error: 'Product not found' })
+
+        return res.status(200).json({
+          _id:           updated._id.toString(),
+          name:          updated.name,
+          description:   updated.description,
+          price:         updated.price,
+          quantity:      updated.quantity,
+          gender:        updated.gender,
+          images:        updated.images,
+          video:         updated.video || null,
+          createdAt:     updated.createdAt.toISOString(),
+          reservedUntil: updated.reservedUntil?.toISOString() || null,
+          sold:          Boolean(updated.sold),
+        })
+      } catch (err) {
+        console.error(err)
+        return res.status(500).json({ error: 'Server error' })
+      }
+    }
+
+    case 'DELETE': {
       try {
         const deleted = await Product.findByIdAndDelete(id)
-        if (!deleted) {
-          return res.status(404).json({ error: 'Product not found' })
-        }
-        // Return 204 No Content on successful delete
+        if (!deleted) return res.status(404).json({ error: 'Product not found' })
         return res.status(204).end()
       } catch (err) {
-        console.error('DELETE /api/products/[id] error:', err)
-        return res.status(500).json({ error: 'Internal server error' })
+        console.error(err)
+        return res.status(500).json({ error: 'Server error' })
       }
+    }
 
     default:
-      // Only allow GET and DELETE
-      res.setHeader('Allow', ['GET', 'DELETE'])
+      res.setHeader('Allow', ['GET', 'PUT', 'DELETE'])
       return res
         .status(405)
-        .json({ error: `Method ${req.method} Not Allowed` })
+        .json({ error: `Method ${method} Not Allowed` })
   }
 }
