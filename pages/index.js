@@ -1,8 +1,18 @@
 // pages/index.js
-import Head from 'next/head'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import Head from 'next/head'
 
 export default function Home() {
+  const [auctions, setAuctions] = useState([])
+
+  useEffect(() => {
+    fetch('/api/auctions?upcoming=true')
+      .then(r => r.json())
+      .then(setAuctions)
+      .catch(console.error)
+  }, [])
+
   return (
     <>
       <Head>
@@ -10,6 +20,7 @@ export default function Home() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
+      {/* Hero Section */}
       <section
         className="d-flex align-items-center justify-content-center text-center text-white"
         style={{
@@ -27,10 +38,8 @@ export default function Home() {
           </p>
 
           <div className="d-flex justify-content-center gap-3 mb-5">
-            <Link href="/products" legacyBehavior>
-              <a className="btn btn-success btn-lg px-4">
-                Browse Goats
-              </a>
+            <Link href="/products" prefetch={false} legacyBehavior>
+              <a className="btn btn-success btn-lg px-4">Browse Goats</a>
             </Link>
             <a
               href="https://sokomoja360-app.vercel.app/"
@@ -44,8 +53,46 @@ export default function Home() {
           </div>
 
           <p className="lead">
-            Sokomoja360 is your all-in-one Kenyan marketplace for buying and selling everything else—fresh produce, artisan crafts, electronics, home goods, and more.
+            Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
+            selling everything else—fresh produce, artisan crafts,
+            electronics, home goods, and more.
           </p>
+        </div>
+      </section>
+
+      {/* Upcoming Auctions */}
+      <section className="my-5">
+        <h3 className="text-center mb-4">Upcoming Auctions</h3>
+        <div className="row">
+          {auctions.map(a => (
+            <div key={a._id} className="col-md-4 mb-4">
+              <div className="card h-100 shadow-sm">
+                <div className="card-body d-flex flex-column">
+                  <h5 className="card-title">{a.title}</h5>
+                  <p className="card-text mb-3">
+                    <strong>Location:</strong> {a.location}
+                    <br />
+                    <strong>Date:</strong>{' '}
+                    {new Date(a.startTime).toLocaleDateString('en-KE', {
+                      month: 'long',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </p>
+                  <div className="mt-auto">
+                    <Link href={`/auctions/${a._id}`} prefetch={false} legacyBehavior>
+                      <a className="btn btn-outline-primary w-100">
+                        View Auction
+                      </a>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+          {auctions.length === 0 && (
+            <p className="text-center">No auctions scheduled right now.</p>
+          )}
         </div>
       </section>
     </>
