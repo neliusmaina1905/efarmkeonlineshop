@@ -25,19 +25,15 @@ export default function AuctionDetail({ auction, products }) {
         <h2 className="mb-3">{auction.title}</h2>
         <p className="text-muted">
           <strong>Location:</strong> {auction.location}<br/>
-          <strong>Starts:</strong>{' '}
-          {new Date(auction.startTime).toLocaleString()}<br/>
-          <strong>Ends:</strong>{' '}
-          {new Date(auction.endTime).toLocaleString()}
+          <strong>Starts:</strong> {new Date(auction.startTime).toLocaleString()}<br/>
+          <strong>Ends:</strong> {new Date(auction.endTime).toLocaleString()}
         </p>
-        {auction.description && (
-          <p className="lead">{auction.description}</p>
-        )}
+        {auction.description && <p className="lead">{auction.description}</p>}
 
         <h4 className="mt-5 mb-3">Goats in this Auction</h4>
         {products.length > 0 ? (
           <div className="row">
-            {products.map(prod => (
+            {products.map((prod) => (
               <div key={prod._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
                   <img
@@ -51,15 +47,15 @@ export default function AuctionDetail({ auction, products }) {
                     <p className="card-text">
                       <strong>Price:</strong> KSH {prod.price.toLocaleString()}
                       <br/>
-                      <strong>Available:</strong> {prod.quantity}
+                      <strong>Available:</strong>{' '}
+                      {prod.quantity !== null ? prod.quantity : 'N/A'}
                       <br/>
-                      <strong>Gender:</strong> {prod.gender}
+                      <strong>Gender:</strong>{' '}
+                      {prod.gender ?? 'N/A'}
                     </p>
                     <div className="mt-auto">
                       <Link href={`/products/${prod._id}`} legacyBehavior>
-                        <a className="btn btn-primary w-100">
-                          View Details
-                        </a>
+                        <a className="btn btn-primary w-100">View Details</a>
                       </Link>
                     </div>
                   </div>
@@ -77,44 +73,41 @@ export default function AuctionDetail({ auction, products }) {
 
 export async function getStaticPaths() {
   await dbConnect()
-  // Only pre-render upcoming auctions; others can be generated on-demand
   const now = new Date()
   const raw = await Auction.find({ startTime: { $gte: now } })
     .select('_id')
     .lean()
-  const paths = raw.map(a => ({ params: { id: a._id.toString() } }))
+  const paths = raw.map((a) => ({ params: { id: a._id.toString() } }))
   return { paths, fallback: 'blocking' }
 }
 
 export async function getStaticProps({ params }) {
   await dbConnect()
   const aDoc = await Auction.findById(params.id).lean()
-  if (!aDoc) {
-    return { notFound: true }
-  }
+  if (!aDoc) return { notFound: true }
 
-  // fetch all products in the auction
   const pDocs = await Product.find({ _id: { $in: aDoc.items } }).lean()
-  const products = pDocs.map(p => ({
-    _id:       p._id.toString(),
-    name:      p.name,
-    price:     p.price,
-    quantity:  p.quantity,
-    gender:    p.gender || '',
-    images:    p.images || [],
+  const products = pDocs.map((p) => ({
+    _id:      p._id.toString(),
+    name:     p.name,
+    price:    p.price,
+    quantity: p.quantity != null ? p.quantity : null,    // ensure not undefined
+    gender:   p.gender || null,                          // ensure not undefined
+    images:   p.images || [],
   }))
 
-  const auction = {
-    _id:         aDoc._id.toString(),
-    title:       aDoc.title,
-    description: aDoc.description || '',
-    location:    aDoc.location,
-    startTime:   aDoc.startTime.toISOString(),
-    endTime:     aDoc.endTime.toISOString(),
-  }
-
   return {
-    props: { auction, products },
-    revalidate: 60, // update every minute
+    props: {
+      auction: {
+        _id:         aDoc._id.toString(),
+        title:       aDoc.title,
+        description: aDoc.description || null,
+        location:    aDoc.location,
+        startTime:   aDoc.startTime.toISOString(),
+        endTime:     aDoc.endTime.toISOString(),
+      },
+      products,
+    },
+    revalidate: 60,
   }
 }
