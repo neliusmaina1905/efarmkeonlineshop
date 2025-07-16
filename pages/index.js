@@ -61,20 +61,23 @@ export default function Home() {
             electronics, home goods, and more.
           </p>
 
-          {/* Call & WhatsApp buttons */}
-          <div className="d-flex justify-content-center gap-3 mt-4">
-            <a href="tel:+254704155710" className="btn btn-outline-light btn-lg">
-              <i className="bi bi-telephone-fill me-2" />
-              Call 0704 155 710
+          {/* Icon‑only Call & WhatsApp */}
+          <div className="d-flex justify-content-center gap-4 mt-4">
+            <a
+              href="tel:+254704155710"
+              className="text-white fs-2"
+              title="Call us"
+            >
+              <i className="bi bi-telephone-fill"></i>
             </a>
             <a
               href="https://wa.me/254719204143"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-outline-light btn-lg"
+              className="text-success fs-2"
+              title="Chat on WhatsApp"
             >
-              <i className="bi bi-whatsapp me-2" />
-              WhatsApp 0719 204 143
+              <i className="bi bi-whatsapp"></i>
             </a>
           </div>
         </div>
