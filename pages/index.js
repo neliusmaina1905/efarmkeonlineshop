@@ -32,36 +32,30 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Two buttons: Browse and Visit Sokomoja360 */}
+          {/* Two buttons in one line, with responsive padding */}
           <div className="d-flex flex-wrap justify-content-center gap-3 mb-5">
             <Link href="/products" prefetch={false} legacyBehavior>
-              <a className="btn btn-success btn-lg px-4">Browse Goats</a>
+              <a className="btn btn-success btn-lg px-3 px-md-4">
+                Browse Goats
+              </a>
             </Link>
+
             <a
               href="https://sokomoja360-app.vercel.app/"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-outline-light btn-lg px-4"
+              className="btn btn-outline-light btn-lg px-3 px-md-4"
               style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
             >
               Visit Sokomoja360
             </a>
           </div>
 
-          <p className="lead mb-4">
+          <p className="lead mb-0">
             Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
-
-          {/* Upcoming Auctions button under description */}
-          <div className="text-center mb-5">
-            <Link href="/auctions" prefetch={false} legacyBehavior>
-              <a className="btn btn-outline-light btn-lg px-4">
-                Upcoming Auctions
-              </a>
-            </Link>
-          </div>
         </div>
       </section>
 
@@ -99,18 +93,11 @@ export default function Home() {
           color: #25d366;
         }
 
-        /* Responsive text sizing */
+        /* Shrink btn-lg on extra-small screens */
         @media (max-width: 576px) {
-          .display-4 {
-            font-size: 2rem;
-          }
-          .lead {
+          .btn-lg {
             font-size: 1rem;
-          }
-        }
-        @media (min-width: 577px) and (max-width: 768px) {
-          .display-4 {
-            font-size: 2.5rem;
+            line-height: 1.5;
           }
         }
       `}</style>
