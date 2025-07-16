@@ -8,6 +8,11 @@ export default function Home() {
       <Head>
         <title>EfarmerKE | Marketplace for Goats</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        {/* Bootstrap Icons for phone & WhatsApp */}
+        <link
+          rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css"
+        />
       </Head>
 
       {/* Hero Section */}
@@ -55,6 +60,23 @@ export default function Home() {
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
+
+          {/* Call & WhatsApp buttons */}
+          <div className="d-flex justify-content-center gap-3 mt-4">
+            <a href="tel:+254704155710" className="btn btn-outline-light btn-lg">
+              <i className="bi bi-telephone-fill me-2" />
+              Call 0704 155 710
+            </a>
+            <a
+              href="https://wa.me/254719204143"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline-light btn-lg"
+            >
+              <i className="bi bi-whatsapp me-2" />
+              WhatsApp 0719 204 143
+            </a>
+          </div>
         </div>
       </section>
     </>
