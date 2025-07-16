@@ -1,5 +1,6 @@
 // pages/index.js
 import Head from 'next/head'
+import Image from 'next/image'
 import Link from 'next/link'
 
 export default function Home() {
@@ -25,6 +26,17 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
+          {/* Logo */}
+          <div className="mb-4">
+            <Image
+              src="/logo.png"
+              alt="EfarmerKE Logo"
+              width={240}
+              height={120}
+              priority
+            />
+          </div>
+
           {/* Prevent wrapping and shrink headline on small */}
           <h1 className="display-4 fw-bold mb-3 text-nowrap">
             Welcome to EfarmerKE
@@ -92,7 +104,8 @@ export default function Home() {
         .text-nowrap {
           white-space: nowrap;
         }
-        .call-icon, .whatsapp-icon {
+        .call-icon,
+        .whatsapp-icon {
           position: fixed;
           bottom: 1rem;
           font-size: 2.5rem;
