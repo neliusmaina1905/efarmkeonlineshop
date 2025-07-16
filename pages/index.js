@@ -8,7 +8,7 @@ export default function Home() {
       <Head>
         <title>EfarmerKE | Marketplace for Goats</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        {/* Bootstrap Icons for phone & WhatsApp */}
+        {/* Bootstrap Icons */}
         <link
           rel="stylesheet"
           href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css"
@@ -24,7 +24,7 @@ export default function Home() {
           padding: '0 1rem',
         }}
       >
-        <div>
+        <div className="container-fluid px-3">
           <h1 className="display-4 fw-bold mb-3">Welcome to EfarmerKE</h1>
           <p className="lead mb-4">
             Kenya’s premier online marketplace for quality goats.
@@ -32,8 +32,8 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* ← Three buttons in one line */}
-          <div className="d-flex justify-content-center gap-3 mb-5">
+          {/* Three buttons in one line */}
+          <div className="d-flex flex-wrap justify-content-center gap-3 mb-5">
             <Link href="/products" prefetch={false} legacyBehavior>
               <a className="btn btn-success btn-lg px-4">Browse Goats</a>
             </Link>
@@ -55,33 +55,63 @@ export default function Home() {
             </a>
           </div>
 
-          <p className="lead">
+          <p className="lead mb-0">
             Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
-
-          {/* Icon‑only Call & WhatsApp */}
-          <div className="d-flex justify-content-center gap-4 mt-4">
-            <a
-              href="tel:+254704155710"
-              className="text-white fs-2"
-              title="Call us"
-            >
-              <i className="bi bi-telephone-fill"></i>
-            </a>
-            <a
-              href="https://wa.me/254719204143"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-success fs-2"
-              title="Chat on WhatsApp"
-            >
-              <i className="bi bi-whatsapp"></i>
-            </a>
-          </div>
         </div>
       </section>
+
+      {/* Fixed-position call & WhatsApp icons */}
+      <a
+        href="tel:+254704155710"
+        className="call-icon text-white"
+        aria-label="Call us"
+      >
+        <i className="bi bi-telephone-fill"></i>
+      </a>
+      <a
+        href="https://wa.me/254719204143"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="whatsapp-icon"
+        aria-label="Chat on WhatsApp"
+      >
+        <i className="bi bi-whatsapp"></i>
+      </a>
+
+      <style jsx>{`
+        .call-icon,
+        .whatsapp-icon {
+          position: fixed;
+          bottom: 1rem;
+          font-size: 2.5rem;
+          z-index: 1000;
+        }
+        .call-icon {
+          left: 1rem;
+        }
+        .whatsapp-icon {
+          right: 1rem;
+          color: #25d366;
+        }
+
+        /* Responsive text sizing */
+        @media (max-width: 576px) {
+          .display-4 {
+            font-size: 2rem;
+          }
+          .lead {
+            font-size: 1rem;
+          }
+        }
+        @media (min-width: 577px) and (max-width: 768px) {
+          .display-4 {
+            font-size: 2.5rem;
+          }
+        }
+      `}</style>
     </>
   )
 }
