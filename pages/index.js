@@ -1,6 +1,5 @@
 // pages/index.js
 import Head from 'next/head'
-import Image from 'next/image'
 import Link from 'next/link'
 
 export default function Home() {
@@ -26,14 +25,13 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
-          {/* Logo */}
+          {/* Goat “logo” from Unsplash */}
           <div className="mb-4">
-            <Image
-              src="/logo.png"
-              alt="EfarmerKE Logo"
-              width={240}
-              height={120}
-              priority
+            <img
+              src="https://source.unsplash.com/240x120/?goat"
+              alt="Goat"
+              className="goat-logo img-fluid rounded"
+              style={{ maxWidth: '240px' }}
             />
           </div>
 
@@ -101,6 +99,10 @@ export default function Home() {
       </a>
 
       <style jsx>{`
+        .goat-logo {
+          display: block;
+          margin: 0 auto;
+        }
         .text-nowrap {
           white-space: nowrap;
         }
