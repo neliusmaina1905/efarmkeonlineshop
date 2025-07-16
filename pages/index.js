@@ -68,9 +68,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Upcoming Auctions Section (below hero) */}
+      {/* Auctions list immediately below hero */}
       <section className="my-5">
-        <h3 className="text-center mb-4">Upcoming Auctions</h3>
         <div className="row">
           {auctions.length > 0 ? (
             auctions.map(a => (
