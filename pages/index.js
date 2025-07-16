@@ -25,16 +25,6 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
-          {/* Goat “logo” from Unsplash */}
-          <div className="mb-4">
-            <img
-              src="https://source.unsplash.com/240x120/?goat"
-              alt="Goat"
-              className="goat-logo img-fluid rounded"
-              style={{ maxWidth: '240px' }}
-            />
-          </div>
-
           {/* Prevent wrapping and shrink headline on small */}
           <h1 className="display-4 fw-bold mb-3 text-nowrap">
             Welcome to EfarmerKE
@@ -99,15 +89,10 @@ export default function Home() {
       </a>
 
       <style jsx>{`
-        .goat-logo {
-          display: block;
-          margin: 0 auto;
-        }
         .text-nowrap {
           white-space: nowrap;
         }
-        .call-icon,
-        .whatsapp-icon {
+        .call-icon, .whatsapp-icon {
           position: fixed;
           bottom: 1rem;
           font-size: 2.5rem;
