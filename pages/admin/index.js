@@ -33,6 +33,13 @@ export default function AdminDashboard() {
       btnClass: 'btn-outline-success'
     },
     {
+      title: 'Manage Auctions',
+      text: 'Create, edit, or remove auction events.',
+      href: '/admin/auctions',
+      btnText: 'Auctions',
+      btnClass: 'btn-secondary'
+    },
+    {
       title: 'Orders',
       text: 'Review and manage customer orders & payments.',
       href: '/admin/orders',
