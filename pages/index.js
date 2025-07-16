@@ -1,10 +1,18 @@
 // pages/index.js
+import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
-import dbConnect from '../lib/mongodb'
-import Auction from '../models/Auction'
 
-export default function Home({ auctions }) {
+export default function Home() {
+  const [auctions, setAuctions] = useState([])
+
+  useEffect(() => {
+    fetch('/api/auctions?upcoming=true')
+      .then(r => r.json())
+      .then(setAuctions)
+      .catch(console.error)
+  }, [])
+
   return (
     <>
       <Head>
@@ -29,10 +37,18 @@ export default function Home({ auctions }) {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
+          {/* ← Three buttons in one line */}
           <div className="d-flex justify-content-center gap-3 mb-5">
             <Link href="/products" prefetch={false} legacyBehavior>
               <a className="btn btn-success btn-lg px-4">Browse Goats</a>
             </Link>
+
+            <Link href="/auctions" prefetch={false} legacyBehavior>
+              <a className="btn btn-outline-light btn-lg px-4">
+                Upcoming Auctions
+              </a>
+            </Link>
+
             <a
               href="https://sokomoja360-app.vercel.app/"
               target="_blank"
@@ -52,7 +68,7 @@ export default function Home({ auctions }) {
         </div>
       </section>
 
-      {/* Upcoming Auctions */}
+      {/* Upcoming Auctions Section (below hero) */}
       <section className="my-5">
         <h3 className="text-center mb-4">Upcoming Auctions</h3>
         <div className="row">
@@ -90,24 +106,4 @@ export default function Home({ auctions }) {
       </section>
     </>
   )
-}
-
-export async function getStaticProps() {
-  await dbConnect()
-  const now = new Date()
-  const raw = await Auction.find({ startTime: { $gte: now } })
-                       .sort({ startTime: 1 })
-                       .lean()
-
-  const auctions = raw.map(a => ({
-    _id:       a._id.toString(),
-    title:     a.title,
-    location:  a.location,
-    startTime: a.startTime.toISOString(),
-  }))
-
-  return {
-    props: { auctions },
-    revalidate: 60,
-  }
 }
