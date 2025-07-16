@@ -1,63 +1,61 @@
-//pages/admin/auctions/[id].js
+// pages/admin/auctions/[id].js
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import Head from 'next/head'
 import Link from 'next/link'
 
-export default function ManageAuction() {
+export default function AuctionManager() {
   const router = useRouter()
   const { id } = router.query
-  const [auction, setAuction] = useState(null)
+
   const [loading, setLoading] = useState(true)
+  const [auction, setAuction] = useState(null)
   const [form, setForm] = useState({
-    title: '', description: '', location: '',
-    startTime: '', endTime: '', reservePrice: ''
+    title:'', description:'', location:'',
+    startTime:'', endTime:'', reservePrice:''
   })
   const [items, setItems] = useState([])
-  // new-goat sub-form
-  const [newGoat, setNewGoat] = useState({
-    name:'', description:'', price:'', quantity:'', gender:'Buck'
-  })
+
+  // new goat inputs
+  const [newGoat, setNewGoat] = useState({ name:'', description:'', price:'', quantity:'', gender:'Buck' })
   const [images, setImages] = useState([])
   const [video, setVideo] = useState(null)
-  const [msg, setMsg] = useState('')
+  const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
 
-  // load auction
   useEffect(() => {
     if (!id) return
-    fetch(`/api/auctions/${id}`)
-      .then(r=>{
-        if(!r.ok) throw new Error('Not found')
-        return r.json()
-      })
-      .then(a=>{
-        setAuction(a)
-        setForm({
-          title: a.title,
-          description: a.description || '',
-          location: a.location || '',
-          startTime: a.startTime.slice(0,16),
-          endTime: a.endTime.slice(0,16),
-          reservePrice: a.reservePrice.toString()
-        })
-        setItems(a.items)
-      })
-      .catch(console.error)
-      .finally(()=>setLoading(false))
+    fetchAuction()
   }, [id])
 
-  const uploadFile = async f => {
-    const fd = new FormData(); fd.append('file', f)
-    const res = await fetch('/api/upload',{method:'POST',body:fd})
-    if(!res.ok) throw new Error('Upload failed')
-    return (await res.json()).url
+  async function fetchAuction() {
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/auctions/${id}`)
+      if (!res.ok) throw new Error('Failed to load')
+      const a = await res.json()
+      setAuction(a)
+      setForm({
+        title: a.title,
+        description: a.description || '',
+        location: a.location || '',
+        startTime: a.startTime.slice(0,16),
+        endTime: a.endTime.slice(0,16),
+        reservePrice: a.reservePrice.toString()
+      })
+      setItems(a.items)
+    } catch (err) {
+      console.error(err)
+      setMessage(`Error: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  // update auction details
-  const saveAuction = async e => {
+  async function saveDetails(e) {
     e.preventDefault()
-    setSaving(true); setMsg('')
+    setSaving(true)
+    setMessage('')
     try {
       const payload = {
         ...form,
@@ -65,84 +63,112 @@ export default function ManageAuction() {
         items
       }
       const res = await fetch(`/api/auctions/${id}`, {
-        method: 'PUT',
+        method:'PUT',
         headers:{'Content-Type':'application/json'},
         body: JSON.stringify(payload)
       })
-      if(!res.ok) throw new Error(await res.text())
-      setMsg('Auction updated!')
-    } catch(err) {
-      setMsg(`Error: ${err.message}`)
+      if (!res.ok) throw new Error(await res.text())
+      setMessage('Auction details saved')
+      await fetchAuction()
+    } catch (err) {
+      console.error(err)
+      setMessage(`Error: ${err.message}`)
     } finally {
       setSaving(false)
     }
   }
 
-  // add one goat
-  const addGoat = async e => {
+  async function addGoat(e) {
     e.preventDefault()
-    setSaving(true); setMsg('')
+    setSaving(true)
+    setMessage('')
     try {
-      // upload images
-      const imgUrls = await Promise.all(images.map(uploadFile))
-      // optional video
-      const vidUrl = video ? await uploadFile(video) : undefined
-
+      // upload images via /api/upload
+      const urls = []
+      for (let file of images) {
+        const fd = new FormData(); fd.append('file', file)
+        const r = await fetch('/api/upload',{method:'POST',body:fd})
+        if (!r.ok) throw new Error('Image upload failed')
+        urls.push((await r.json()).url)
+      }
+      let videoUrl = ''
+      if (video) {
+        const fd2 = new FormData(); fd2.append('file', video)
+        const r2 = await fetch('/api/upload',{method:'POST',body:fd2})
+        if (!r2.ok) throw new Error('Video upload failed')
+        videoUrl = (await r2.json()).url
+      }
       // create product
       const prod = {
-        ...newGoat,
+        name: newGoat.name,
+        description: newGoat.description,
         price: Number(newGoat.price),
         quantity: Number(newGoat.quantity),
         gender: newGoat.gender,
-        images: imgUrls,
-        ...(vidUrl && {video:vidUrl})
+        images: urls,
+        ...(videoUrl && { video: videoUrl })
       }
-      const res = await fetch('/api/products',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify(prod)
+      const pr = await fetch('/api/products',{
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(prod)
       })
-      if(!res.ok) throw new Error(await res.text())
-      const { _id } = await res.json()
-      setItems(prev => [...prev,_id])
-      setMsg('Goat added!')
-      // reset
-      setNewGoat({name:'',description:'',price:'',quantity:'',gender:'Buck'})
-      setImages([]); setVideo(null)
+      if (!pr.ok) throw new Error(await pr.text())
+      const { _id } = await pr.json()
+      // attach to auction
+      const newItems = [...items, _id]
+      setItems(newItems)
+      // update auction
+      await fetch(`/api/auctions/${id}`,{
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ ...form, reservePrice: Number(form.reservePrice), items: newItems })
+      })
+      setMessage('Goat added')
+      setNewGoat({ name:'', description:'', price:'', quantity:'', gender:'Buck' })
+      setImages([])
+      setVideo(null)
     } catch(err) {
-      setMsg(`Error: ${err.message}`)
+      console.error(err)
+      setMessage(`Error: ${err.message}`)
     } finally {
       setSaving(false)
     }
   }
 
-  if(loading) return <p>Loading…</p>
+  function removeGoat(goatId) {
+    const filtered = items.filter(i => i !== goatId)
+    setItems(filtered)
+    // update on server
+    fetch(`/api/auctions/${id}`,{
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ ...form, reservePrice: Number(form.reservePrice), items: filtered })
+    }).then(fetchAuction).catch(console.error)
+  }
+
+  if (loading) return <p>Loading…</p>
 
   return (
     <>
-      <Head><title>Manage Auction • EfarmerKE</title></Head>
+      <Head><title>Manage Auction</title></Head>
       <main className="container py-5">
-        <h2>Manage: {auction?.title}</h2>
-        {msg && <div className="alert alert-info">{msg}</div>}
+        <h2>Manage Auction: {auction?.title}</h2>
+        {message && <div className="alert alert-info">{message}</div>}
 
-        {/* Edit Auction Details */}
-        <form onSubmit={saveAuction} className="mb-5">
+        {/* Details Form */}
+        <form onSubmit={saveDetails} className="mb-5">
           <div className="row g-3">
             <div className="col-md-6">
               <input
                 className="form-control"
-                placeholder="Title"
                 value={form.title}
-                onChange={e=>setForm(f=>({...f,title:e.target.value}))}
-                required
+                onChange={e => setForm(f => ({...f,title:e.target.value}))}
+                required placeholder="Title"
               />
             </div>
             <div className="col-md-6">
               <input
                 className="form-control"
-                placeholder="Location"
                 value={form.location}
-                onChange={e=>setForm(f=>({...f,location:e.target.value}))}
+                onChange={e => setForm(f => ({...f,location:e.target.value}))}
+                placeholder="Location"
               />
             </div>
             <div className="col-md-6">
@@ -150,7 +176,7 @@ export default function ManageAuction() {
                 type="datetime-local"
                 className="form-control"
                 value={form.startTime}
-                onChange={e=>setForm(f=>({...f,startTime:e.target.value}))}
+                onChange={e => setForm(f => ({...f,startTime:e.target.value}))}
                 required
               />
             </div>
@@ -159,7 +185,7 @@ export default function ManageAuction() {
                 type="datetime-local"
                 className="form-control"
                 value={form.endTime}
-                onChange={e=>setForm(f=>({...f,endTime:e.target.value}))}
+                onChange={e => setForm(f => ({...f,endTime:e.target.value}))}
                 required
               />
             </div>
@@ -167,68 +193,65 @@ export default function ManageAuction() {
               <input
                 type="number"
                 className="form-control"
-                placeholder="Reserve Price"
                 value={form.reservePrice}
-                onChange={e=>setForm(f=>({...f,reservePrice:e.target.value}))}
+                onChange={e => setForm(f => ({...f,reservePrice:e.target.value}))}
+                placeholder="Reserve Price"
               />
             </div>
             <div className="col-12">
-              <button
-                className="btn btn-primary"
-                disabled={saving}
-              >
+              <button className="btn btn-primary" disabled={saving}>
                 {saving ? 'Saving…' : 'Save Details'}
               </button>
+              <Link href="/admin/auctions" legacyBehavior>
+                <a className="btn btn-outline-secondary ms-3">Back to list</a>
+              </Link>
             </div>
           </div>
         </form>
 
-        {/* Add goats one-by-one */}
+        {/* Add Goat */}
         <h4>Add Goat to Auction</h4>
-        <form onSubmit={addGoat} className="mb-4">
+        <form onSubmit={addGoat} className="mb-5">
           <div className="row g-3">
             <div className="col-md-3">
               <input
                 className="form-control"
-                placeholder="Name"
                 value={newGoat.name}
-                onChange={e=>setNewGoat(p=>({...p,name:e.target.value}))}
-                required
+                onChange={e => setNewGoat(g => ({...g,name:e.target.value}))}
+                required placeholder="Name"
               />
             </div>
             <div className="col-md-3">
               <input
                 className="form-control"
-                placeholder="Description"
                 value={newGoat.description}
-                onChange={e=>setNewGoat(p=>({...p,description:e.target.value}))}
+                onChange={e => setNewGoat(g => ({...g,description:e.target.value}))}
+                placeholder="Description"
               />
             </div>
             <div className="col-md-2">
               <input
                 type="number"
                 className="form-control"
-                placeholder="Price"
                 value={newGoat.price}
-                onChange={e=>setNewGoat(p=>({...p,price:e.target.value}))}
-                required
+                onChange={e => setNewGoat(g => ({...g,price:e.target.value}))}
+                required placeholder="Price"
               />
             </div>
             <div className="col-md-2">
               <input
                 type="number"
                 className="form-control"
-                placeholder="Qty"
                 value={newGoat.quantity}
-                onChange={e=>setNewGoat(p=>({...p,quantity:e.target.value}))}
-                required
+                onChange={e => setNewGoat(g => ({...g,quantity:e.target.value}))}
+                required placeholder="Qty"
               />
             </div>
             <div className="col-md-2">
               <select
                 className="form-select"
                 value={newGoat.gender}
-                onChange={e=>setNewGoat(p=>({...p,gender:e.target.value}))}
+                onChange={e => setNewGoat(g => ({...g,gender:e.target.value}))}
               >
                 <option value="Buck">Buck</option>
                 <option value="Doe">Doe</option>
@@ -240,7 +263,7 @@ export default function ManageAuction() {
                 accept="image/*"
                 multiple
                 className="form-control"
-                onChange={e=>setImages([...e.target.files])}
+                onChange={e => setImages([...e.target.files])}
                 required
               />
             </div>
@@ -249,43 +272,30 @@ export default function ManageAuction() {
                 type="file"
                 accept="video/*"
                 className="form-control"
-                onChange={e=>setVideo(e.target.files[0]||null)}
+                onChange={e => setVideo(e.target.files[0]||null)}
               />
             </div>
             <div className="col-md-1 d-grid">
-              <button
-                type="submit"
-                className="btn btn-success"
-                disabled={prodSaving}
-              >
+              <button type="submit" className="btn btn-success" disabled={saving}>
                 +
               </button>
             </div>
           </div>
         </form>
 
-        {/* Current goats in auction */}
+        {/* Current Goats */}
         <h5>Goats in Auction ({items.length})</h5>
-        <ul className="list-group mb-5">
-          {items.length
-            ? items.map(pid => (
-                <li key={pid} className="list-group-item d-flex justify-content-between">
-                  {pid}
-                  <button
-                    className="btn btn-sm btn-outline-danger"
-                    onClick={()=>setItems(prev=>prev.filter(x=>x!==pid))}
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))
-            : <li className="list-group-item">No goats added yet</li>
-          }
+        <ul className="list-group">
+          {items.length > 0 ? items.map(pid => (
+            <li key={pid} className="list-group-item d-flex justify-content-between">
+              {pid}
+              <button
+                className="btn btn-sm btn-outline-danger"
+                onClick={() => removeGoat(pid)}
+              >Remove</button>
+            </li>
+          )) : <li className="list-group-item">No goats added yet</li>}
         </ul>
-
-        <Link href="/admin/auctions" legacyBehavior>
-          <a className="btn btn-outline-secondary">← Back to list</a>
-        </Link>
       </main>
     </>
   )
