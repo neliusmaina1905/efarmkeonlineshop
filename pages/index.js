@@ -1,18 +1,10 @@
 // pages/index.js
-import { useState, useEffect } from 'react'
-import Link from 'next/link'
 import Head from 'next/head'
+import Link from 'next/link'
+import dbConnect from '../lib/mongodb'
+import Auction from '../models/Auction'
 
-export default function Home() {
-  const [auctions, setAuctions] = useState([])
-
-  useEffect(() => {
-    fetch('/api/auctions?upcoming=true')
-      .then(r => r.json())
-      .then(setAuctions)
-      .catch(console.error)
-  }, [])
-
+export default function Home({ auctions }) {
   return (
     <>
       <Head>
@@ -64,37 +56,59 @@ export default function Home() {
       <section className="my-5">
         <h3 className="text-center mb-4">Upcoming Auctions</h3>
         <div className="row">
-          {auctions.map(a => (
-            <div key={a._id} className="col-md-4 mb-4">
-              <div className="card h-100 shadow-sm">
-                <div className="card-body d-flex flex-column">
-                  <h5 className="card-title">{a.title}</h5>
-                  <p className="card-text mb-3">
-                    <strong>Location:</strong> {a.location}
-                    <br />
-                    <strong>Date:</strong>{' '}
-                    {new Date(a.startTime).toLocaleDateString('en-KE', {
-                      month: 'long',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </p>
-                  <div className="mt-auto">
-                    <Link href={`/auctions/${a._id}`} prefetch={false} legacyBehavior>
-                      <a className="btn btn-outline-primary w-100">
-                        View Auction
-                      </a>
-                    </Link>
+          {auctions.length > 0 ? (
+            auctions.map(a => (
+              <div key={a._id} className="col-md-4 mb-4">
+                <div className="card h-100 shadow-sm">
+                  <div className="card-body d-flex flex-column">
+                    <h5 className="card-title">{a.title}</h5>
+                    <p className="card-text mb-3">
+                      <strong>Location:</strong> {a.location}
+                      <br />
+                      <strong>Date:</strong>{' '}
+                      {new Date(a.startTime).toLocaleDateString('en-KE', {
+                        month: 'long',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </p>
+                    <div className="mt-auto">
+                      <Link href={`/auctions/${a._id}`} prefetch={false} legacyBehavior>
+                        <a className="btn btn-outline-primary w-100">
+                          View Auction
+                        </a>
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
-          {auctions.length === 0 && (
+            ))
+          ) : (
             <p className="text-center">No auctions scheduled right now.</p>
           )}
         </div>
       </section>
     </>
   )
+}
+
+// Fetch upcoming auctions at build time (updates every 60s)
+export async function getStaticProps() {
+  await dbConnect()
+  const now = new Date()
+  const raw = await Auction.find({ startTime: { $gte: now } })
+    .sort({ startTime: 1 })
+    .lean()
+
+  const auctions = raw.map(a => ({
+    _id:       a._id.toString(),
+    title:     a.title,
+    location:  a.location,
+    startTime: a.startTime.toISOString(),
+  }))
+
+  return {
+    props: { auctions },
+    revalidate: 60,
+  }
 }
