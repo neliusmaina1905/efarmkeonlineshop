@@ -25,7 +25,7 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
-          {/* nowrap on mobile + responsive sizing */}
+          {/* Prevent wrapping and shrink headline on small */}
           <h1 className="display-4 fw-bold mb-3 text-nowrap">
             Welcome to EfarmerKE
           </h1>
@@ -35,10 +35,10 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Two buttons: Browse & Visit Sokomoja360 */}
-          <div className="d-flex flex-wrap justify-content-center gap-3 mb-4">
+          {/* Two buttons side‑by‑side on every screen */}
+          <div className="d-flex justify-content-center flex-nowrap gap-2 mb-4">
             <Link href="/products" prefetch={false} legacyBehavior>
-              <a className="btn btn-success btn-lg px-3 px-md-4">
+              <a className="btn btn-success btn-lg px-2 px-md-4">
                 Browse Goats
               </a>
             </Link>
@@ -46,7 +46,7 @@ export default function Home() {
               href="https://sokomoja360-app.vercel.app/"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-outline-light btn-lg px-3 px-md-4"
+              className="btn btn-outline-light btn-lg px-2 px-md-4"
               style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
             >
               Visit Sokomoja360
@@ -92,8 +92,7 @@ export default function Home() {
         .text-nowrap {
           white-space: nowrap;
         }
-        .call-icon,
-        .whatsapp-icon {
+        .call-icon, .whatsapp-icon {
           position: fixed;
           bottom: 1rem;
           font-size: 2.5rem;
@@ -102,16 +101,14 @@ export default function Home() {
         .call-icon { left: 1rem; }
         .whatsapp-icon { right: 1rem; color: #25d366; }
 
-        /* Adjust headline size on very small screens so it fits one line */
+        /* Responsive tweaks */
         @media (max-width: 576px) {
-          .display-4 {
-            font-size: 1.75rem;
-          }
+          .display-4 { font-size: 1.75rem; }
+          .lead { font-size: 1rem; }
+          .btn-lg { font-size: 1rem; line-height: 1.4; }
         }
         @media (min-width: 577px) and (max-width: 768px) {
-          .display-4 {
-            font-size: 2.5rem;
-          }
+          .display-4 { font-size: 2.5rem; }
         }
       `}</style>
     </>
