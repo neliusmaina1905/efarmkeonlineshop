@@ -25,21 +25,23 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
-          <h1 className="display-4 fw-bold mb-3">Welcome to EfarmerKE</h1>
+          {/* nowrap on mobile + responsive sizing */}
+          <h1 className="display-4 fw-bold mb-3 text-nowrap">
+            Welcome to EfarmerKE
+          </h1>
           <p className="lead mb-4">
             Kenya’s premier online marketplace for quality goats.
             <br />
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Two buttons in one line, with responsive padding */}
-          <div className="d-flex flex-wrap justify-content-center gap-3 mb-5">
+          {/* Two buttons: Browse & Visit Sokomoja360 */}
+          <div className="d-flex flex-wrap justify-content-center gap-3 mb-4">
             <Link href="/products" prefetch={false} legacyBehavior>
               <a className="btn btn-success btn-lg px-3 px-md-4">
                 Browse Goats
               </a>
             </Link>
-
             <a
               href="https://sokomoja360-app.vercel.app/"
               target="_blank"
@@ -51,11 +53,20 @@ export default function Home() {
             </a>
           </div>
 
-          <p className="lead mb-0">
+          <p className="lead mb-4">
             Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
+
+          {/* Upcoming Auctions button */}
+          <div className="text-center mb-5">
+            <Link href="/auctions" prefetch={false} legacyBehavior>
+              <a className="btn btn-outline-light btn-lg px-3 px-md-4">
+                Upcoming Auctions
+              </a>
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -78,6 +89,9 @@ export default function Home() {
       </a>
 
       <style jsx>{`
+        .text-nowrap {
+          white-space: nowrap;
+        }
         .call-icon,
         .whatsapp-icon {
           position: fixed;
@@ -85,19 +99,18 @@ export default function Home() {
           font-size: 2.5rem;
           z-index: 1000;
         }
-        .call-icon {
-          left: 1rem;
-        }
-        .whatsapp-icon {
-          right: 1rem;
-          color: #25d366;
-        }
+        .call-icon { left: 1rem; }
+        .whatsapp-icon { right: 1rem; color: #25d366; }
 
-        /* Shrink btn-lg on extra-small screens */
+        /* Adjust headline size on very small screens so it fits one line */
         @media (max-width: 576px) {
-          .btn-lg {
-            font-size: 1rem;
-            line-height: 1.5;
+          .display-4 {
+            font-size: 1.75rem;
+          }
+        }
+        @media (min-width: 577px) and (max-width: 768px) {
+          .display-4 {
+            font-size: 2.5rem;
           }
         }
       `}</style>
