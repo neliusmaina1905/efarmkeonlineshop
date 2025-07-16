@@ -32,18 +32,11 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Three buttons in one line */}
+          {/* Two buttons: Browse and Visit Sokomoja360 */}
           <div className="d-flex flex-wrap justify-content-center gap-3 mb-5">
             <Link href="/products" prefetch={false} legacyBehavior>
               <a className="btn btn-success btn-lg px-4">Browse Goats</a>
             </Link>
-
-            <Link href="/auctions" prefetch={false} legacyBehavior>
-              <a className="btn btn-outline-light btn-lg px-4">
-                Upcoming Auctions
-              </a>
-            </Link>
-
             <a
               href="https://sokomoja360-app.vercel.app/"
               target="_blank"
@@ -55,11 +48,20 @@ export default function Home() {
             </a>
           </div>
 
-          <p className="lead mb-0">
+          <p className="lead mb-4">
             Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
+
+          {/* Upcoming Auctions button under description */}
+          <div className="text-center mb-5">
+            <Link href="/auctions" prefetch={false} legacyBehavior>
+              <a className="btn btn-outline-light btn-lg px-4">
+                Upcoming Auctions
+              </a>
+            </Link>
+          </div>
         </div>
       </section>
 
