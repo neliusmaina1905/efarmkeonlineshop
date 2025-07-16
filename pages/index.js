@@ -92,13 +92,12 @@ export default function Home({ auctions }) {
   )
 }
 
-// Fetch upcoming auctions at build time (updates every 60s)
 export async function getStaticProps() {
   await dbConnect()
   const now = new Date()
   const raw = await Auction.find({ startTime: { $gte: now } })
-    .sort({ startTime: 1 })
-    .lean()
+                       .sort({ startTime: 1 })
+                       .lean()
 
   const auctions = raw.map(a => ({
     _id:       a._id.toString(),
