@@ -89,16 +89,14 @@ export default function AdminAuctions() {
         const text = await res.text()
         throw new Error(text || res.statusText)
       }
-      const data = isEdit ? null : await res.json()  // on POST returns { _id }
+      const data = isEdit ? null : await res.json()
 
-      // if created, enter edit mode immediately
+      // enter edit mode immediately
       const id = isEdit ? editingId : data._id
       setEditingId(id)
-
-      // fetch back full details (including items=[])
       await fetchAuctionById(id)
+
       setSuccess(isEdit ? 'Auction updated!' : 'Auction created!')
-      // keep form populated for further edits
       await fetchAuctions()
     } catch (err) {
       console.error(err)
@@ -108,46 +106,14 @@ export default function AdminAuctions() {
     }
   }
 
-  const handleAddProduct = async e => {
-    e.preventDefault()
-    setProdSaving(true)
-    setMessage('')
+  const handleDelete = async id => {
+    if (!confirm('Are you sure you want to delete this auction?')) return
     try {
-      // upload files
-      const imgs = await Promise.all(imageFiles.map(async file => {
-        const fd = new FormData(); fd.append('file', file)
-        const res = await fetch('/api/upload', { method:'POST', body:fd })
-        if (!res.ok) throw new Error('Upload failed')
-        return (await res.json()).url
-      }))
-      const videoUrl = videoFile
-        ? (await fetch('/api/upload', { method:'POST', body: (() => { const f=new FormData(); f.append('file',videoFile); return f })() })).json().then(j=>j.url)
-        : undefined
-
-      const prodPayload = {
-        ...newProd,
-        price: Number(newProd.price),
-        quantity: Number(newProd.quantity),
-        gender: newProd.gender,
-        images: imgs,
-        ...(videoUrl && { video: videoUrl })
-      }
-      const res = await fetch('/api/products', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(prodPayload)
-      })
-      if (!res.ok) throw new Error(await res.text())
-      const { _id } = await res.json()
-      setItems(prev => [...prev, _id])
-      setMessage('Item added to auction')
-      // reset newProd
-      setNewProd({ name:'', description:'', price:'', quantity:'', gender:'Buck' })
-      setImageFiles([])
-      setVideoFile(null)
+      const res = await fetch(`/api/auctions/${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(await res.text() || res.statusText)
+      setAuctions(prev => prev.filter(a => a._id !== id))
     } catch (err) {
-      console.error(err)
-      setMessage(`Error: ${err.message}`)
-    } finally {
-      setProdSaving(false)
+      alert(`Delete failed: ${err.message}`)
     }
   }
 
@@ -163,99 +129,121 @@ export default function AdminAuctions() {
         {error && <div className="alert alert-danger">{error}</div>}
         {success && <div className="alert alert-success">{success}</div>}
 
-        {/* Auction Form */}
+        {/* Auction Create/Edit Form */}
         <form onSubmit={handleSubmit} className="mb-5">
           <div className="row g-3">
             <div className="col-md-6">
-              <input type="text" className="form-control" placeholder="Title"
-                value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))}
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Title"
+                value={form.title}
+                onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
                 required
               />
             </div>
             <div className="col-md-6">
-              <input type="text" className="form-control" placeholder="Location"
-                value={form.location} onChange={e=>setForm(f=>({...f,location:e.target.value}))}
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Location"
+                value={form.location}
+                onChange={e => setForm(f => ({ ...f, location: e.target.value }))}
               />
             </div>
             <div className="col-md-6">
-              <input type="datetime-local" className="form-control"
-                value={form.startTime} onChange={e=>setForm(f=>({...f,startTime:e.target.value}))}
+              <input
+                type="datetime-local"
+                className="form-control"
+                value={form.startTime}
+                onChange={e => setForm(f => ({ ...f, startTime: e.target.value }))}
                 required
               />
             </div>
             <div className="col-md-6">
-              <input type="datetime-local" className="form-control"
-                value={form.endTime} onChange={e=>setForm(f=>({...f,endTime:e.target.value}))}
+              <input
+                type="datetime-local"
+                className="form-control"
+                value={form.endTime}
+                onChange={e => setForm(f => ({ ...f, endTime: e.target.value }))}
                 required
               />
             </div>
             <div className="col-md-4">
-              <input type="number" className="form-control" placeholder="Reserve Price"
-                value={form.reservePrice} onChange={e=>setForm(f=>({...f,reservePrice:e.target.value}))}
+              <input
+                type="number"
+                className="form-control"
+                placeholder="Reserve Price"
+                value={form.reservePrice}
+                onChange={e => setForm(f => ({ ...f, reservePrice: e.target.value }))}
               />
             </div>
             <div className="col-12">
-              <button type="submit" className="btn btn-primary me-2" disabled={saving}>
+              <button
+                type="submit"
+                className="btn btn-primary me-2"
+                disabled={saving}
+              >
                 {saving
                   ? editingId ? 'Updating…' : 'Creating…'
                   : editingId ? 'Update Auction' : 'Create Auction'
                 }
               </button>
               {editingId && !saving && (
-                <button type="button" className="btn btn-outline-secondary"
-                  onClick={()=>{setEditingId(null); setForm({title:'',description:'',location:'',startTime:'',endTime:'',reservePrice:''}); setItems([]); setError(null); setSuccess(null)}}
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={() => {
+                    setEditingId(null)
+                    setForm({ title: '', description: '', location: '', startTime: '', endTime: '', reservePrice: '' })
+                    setItems([])
+                    setError(null)
+                    setSuccess(null)
+                  }}
                 >Cancel</button>
               )}
             </div>
           </div>
         </form>
 
-        {/* Show item sub-form only when we have an auction id */}
-        {editingId && (
-          <>
-            <h4>Add Item to Auction</h4>
-            {message && <div className="alert alert-info">{message}</div>}
-            <form onSubmit={handleAddProduct} className="mb-4">
-              {/* Fields for newProd (name, desc, price, qty, gender, images, video) */}
-              {/* ... identical to above code ... */}
-            </form>
-
-            <h5>Items in this Auction ({items.length})</h5>
-            <ul className="list-group mb-5">
-              {items.length ? items.map(id=>(
-                <li key={id} className="list-group-item d-flex justify-content-between">
-                  {id}
-                  <button className="btn btn-sm btn-outline-danger" onClick={()=>setItems(prev=>prev.filter(x=>x!==id))}>
-                    Remove
-                  </button>
-                </li>
-              )) : (
-                <li className="list-group-item">No items added</li>
-              )}
-            </ul>
-          </>
-        )}
-
-        {/* Existing Auctions */}
-        <table className="table">
-          <thead><tr><th>Title</th><th>Starts</th><th>Actions</th></tr></thead>
-          <tbody>
-            {auctions.map(a=>(
-              <tr key={a._id}>
-                <td>{a.title}</td>
-                <td>{new Date(a.startTime).toLocaleString()}</td>
-                <td>
-                  <button className="btn btn-sm btn-outline-primary me-2" onClick={()=>{setEditingId(a._id); fetchAuctionById(a._id); setError(null); setSuccess(null)}}>
-                    Edit
-                  </button>
-                  <button className="btn btn-sm btn-outline-danger" onClick={async()=>{if(confirm('Delete?')){await fetch(`/api/auctions/${a._id}`,{method:'DELETE'});fetchAuctions()}}}>
-                    Delete
-                  </button>
-                </td>
+        {/* Existing Auctions Table */}
+        <div className="table-responsive">
+          <table className="table table-striped align-middle">
+            <thead className="table-dark">
+              <tr>
+                <th>Title</th>
+                <th>Starts</th>
+                <th>Manage</th>
+                <th>Delete</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {auctions.length > 0 ? auctions.map(a => (
+                <tr key={a._id}>
+                  <td>{a.title}</td>
+                  <td>{new Date(a.startTime).toLocaleString()}</td>
+                  <td>
+                    <Link href={`/admin/auctions/${a._id}`} legacyBehavior>
+                      <a className="btn btn-sm btn-outline-secondary">Manage</a>
+                    </Link>
+                  </td>
+                  <td>
+                    <button
+                      className="btn btn-sm btn-outline-danger"
+                      onClick={() => handleDelete(a._id)}
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              )) : (
+                <tr>
+                  <td colSpan={4} className="text-center">No auctions found.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </main>
     </>
   )
