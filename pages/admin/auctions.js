@@ -1,28 +1,21 @@
 // pages/admin/auctions.js
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/router'
 import Head from 'next/head'
 import Link from 'next/link'
 
 export default function AdminAuctions() {
+  const router = useRouter()
+
   const [auctions, setAuctions] = useState([])
   const [loading, setLoading] = useState(true)
 
-  // Auction form state
+  // Auction form state (for inline edit/create)
   const [form, setForm] = useState({
     title: '', description: '', location: '',
     startTime: '', endTime: '', reservePrice: ''
   })
-  const [items, setItems] = useState([])
   const [editingId, setEditingId] = useState(null)
-
-  // New product sub-form state
-  const [newProd, setNewProd] = useState({
-    name: '', description: '', price: '', quantity: '', gender: 'Buck'
-  })
-  const [imageFiles, setImageFiles] = useState([])
-  const [videoFile, setVideoFile] = useState(null)
-  const [prodSaving, setProdSaving] = useState(false)
-  const [message, setMessage] = useState('')
 
   // feedback
   const [saving, setSaving] = useState(false)
@@ -33,7 +26,7 @@ export default function AdminAuctions() {
     fetchAuctions()
   }, [])
 
-  const fetchAuctions = async () => {
+  async function fetchAuctions() {
     setLoading(true)
     try {
       const res = await fetch('/api/auctions')
@@ -46,10 +39,10 @@ export default function AdminAuctions() {
     }
   }
 
-  const fetchAuctionById = async id => {
+  async function fetchAuctionById(id) {
     try {
       const res = await fetch(`/api/auctions/${id}`)
-      if (!res.ok) throw new Error('Fetch auction failed')
+      if (!res.ok) throw new Error('Could not load auction')
       const a = await res.json()
       setForm({
         title: a.title,
@@ -59,45 +52,39 @@ export default function AdminAuctions() {
         endTime: a.endTime.slice(0,16),
         reservePrice: a.reservePrice.toString(),
       })
-      setItems(a.items)
     } catch (err) {
       console.error(err)
     }
   }
 
-  const handleSubmit = async e => {
+  async function handleSubmit(e) {
     e.preventDefault()
-    setSaving(true)
-    setError(null)
-    setSuccess(null)
+    setSaving(true); setError(null); setSuccess(null)
 
     const payload = {
       ...form,
       reservePrice: Number(form.reservePrice),
-      items
+      items: [] // items are managed on the detail page
     }
     const isEdit = Boolean(editingId)
     const url = isEdit ? `/api/auctions/${editingId}` : '/api/auctions'
     const method = isEdit ? 'PUT' : 'POST'
+
     try {
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       })
       if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || res.statusText)
+        const txt = await res.text()
+        throw new Error(txt || res.statusText)
       }
-      const data = isEdit ? null : await res.json()
-
-      // enter edit mode immediately
-      const id = isEdit ? editingId : data._id
-      setEditingId(id)
-      await fetchAuctionById(id)
-
+      const data = isEdit ? { _id: editingId } : await res.json()
       setSuccess(isEdit ? 'Auction updated!' : 'Auction created!')
-      await fetchAuctions()
+      setEditingId(null)
+      setForm({ title:'', description:'', location:'', startTime:'', endTime:'', reservePrice:'' })
+      fetchAuctions()
     } catch (err) {
       console.error(err)
       setError(err.message)
@@ -106,31 +93,46 @@ export default function AdminAuctions() {
     }
   }
 
-  const handleDelete = async id => {
-    if (!confirm('Are you sure you want to delete this auction?')) return
+  function startEdit(a) {
+    setEditingId(a._id)
+    fetchAuctionById(a._id)
+    setError(null); setSuccess(null)
+  }
+
+  function manageAuction(a) {
+    router.push(`/admin/auctions/${a._id}`)
+  }
+
+  async function handleDelete(id) {
+    if (!confirm('Delete this auction?')) return
     try {
       const res = await fetch(`/api/auctions/${id}`, { method: 'DELETE' })
       if (!res.ok) throw new Error(await res.text() || res.statusText)
-      setAuctions(prev => prev.filter(a => a._id !== id))
+      setAuctions(prev => prev.filter(x => x._id !== id))
     } catch (err) {
       alert(`Delete failed: ${err.message}`)
     }
   }
 
-  if (loading) return <p>Loading…</p>
+  if (loading) return <p>Loading auctions…</p>
 
   return (
     <>
-      <Head><title>Admin • Auctions</title></Head>
+      <Head>
+        <title>Admin • Auctions</title>
+        <link
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet"
+        />
+      </Head>
+
       <main className="container py-5">
         <h2 className="mb-4">Auctions</h2>
 
-        {/* Success / Error Feedback */}
-        {error && <div className="alert alert-danger">{error}</div>}
-        {success && <div className="alert alert-success">{success}</div>}
-
-        {/* Auction Create/Edit Form */}
+        {/* Inline create/edit form */}
         <form onSubmit={handleSubmit} className="mb-5">
+          {error && <div className="alert alert-danger">{error}</div>}
+          {success && <div className="alert alert-success">{success}</div>}
           <div className="row g-3">
             <div className="col-md-6">
               <input
@@ -186,8 +188,7 @@ export default function AdminAuctions() {
               >
                 {saving
                   ? editingId ? 'Updating…' : 'Creating…'
-                  : editingId ? 'Update Auction' : 'Create Auction'
-                }
+                  : editingId ? 'Update Auction' : 'Create Auction'}
               </button>
               {editingId && !saving && (
                 <button
@@ -195,26 +196,25 @@ export default function AdminAuctions() {
                   className="btn btn-outline-secondary"
                   onClick={() => {
                     setEditingId(null)
-                    setForm({ title: '', description: '', location: '', startTime: '', endTime: '', reservePrice: '' })
-                    setItems([])
-                    setError(null)
-                    setSuccess(null)
+                    setForm({ title:'', description:'', location:'', startTime:'', endTime:'', reservePrice:'' })
+                    setError(null); setSuccess(null)
                   }}
-                >Cancel</button>
+                >
+                  Cancel
+                </button>
               )}
             </div>
           </div>
         </form>
 
-        {/* Existing Auctions Table */}
+        {/* Auctions table with Edit, Manage & Delete */}
         <div className="table-responsive">
           <table className="table table-striped align-middle">
             <thead className="table-dark">
               <tr>
                 <th>Title</th>
                 <th>Starts</th>
-                <th>Manage</th>
-                <th>Delete</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -223,11 +223,18 @@ export default function AdminAuctions() {
                   <td>{a.title}</td>
                   <td>{new Date(a.startTime).toLocaleString()}</td>
                   <td>
-                    <Link href={`/admin/auctions/${a._id}`} legacyBehavior>
-                      <a className="btn btn-sm btn-outline-secondary">Manage</a>
-                    </Link>
-                  </td>
-                  <td>
+                    <button
+                      className="btn btn-sm btn-outline-primary me-2"
+                      onClick={() => startEdit(a)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      className="btn btn-sm btn-outline-secondary me-2"
+                      onClick={() => manageAuction(a)}
+                    >
+                      Manage
+                    </button>
                     <button
                       className="btn btn-sm btn-outline-danger"
                       onClick={() => handleDelete(a._id)}
@@ -238,7 +245,9 @@ export default function AdminAuctions() {
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan={4} className="text-center">No auctions found.</td>
+                  <td colSpan={3} className="text-center">
+                    No auctions found.
+                  </td>
                 </tr>
               )}
             </tbody>
