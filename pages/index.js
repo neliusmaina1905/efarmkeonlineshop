@@ -1,18 +1,8 @@
 // pages/index.js
-import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 
 export default function Home() {
-  const [auctions, setAuctions] = useState([])
-
-  useEffect(() => {
-    fetch('/api/auctions?upcoming=true')
-      .then(r => r.json())
-      .then(setAuctions)
-      .catch(console.error)
-  }, [])
-
   return (
     <>
       <Head>
@@ -65,42 +55,6 @@ export default function Home() {
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
-        </div>
-      </section>
-
-      {/* Auctions list immediately below hero */}
-      <section className="my-5">
-        <div className="row">
-          {auctions.length > 0 ? (
-            auctions.map(a => (
-              <div key={a._id} className="col-md-4 mb-4">
-                <div className="card h-100 shadow-sm">
-                  <div className="card-body d-flex flex-column">
-                    <h5 className="card-title">{a.title}</h5>
-                    <p className="card-text mb-3">
-                      <strong>Location:</strong> {a.location}
-                      <br />
-                      <strong>Date:</strong>{' '}
-                      {new Date(a.startTime).toLocaleDateString('en-KE', {
-                        month: 'long',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                    </p>
-                    <div className="mt-auto">
-                      <Link href={`/auctions/${a._id}`} prefetch={false} legacyBehavior>
-                        <a className="btn btn-outline-primary w-100">
-                          View Auction
-                        </a>
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))
-          ) : (
-            <p className="text-center">No auctions scheduled right now.</p>
-          )}
         </div>
       </section>
     </>
