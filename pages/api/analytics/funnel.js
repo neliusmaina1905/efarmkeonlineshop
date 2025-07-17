@@ -7,23 +7,16 @@ export default async function handler(req, res) {
     res.setHeader('Allow', ['GET'])
     return res.status(405).end('Method Not Allowed')
   }
-
   await dbConnect()
-
-  // Find the single Analytics doc (create it if missing)
-  const doc = await Analytics.findOneAndUpdate(
-    {},
-    {},            // no update
-    { upsert: true, new: true } 
-  )
-
-  // Destructure counts, with your initial fallbacks
-  const {
-    visits    = 10000,
-    addToCart =  6000,
-    checkouts =  4000,
-    purchases =  3800
-  } = doc
-
-  return res.status(200).json({ visits, addToCart, checkouts, purchases })
+  let doc = await Analytics.findOne({})
+  if (!doc) {
+    // If for some reason it wasn't created, force creation with defaults
+    doc = await Analytics.create({})
+  }
+  return res.status(200).json({
+    visits:    doc.visits,
+    addToCart: doc.addToCart,
+    checkouts: doc.checkouts,
+    purchases: doc.purchases,
+  })
 }
