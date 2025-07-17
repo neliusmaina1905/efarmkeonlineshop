@@ -18,81 +18,73 @@ export default async function handler(req, res) {
       .json({ error: 'Name, email & password required' })
   }
 
-  // Make sure your env vars exist
-  const BASE = process.env.INFOBIP_BASE_URL
-  const KEY  = process.env.INFOBIP_API_KEY
-  const SENDER = process.env.FROM_EMAIL
-  if (!BASE || !KEY || !SENDER) {
-    console.error('Missing Infobip env vars')
-    return res
-      .status(500)
-      .json({ error: 'Email service not configured.' })
+  await dbConnect()
+  const normalized = email.trim().toLowerCase()
+  if (await User.findOne({ email: normalized })) {
+    return res.status(409).json({ error: 'Email already in use' })
   }
 
-  try {
-    await dbConnect()
+  // hash & create
+  const hashed = await bcrypt.hash(password, 10)
+  const verifyToken = nanoid(32)
+  await User.create({
+    name,
+    email:       normalized,
+    password:    hashed,
+    verified:    false,
+    verifyToken
+  })
 
-    const normalized = email.trim().toLowerCase()
-    if (await User.findOne({ email: normalized })) {
-      return res.status(409).json({ error: 'Email already in use' })
-    }
+  // build verification link
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || ''
+  const verifyLink = `${baseUrl}/verify?token=${verifyToken}`
 
-    const hashed = await bcrypt.hash(password, 10)
-    const verifyToken = nanoid(32)
+  // attempt to send email if Infobip is configured
+  const INFO_BASE = process.env.INFOBIP_BASE_URL
+  const INFO_KEY  = process.env.INFOBIP_API_KEY
+  const SENDER    = process.env.FROM_EMAIL
 
-    await User.create({
-      name,
-      email:    normalized,
-      password: hashed,
-      verified: false,
-      verifyToken
-    })
+  if (INFO_BASE && INFO_KEY && SENDER) {
+    try {
+      // ensure protocol
+      const url =
+        INFO_BASE.startsWith('http')
+          ? INFO_BASE
+          : `https://${INFO_BASE}`
 
-    // Build the full Infobip endpoint
-    const baseUrl = BASE.startsWith('http')
-      ? BASE
-      : `https://${BASE}`
-    const infobipUrl = `${baseUrl}/email/3/send`
-
-    // The link your users will click:
-    const verifyLink = `${process.env.NEXT_PUBLIC_BASE_URL}/verify?token=${verifyToken}`
-
-    const payload = {
-      from:    SENDER,
-      to:      [normalized],
-      subject: 'Verify your EfarmerKE email address',
-      html: `
-        <p>Hi ${name},</p>
-        <p>Thanks for signing up at EfarmerKE!</p>
-        <p><a href="${verifyLink}">Click here to verify your email</a>.</p>
-        <p>If you didn’t sign up, just ignore this message.</p>
-      `
-    }
-
-    const infobipRes = await fetch(infobipUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type':  'application/json',
-        'Authorization': `App ${KEY}`
-      },
-      body: JSON.stringify(payload)
-    })
-
-    if (!infobipRes.ok) {
-      const errText = await infobipRes.text()
-      console.error('Infobip API error', infobipRes.status, errText)
-      throw new Error('Failed to send verification email')
-    }
-
-    return res
-      .status(201)
-      .json({
-        message:
-          'Registration successful! Please check your inbox and verify your email before logging in.'
+      await fetch(`${url}/email/3/send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type':  'application/json',
+          'Authorization': `App ${INFO_KEY}`
+        },
+        body: JSON.stringify({
+          from:    SENDER,
+          to:      [normalized],
+          subject: 'Please verify your EfarmerKE account',
+          html: `
+            <p>Hi ${name},</p>
+            <p>Welcome to EfarmerKE! Please verify your email by clicking below:</p>
+            <p><a href="${verifyLink}">Verify my email</a></p>
+            <p>If you did not sign up, you can safely ignore this.</p>
+          `
+        })
       })
-
-  } catch (err) {
-    console.error('Signup error:', err)
-    return res.status(500).json({ error: 'Internal server error' })
+    } catch (err) {
+      console.warn('⚠️ Email send failed:', err.message)
+      // we do _not_ block signup if email fails
+    }
+  } else {
+    console.warn(
+      '⚠️ Skipping email send; missing INFOBIP_BASE_URL, INFOBIP_API_KEY or FROM_EMAIL'
+    )
   }
+
+  // always return success
+  return res
+    .status(201)
+    .json({
+      message:
+        'Registration successful! Please check your email to verify your account before logging in.'
+    })
 }
