@@ -36,19 +36,22 @@ export default async function handler(req, res) {
     // Create unverified user
     await User.create({
       name,
-      email:       normalized,
-      password:    hashed,
-      verified:    false,
+      email:    normalized,
+      password: hashed,
+      verified: false,
       verifyToken
     })
 
-    // Send verification email via Infobip
+    // Build Infobip email endpoint
     const base = process.env.INFIBIP_BASE_URL.startsWith('http')
       ? process.env.INFIBIP_BASE_URL
       : `https://${process.env.INFIBIP_BASE_URL}`
     const infobipUrl = `${base}/email/3/send`
+
+    // Verification link
     const verifyLink = `${process.env.NEXT_PUBLIC_BASE_URL}/verify?token=${verifyToken}`
 
+    // Email payload
     const payload = {
       from:    process.env.FROM_EMAIL,
       to:      [normalized],
@@ -62,7 +65,7 @@ export default async function handler(req, res) {
       `
     }
 
-    // Use the built‑in fetch in Node.js (no node-fetch import)
+    // Send via built‑in fetch (Node 18+)
     const infobipRes = await fetch(infobipUrl, {
       method: 'POST',
       headers: {
@@ -80,7 +83,10 @@ export default async function handler(req, res) {
 
     return res
       .status(201)
-      .json({ message: 'Registration successful! Please check your email to verify your account.' })
+      .json({
+        message:
+          'Registration successful! Please check your email to verify your account.',
+      })
   } catch (err) {
     console.error('Signup error:', err)
     return res
