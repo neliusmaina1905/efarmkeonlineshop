@@ -26,12 +26,12 @@ function Layout({ children }) {
   useEffect(() => {
     const recordVisit = async () => {
       try {
-        // Absolute URL to avoid any relative‑path issues
+        // 🔥 MUST start with a slash + origin, never a relative path
         const url = `${window.location.origin}/api/analytics/visit`
         console.debug('[Analytics] POST visit →', url)
         const res = await fetch(url, { method: 'POST' })
         if (!res.ok) {
-          console.error('[Analytics] visit failed:', res.status)
+          console.error('[Analytics] visit failed:', res.status, await res.text())
         }
       } catch (err) {
         console.error('[Analytics] visit error:', err)
@@ -41,14 +41,14 @@ function Layout({ children }) {
     // initial load
     recordVisit()
 
-    // on client‑side navigation
+    // on client-side navigation
     router.events.on('routeChangeComplete', recordVisit)
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
     }
   }, [router.events])
 
-  // 2️⃣ Cart reservation logic
+  // 2️⃣ Cart reservation logic (unchanged)
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -90,7 +90,6 @@ function Layout({ children }) {
               <a className="navbar-brand text-white fw-bold">EfarmerKE</a>
             </Link>
           )}
-
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
