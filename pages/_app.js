@@ -26,10 +26,23 @@ function Layout({ children }) {
   // 1️⃣ Record a “visit” via POST on initial load and on each route change
   // ———————————————————————————————————————————————————————————
   useEffect(() => {
-    const recordVisit = () => {
-      fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
+    const recordVisit = async () => {
+      try {
+        const url = `${window.location.origin}/api/analytics/visit`
+        console.debug('[Analytics] sending visit to', url)
+        const res = await fetch(url, { method: 'POST' })
+        if (!res.ok) {
+          console.error('[Analytics] visit failed:', res.status, await res.text())
+        }
+      } catch (err) {
+        console.error('[Analytics] visit error:', err)
+      }
     }
-    recordVisit() // initial
+
+    // Initial page load
+    recordVisit()
+
+    // And on every client-side route change
     router.events.on('routeChangeComplete', recordVisit)
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
@@ -96,7 +109,9 @@ function Layout({ children }) {
                 <Link href="/cart" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
                 </Link>
-                <button className="btn btn-outline-danger" onClick={signOut}>Sign Out</button>
+                <button className="btn btn-outline-danger" onClick={signOut}>
+                  Sign Out
+                </button>
               </>
             ) : (
               !isAdminRoute && (
