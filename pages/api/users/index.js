@@ -4,7 +4,6 @@ import dbConnect from '../../../lib/mongodb'
 import User from '../../../models/User'
 import bcrypt from 'bcryptjs'
 import { nanoid } from 'nanoid'
-import fetch from 'node-fetch'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -44,11 +43,10 @@ export default async function handler(req, res) {
     })
 
     // Send verification email via Infobip
-    const baseUrl = process.env.INFIBIP_BASE_URL.startsWith('http')
+    const base = process.env.INFIBIP_BASE_URL.startsWith('http')
       ? process.env.INFIBIP_BASE_URL
       : `https://${process.env.INFIBIP_BASE_URL}`
-    const infobipUrl = `${baseUrl}/email/3/send`
-
+    const infobipUrl = `${base}/email/3/send`
     const verifyLink = `${process.env.NEXT_PUBLIC_BASE_URL}/verify?token=${verifyToken}`
 
     const payload = {
@@ -64,11 +62,12 @@ export default async function handler(req, res) {
       `
     }
 
+    // Use the built‑in fetch in Node.js (no node-fetch import)
     const infobipRes = await fetch(infobipUrl, {
       method: 'POST',
       headers: {
         'Content-Type':  'application/json',
-        'Authorization': `App ${process.env.INFOBIP_API_KEY}`
+        'Authorization': `App ${process.env.INFIBIP_API_KEY}`
       },
       body: JSON.stringify(payload)
     })
