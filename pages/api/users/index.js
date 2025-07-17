@@ -3,7 +3,8 @@
 import dbConnect from '../../../lib/mongodb'
 import User from '../../../models/User'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
+import { nanoid } from 'nanoid'
+import sendEmail from '../../../lib/sendEmail'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -19,39 +20,46 @@ export default async function handler(req, res) {
   try {
     await dbConnect()
 
-    // Normalize email & check existence
+    // Normalize and check for existing user
     const normalized = email.toLowerCase()
-    const exists = await User.findOne({ email: normalized })
-    if (exists) {
+    if (await User.findOne({ email: normalized })) {
       return res.status(409).json({ error: 'Email already in use' })
     }
 
-    // Hash the password
+    // Hash password
     const hashed = await bcrypt.hash(password, 10)
 
-    // Create the user
-    const user = await User.create({
+    // Generate a verification token
+    const verifyToken = nanoid(32)
+
+    // Create user (unverified)
+    await User.create({
       name,
-      email: normalized,
-      password: hashed
+      email:       normalized,
+      password:    hashed,
+      verified:    false,
+      verifyToken
     })
 
-    // Sign a token (expires in 7 days)
-    const token = jwt.sign(
-      { sub: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    )
-
-    // Return both token + safe user info
-    return res.status(201).json({
-      token,
-      user: {
-        _id:   user._id,
-        name:  user.name,
-        email: user.email
-      }
+    // Send verification email
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://your-domain.com'
+    const verifyUrl = `${baseUrl}/verify?token=${verifyToken}`
+    await sendEmail({
+      to:      normalized,
+      subject: 'Verify your EfarmerKE email',
+      html:    `
+        <p>Hi ${name},</p>
+        <p>Thanks for signing up at EfarmerKE!</p>
+        <p>Please verify your email by clicking the link below:</p>
+        <p><a href="${verifyUrl}">Verify email</a></p>
+        <p>If you didn’t sign up, you can ignore this message.</p>
+      `
     })
+
+    // Respond that verification email has been sent
+    return res
+      .status(201)
+      .json({ message: 'Verification email sent. Please check your inbox.' })
   } catch (err) {
     console.error('Signup error:', err)
     return res.status(500).json({ error: 'Internal server error' })
