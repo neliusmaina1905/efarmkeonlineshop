@@ -32,7 +32,7 @@ export default function Checkout() {
 
   const showToastMsg = msg => {
     setToast(msg)
-    setTimeout(() => setToast(''), 2000)
+    setTimeout(() => setToast(''), 3000)
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
@@ -41,73 +41,80 @@ export default function Checkout() {
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
   }
 
-  const initiateMpesaPayment = async (phone, amount) => {
+  async function initiateMpesaPayment(phone, amount) {
     const res = await fetch('/api/pay/mpesa/initiate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phone, amount }),
     })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }))
+      throw new Error(err.error || res.statusText)
+    }
     return res.json()
   }
 
   const handleSubmit = async e => {
     e.preventDefault()
     setProcessing(true)
-    showToastMsg('Initiating M-Pesa payment…')
+    showToastMsg('Initiating M‑Pesa payment…')
 
     try {
-      // 1️⃣ Record checkout-start
-      await fetch('/api/analytics/checkout', { method: 'POST' }).catch(console.error)
+      // 1) record checkout-start
+      const chkRes = await fetch('/api/analytics/checkout', { method: 'POST' })
+      if (!chkRes.ok) {
+        console.error('Analytics checkout error:', chkRes.status)
+      }
 
+      // 2) start M‑Pesa
       const resp = await initiateMpesaPayment(formData.phone, total)
       if (resp.ResponseCode === '0') {
         showToastMsg('Approve payment on your phone…')
 
-        // generate tracking code
+        // 3) on success, record order locally & show confirmation
         const tracking = 'EK' + Date.now()
         const order = { ...formData, tracking, cart, placedAt: new Date().toISOString() }
-
-        // persist locally
         const updated = [...orders, order]
+
         setStored(ORDERS_KEY, updated)
         setStored(CART_KEY, [])
         setOrders(updated)
         setCart([])
         setConfirmation({ name: formData.customerName, tracking })
 
-        // 2️⃣ Record purchase on successful payment initiation
-        await fetch('/api/analytics/purchase', {
+        // 4) record purchase
+        const purRes = await fetch('/api/analytics/purchase', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId: tracking, amount: total })
-        }).catch(console.error)
+        })
+        if (!purRes.ok) {
+          console.error('Analytics purchase error:', purRes.status)
+        }
+
       } else {
-        showToastMsg('Payment initiation failed')
+        showToastMsg('Payment initiation failed: ' + (resp.errorMessage || resp.ResponseDescription || 'Unknown'))
       }
     } catch (err) {
-      console.error(err)
-      showToastMsg('Error initiating payment')
+      console.error('Checkout error:', err)
+      showToastMsg('Error: ' + err.message)
     } finally {
       setProcessing(false)
     }
   }
 
-  // --- Thank You Screen ---
+  // — Thank You Screen —
   if (confirmation) {
     return (
       <>
         <Head>
           <title>Thank You • EfarmerKE</title>
         </Head>
-
         <div className="container py-4">
           <h2>Thank you, {confirmation.name}!</h2>
           <p>Your order has been placed.</p>
           <p><strong>Tracking Code:</strong> {confirmation.tracking}</p>
-          <button
-            className="btn btn-success mt-3"
-            onClick={() => router.push('/products')}
-          >
+          <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
             Back to Goats
           </button>
         </div>
@@ -115,7 +122,7 @@ export default function Checkout() {
     )
   }
 
-  // --- Checkout Form & Summary ---
+  // — Checkout Form & Summary —
   return (
     <>
       <Head>
@@ -124,28 +131,19 @@ export default function Checkout() {
       </Head>
 
       <div className="container py-4">
-        {/* Back to Products */}
         <Link href="/products" legacyBehavior>
-          <a className="btn btn-success mb-4">
-            &larr; Browse Goats
-          </a>
+          <a className="btn btn-success mb-4">← Browse Goats</a>
         </Link>
 
         <h2 className="mb-4">Checkout</h2>
-
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Order Summary */}
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
-                  <th></th>
-                  <th>Item</th>
-                  <th>Unit Price</th>
-                  <th>Qty</th>
-                  <th>Subtotal</th>
+                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,8 +153,8 @@ export default function Checkout() {
                       <img
                         src={item.image}
                         alt={item.name}
-                        style={{ width: '50px', height: '50px', objectFit: 'cover' }}
                         className="rounded"
+                        style={{ width: 50, height: 50, objectFit: 'cover' }}
                       />
                     </td>
                     <td>{item.name}</td>
@@ -172,7 +170,6 @@ export default function Checkout() {
               </tbody>
             </table>
 
-            {/* Checkout Form */}
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
                 <label htmlFor="customerName" className="form-label">Full Name</label>
@@ -194,7 +191,6 @@ export default function Checkout() {
                   type="tel"
                   className="form-control"
                   required
-                  maxLength="13"
                   pattern="^(07\d{8}|01\d{8}|2547\d{9}|2541\d{9})$"
                   placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                   onChange={handleChange}
@@ -213,14 +209,8 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
-              <button
-                type="submit"
-                className="btn btn-success"
-                disabled={processing}
-              >
-                {processing
-                  ? 'Processing…'
-                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
+              <button type="submit" className="btn btn-success" disabled={processing}>
+                {processing ? 'Processing…' : `Pay KSH ${total.toLocaleString()} & Place Order`}
               </button>
             </form>
           </>
@@ -228,20 +218,13 @@ export default function Checkout() {
       </div>
 
       {/* Toast */}
-      <div
-        id="toast"
-        className="position-fixed bottom-0 end-0 p-3"
-        style={{ zIndex: 2000 }}
-      >
+      <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 2000 }}>
         {toast && (
           <div className="toast show align-items-center text-white bg-dark border-0">
             <div className="d-flex">
               <div className="toast-body">{toast}</div>
-              <button
-                type="button"
-                className="btn-close btn-close-white me-2 m-auto"
-                onClick={() => setToast('')}
-              ></button>
+              <button type="button" className="btn-close btn-close-white me-2 m-auto"
+                      onClick={() => setToast('')} />
             </div>
           </div>
         )}
