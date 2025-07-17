@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   await Analytics.updateOne(
     {},
     { $inc: { checkouts: 1 } },
-    { upsert: true }
+    { upsert: true, setDefaultsOnInsert: true }
   )
-  return res.status(204).end()
+  res.status(204).end()
 }
