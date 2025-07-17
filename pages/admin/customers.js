@@ -17,16 +17,18 @@ export default function AdminCustomers() {
   const baselineNewCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_NEW_CUSTOMERS || '0', 10)
   const baselineReturningCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_RETURNING_CUSTOMERS || '0', 10)
 
-  // State for dynamic data
+  // State for dynamic customer metrics
   const [loading, setLoading] = useState(true)
   const [totalCustomers, setTotalCustomers] = useState(baselineCustomers)
   const [newCustomers, setNewCustomers] = useState(baselineNewCustomers)
   const [returningCustomers, setReturningCustomers] = useState(baselineReturningCustomers)
   const [avgOrderValue, setAvgOrderValue] = useState(
-    baselineGoats > 0 ? Math.round(baselineRevenue / baselineGoats) : 0
+    baselineGoats > 0
+      ? Math.round(baselineRevenue / baselineGoats)
+      : 0
   )
 
-  // <-- NEW: live funnel metrics -->
+  // Live funnel metrics (start with your hard‑coded chart values)
   const [funnelMetrics, setFunnelMetrics] = useState({
     visits:    10000,
     addToCart:  6000,
@@ -34,32 +36,36 @@ export default function AdminCustomers() {
     purchases:  4200
   })
 
-  // Snapshot‑in‑progress flags
+  // Snapshot flags
   const [snapSummary, setSnapSummary] = useState(false)
   const [snapPie, setSnapPie] = useState(false)
   const [snapFunnel, setSnapFunnel] = useState(false)
 
-  // Refs for the three sections
-  const summaryRef = useRef(null)
-  const pieCardRef = useRef(null)
+  // Refs for HTML to canvas
+  const summaryRef   = useRef(null)
+  const pieCardRef   = useRef(null)
   const funnelCardRef = useRef(null)
 
-  // Fetch dynamic customer metrics
+  // Fetch customer metrics once
   useEffect(() => {
-    async function fetchMetrics() {
+    async function fetchCustomerMetrics() {
       try {
         const orders = await (await fetch('/api/orders')).json()
-        // new vs returning
+        // New vs returning
         const counts = {}
-        orders.forEach(o => { counts[o.phone] = (counts[o.phone]||0) + 1 })
+        orders.forEach(o => {
+          counts[o.phone] = (counts[o.phone] || 0) + 1
+        })
         let dynNew = 0, dynReturning = 0
-        Object.values(counts).forEach(c => c === 1 ? dynNew++ : dynReturning++)
+        Object.values(counts).forEach(c => {
+          c === 1 ? dynNew++ : dynReturning++
+        })
 
-        // dynamic AOV
+        // Dynamic AOV
         let dynRevenue = 0, dynGoats = 0
         await Promise.all(orders.map(async o => {
-          const order = await (await fetch(`/api/orders/${o.tracking}`)).json()
-          order.cart.forEach(i => {
+          const ord = await (await fetch(`/api/orders/${o.tracking}`)).json()
+          ord.cart.forEach(i => {
             dynGoats   += i.quantity
             dynRevenue += i.quantity * i.price
           })
@@ -69,8 +75,10 @@ export default function AdminCustomers() {
         setNewCustomers(baselineNewCustomers + dynNew)
         setReturningCustomers(baselineReturningCustomers + dynReturning)
         setAvgOrderValue(
-          Math.round((baselineRevenue + dynRevenue) /
-                     (baselineGoats + dynGoats || 1))
+          Math.round(
+            (baselineRevenue + dynRevenue) /
+            (baselineGoats + dynGoats || 1)
+          )
         )
       } catch (err) {
         console.error('Error loading customer metrics:', err)
@@ -78,10 +86,11 @@ export default function AdminCustomers() {
         setLoading(false)
       }
     }
-    fetchMetrics()
+
+    fetchCustomerMetrics()
   }, [])
 
-  // <-- NEW: poll funnel counts every 10s -->
+  // Poll funnel counts every 10s
   useEffect(() => {
     let iv
     async function fetchFunnel() {
@@ -93,26 +102,26 @@ export default function AdminCustomers() {
       }
     }
     fetchFunnel()
-    iv = setInterval(fetchFunnel, 10_000)
+    iv = setInterval(fetchFunnel, 10000)
     return () => clearInterval(iv)
   }, [])
 
-  // Prepare funnel data from live metrics
+  // Prepare funnel chart data
   const { visits, addToCart, checkouts, purchases } = funnelMetrics
   const funnelData = [
-    { name: 'Visits',     value: visits    },
-    { name: 'Add to Cart',value: addToCart },
-    { name: 'Checkouts',  value: checkouts },
-    { name: 'Purchases',  value: purchases }
+    { name: 'Visits',      value: visits    },
+    { name: 'Add to Cart', value: addToCart },
+    { name: 'Checkouts',   value: checkouts },
+    { name: 'Purchases',   value: purchases }
   ]
-
   const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
 
-  // Helper to snapshot & download
+  // HTML→Canvas helper
   const downloadCard = async (ref, filename, setSnap) => {
     setSnap(true)
     const card = ref.current
     if (card) {
+      // force tooltip
       const wrapper = card.querySelector('.recharts-wrapper')
       if (wrapper) {
         const rect = wrapper.getBoundingClientRect()
@@ -150,8 +159,8 @@ export default function AdminCustomers() {
 
       <nav className="navbar navbar-dark" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
-          <Link href="/admin" className="navbar-brand text-white">
-            EfarmerKE Admin
+          <Link href="/admin">
+            <a className="navbar-brand text-white">EfarmerKE Admin</a>
           </Link>
         </div>
       </nav>
@@ -162,12 +171,12 @@ export default function AdminCustomers() {
         {loading ? (
           <div className="text-center">
             <div className="spinner-border text-primary" role="status">
-              <span className="visually-hidden">Loading...</span>
+              <span className="visually-hidden">Loading…</span>
             </div>
           </div>
         ) : (
           <>
-            {/* Downloadable Summary */}
+            {/* Summary Download */}
             <div className="d-flex justify-content-between align-items-center mb-3">
               <h5 className="mb-0">Overview</h5>
               <button
@@ -178,14 +187,14 @@ export default function AdminCustomers() {
                 {snapSummary
                   ? <span className="spinner-border spinner-border-sm" />
                   : <i className="bi bi-download" />
-                }&nbsp;Download Summary
+                } Download Summary
               </button>
             </div>
 
             {/* Summary Cards */}
             <div ref={summaryRef} className="row g-4 mb-5">
               <div className="col-md-3">
-                <div className="card border-primary h-100 shadow-sm hover-lift">
+                <div className="card border-primary shadow-sm hover-lift h-100">
                   <div className="card-body text-center">
                     <h5 className="card-title">Total Customers</h5>
                     <p className="display-6">{totalCustomers.toLocaleString()}</p>
@@ -193,7 +202,7 @@ export default function AdminCustomers() {
                 </div>
               </div>
               <div className="col-md-3">
-                <div className="card border-success h-100 shadow-sm hover-lift">
+                <div className="card border-success shadow-sm hover-lift h-100">
                   <div className="card-body text-center">
                     <h5 className="card-title">New Customers</h5>
                     <p className="display-6">{newCustomers.toLocaleString()}</p>
@@ -201,7 +210,7 @@ export default function AdminCustomers() {
                 </div>
               </div>
               <div className="col-md-3">
-                <div className="card border-warning h-100 shadow-sm hover-lift">
+                <div className="card border-warning shadow-sm hover-lift h-100">
                   <div className="card-body text-center">
                     <h5 className="card-title">Returning Customers</h5>
                     <p className="display-6">{returningCustomers.toLocaleString()}</p>
@@ -209,10 +218,12 @@ export default function AdminCustomers() {
                 </div>
               </div>
               <div className="col-md-3">
-                <div className="card border-info h-100 shadow-sm hover-lift">
+                <div className="card border-info shadow-sm hover-lift h-100">
                   <div className="card-body text-center">
                     <h5 className="card-title">Avg. Order Value</h5>
-                    <p className="display-6">KSH {avgOrderValue.toLocaleString()}</p>
+                    <p className="display-6">
+                      KSH {avgOrderValue.toLocaleString()}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -220,7 +231,7 @@ export default function AdminCustomers() {
 
             {/* Charts */}
             <div className="row gy-5">
-              {/* Pie */}
+              {/* Pie Chart */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={pieCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
@@ -258,7 +269,7 @@ export default function AdminCustomers() {
                 </div>
               </div>
 
-              {/* Funnel */}
+              {/* Funnel Chart */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={funnelCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
@@ -294,7 +305,6 @@ export default function AdminCustomers() {
         <p className="mb-0 text-white">© 2025 EfarmerKE</p>
       </footer>
 
-      {/* Hover‑lift effect */}
       <style jsx>{`
         .hover-lift {
           transition: transform .2s, box-shadow .2s;
