@@ -18,35 +18,34 @@ function MyApp({ Component, pageProps }) {
 function Layout({ children }) {
   const { user, signOut } = useContext(AuthContext)
   const [cartCount, setCartCount] = useState(0)
-  const CART_KEY = 'efarmerke_cart'
   const router = useRouter()
-
-  // hide brand on /admin routes
+  const CART_KEY = 'efarmerke_cart'
   const isAdminRoute = router.pathname.startsWith('/admin')
 
-  // 1️⃣ Record a “visit” on initial load AND on every client‑side route change
+  // ———————————————————————————————————————————————————————————
+  // 1️⃣ Record a “visit” via POST on initial load and on each route change
+  // ———————————————————————————————————————————————————————————
   useEffect(() => {
     const recordVisit = () => {
       fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
     }
-    // initial
-    recordVisit()
-    // on every navigation
+    recordVisit() // initial
     router.events.on('routeChangeComplete', recordVisit)
-    // cleanup
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
     }
   }, [router.events])
 
-  // 2️⃣ Existing cart‑polling logic
+  // ———————————————————————————————————————————————————————————
+  // 2️⃣ Poll localStorage for cart, release expired reservations, update count
+  // ———————————————————————————————————————————————————————————
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const now = Date.now()
     const valid = []
 
-    cart.forEach(item => {
+    for (const item of cart) {
       if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
         valid.push(item)
       } else {
@@ -57,17 +56,14 @@ function Layout({ children }) {
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
-    })
+    }
 
     if (valid.length !== cart.length) {
       localStorage.setItem(CART_KEY, JSON.stringify(valid))
       cart = valid
     }
 
-    const total = Array.isArray(cart)
-      ? cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
-      : 0
-
+    const total = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
     setCartCount(total)
   }
 
@@ -77,6 +73,9 @@ function Layout({ children }) {
     return () => clearInterval(iv)
   }, [])
 
+  // ———————————————————————————————————————————————————————————
+  // Render
+  // ———————————————————————————————————————————————————————————
   return (
     <>
       <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
@@ -90,20 +89,14 @@ function Layout({ children }) {
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
-                <span className="navbar-text text-white me-3">
-                  Hello, {user.name}
-                </span>
+                <span className="navbar-text text-white me-3">Hello, {user.name}</span>
                 <Link href="/profile" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
                 <Link href="/cart" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">
-                    Cart ({cartCount})
-                  </a>
+                  <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
                 </Link>
-                <button className="btn btn-outline-danger" onClick={signOut}>
-                  Sign Out
-                </button>
+                <button className="btn btn-outline-danger" onClick={signOut}>Sign Out</button>
               </>
             ) : (
               !isAdminRoute && (
