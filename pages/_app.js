@@ -24,12 +24,22 @@ function Layout({ children }) {
   // hide brand on /admin routes
   const isAdminRoute = router.pathname.startsWith('/admin')
 
-  // 1️⃣ Record a “visit” on every page load
+  // 1️⃣ Record a “visit” on initial load AND on every client‑side route change
   useEffect(() => {
-    fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
-  }, [])
+    const recordVisit = () => {
+      fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
+    }
+    // initial
+    recordVisit()
+    // on every navigation
+    router.events.on('routeChangeComplete', recordVisit)
+    // cleanup
+    return () => {
+      router.events.off('routeChangeComplete', recordVisit)
+    }
+  }, [router.events])
 
-  // 2️⃣ Keep your existing cart‑polling logic
+  // 2️⃣ Existing cart‑polling logic
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -71,7 +81,6 @@ function Layout({ children }) {
     <>
       <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
-          {/* only show our brand when NOT in /admin */}
           {!isAdminRoute && (
             <Link href="/" legacyBehavior>
               <a className="navbar-brand text-white fw-bold">EfarmerKE</a>
