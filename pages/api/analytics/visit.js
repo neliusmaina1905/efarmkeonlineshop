@@ -3,24 +3,25 @@ import dbConnect from '../../../lib/mongodb'
 import Analytics from '../../../models/Analytics'
 
 export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).end()
+
   await dbConnect()
 
-  if (req.method === 'POST') {
-    // bump visits
-    await Analytics.updateOne(
-      {},
-      { $inc: { visits: 1 } },
-      { upsert: true, setDefaultsOnInsert: true }
-    )
-    return res.status(204).end()
-  }
+  await Analytics.updateOne(
+    {},
+    {
+      // increment visits
+      $inc: { visits: 1 },
+      // on the very first insert, set all four to your hard‑coded seed
+      $setOnInsert: {
+        visits:    10000,
+        addToCart: 6000,
+        checkouts: 4000,
+        purchases: 3800
+      }
+    },
+    { upsert: true }
+  )
 
-  if (req.method === 'GET') {
-    // read current counts (seeding happens via schema defaults on first upsert)
-    const doc = await Analytics.findOne({})
-    return res.status(200).json({ visits: doc?.visits ?? 10000 })
-  }
-
-  res.setHeader('Allow', ['GET','POST'])
-  res.status(405).end('Method Not Allowed')
+  return res.status(204).end()
 }
