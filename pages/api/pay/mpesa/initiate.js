@@ -1,73 +1,81 @@
 // pages/api/pay/mpesa/initiate.js
 
-import crypto from 'crypto'
+import { Buffer } from 'buffer'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
+    res.setHeader('Allow', ['POST'])
     return res.status(405).json({ error: 'Method Not Allowed' })
   }
 
-  let { phone, amount } = req.body
-  if (!phone || !amount) {
+  const { phone: rawPhone, amount } = req.body || {}
+  if (!rawPhone || !amount) {
     return res.status(400).json({ error: 'Missing phone or amount' })
   }
 
-  // ---- normalize phone into 2547XXXXXXXX format ----
-  // strip non-digits:
-  let msisdn = phone.replace(/\D/g, '')
+  // ---- Normalize phone into 2547XXXXXXXX format ----
+  let msisdn = rawPhone.replace(/\D/g, '')
 
   if (msisdn.startsWith('0')) {
-    // leading zero → replace with country code
     msisdn = '254' + msisdn.slice(1)
-  } else if (msisdn.startsWith('7')) {
-    // e.g. someone pasted "712345678" → prefix
+  } else if (/^7\d{8}$/.test(msisdn)) {
     msisdn = '254' + msisdn
+  } else if (msisdn.startsWith('+')) {
+    msisdn = msisdn.slice(1)
   }
-  // else if they included +254 already, msisdn is fine
-
-  // now partyA & phoneNumber must use msisdn:
-  phone = msisdn
 
   try {
-    // 1. Get OAuth token
-    const consumerKey    = process.env.MPESA_CONSUMER_KEY
-    const consumerSecret = process.env.MPESA_CONSUMER_SECRET
-    const auth           = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64')
+    // 1️⃣ Get OAuth token
+    const key    = process.env.MPESA_CONSUMER_KEY
+    const secret = process.env.MPESA_CONSUMER_SECRET
 
+    if (!key || !secret) {
+      throw new Error('M-Pesa credentials not configured')
+    }
+
+    const authHeader = Buffer.from(`${key}:${secret}`).toString('base64')
     const tokenRes = await fetch(
       'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
-      { headers: { Authorization: `Basic ${auth}` } }
+      { headers: { Authorization: `Basic ${authHeader}` } }
     )
-    if (!tokenRes.ok) throw new Error('Failed to fetch OAuth token')
+    if (!tokenRes.ok) {
+      const text = await tokenRes.text().catch(() => '')
+      throw new Error(`OAuth token error: ${tokenRes.status} ${text}`)
+    }
     const { access_token } = await tokenRes.json()
 
-    // 2. Prepare STK Push request
-    const shortcode = process.env.MPESA_SHORTCODE    // e.g. '174379'
-    const passkey   = process.env.MPESA_PASSKEY      // Daraja passkey
+    // 2️⃣ Build STK Push payload
+    const shortcode = process.env.MPESA_SHORTCODE
+    const passkey   = process.env.MPESA_PASSKEY
+    const callback  = process.env.MPESA_CALLBACK_URL
+
+    if (!shortcode || !passkey || !callback) {
+      throw new Error('M-Pesa STK configuration missing')
+    }
+
     const timestamp = new Date().toISOString()
-      .replace(/[^0-9]/g, '')
-      .slice(0, 14)                                  // YYYYMMDDHHmmss
+      .replace(/\D/g, '')
+      .slice(0, 14) // YYYYMMDDHHmmss
 
     const password = Buffer
-      .from(shortcode + passkey + timestamp)
+      .from(`${shortcode}${passkey}${timestamp}`)
       .toString('base64')
 
-    const stkBody = {
+    const stkPayload = {
       BusinessShortCode: shortcode,
       Password:          password,
       Timestamp:         timestamp,
       TransactionType:   'CustomerPayBillOnline',
       Amount:            amount,
-      PartyA:            phone,
+      PartyA:            msisdn,
       PartyB:            shortcode,
-      PhoneNumber:       phone,
-      CallBackURL:       process.env.MPESA_CALLBACK_URL,
+      PhoneNumber:       msisdn,
+      CallBackURL:       callback,
       AccountReference:  'EfarmerKE',
       TransactionDesc:   'Goat Purchase',
     }
 
-    // 3. Send STK Push request
+    // 3️⃣ Send STK Push request
     const stkRes = await fetch(
       'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
       {
@@ -76,20 +84,20 @@ export default async function handler(req, res) {
           Authorization: `Bearer ${access_token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(stkBody),
+        body: JSON.stringify(stkPayload),
       }
     )
 
     if (!stkRes.ok) {
-      const err = await stkRes.text()
-      throw new Error(`STK Push failed: ${err}`)
+      const errText = await stkRes.text().catch(() => '')
+      throw new Error(`STK Push failed: ${stkRes.status} ${errText}`)
     }
 
-    const stkResponse = await stkRes.json()
-    return res.status(200).json(stkResponse)
+    const data = await stkRes.json()
+    return res.status(200).json(data)
 
-  } catch (error) {
-    console.error('M-Pesa initiation error:', error)
-    return res.status(500).json({ error: error.message })
+  } catch (err) {
+    console.error('M-Pesa initiation error:', err)
+    return res.status(500).json({ error: err.message })
   }
 }
