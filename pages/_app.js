@@ -24,6 +24,12 @@ function Layout({ children }) {
   // hide brand on /admin routes
   const isAdminRoute = router.pathname.startsWith('/admin')
 
+  // 1️⃣ Record a “visit” on every page load
+  useEffect(() => {
+    fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
+  }, [])
+
+  // 2️⃣ Keep your existing cart‑polling logic
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -34,10 +40,10 @@ function Layout({ children }) {
       if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
         valid.push(item)
       } else {
-        // release expired
+        // release expired reservation
         fetch('/api/products/release', {
           method: 'POST',
-          headers: { 'Content-Type':'application/json' },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
@@ -49,7 +55,7 @@ function Layout({ children }) {
     }
 
     const total = Array.isArray(cart)
-      ? cart.reduce((s, i) => s + (i.quantity||0), 0)
+      ? cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
       : 0
 
     setCartCount(total)
