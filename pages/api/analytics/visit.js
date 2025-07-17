@@ -3,34 +3,35 @@ import dbConnect from '../../../lib/mongodb'
 import Analytics from '../../../models/Analytics'
 
 export default async function handler(req, res) {
+  // only allow POST
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
     return res.status(405).end('Method Not Allowed')
   }
 
+  // connect to Mongo
   await dbConnect()
 
+  // upsert: on first insert seed all four fields, then always inc visits by 1
   await Analytics.updateOne(
-    {},
-
+    {}, // match any (we only ever keep one document)
     {
-      // On first insert, seed all four metrics to your hard‑coded values:
+      // when this doc is first created, set each metric to your chosen seed
       $setOnInsert: {
         visits:    10000,
         addToCart: 6000,
         checkouts: 4000,
-        purchases: 3800
+        purchases: 3800,
       },
-
-      // Then increment visits by 1 every time this endpoint is hit
+      // on every call bump visits
       $inc: { visits: 1 }
     },
-
     {
-      upsert: true,            // Create if missing
-      setDefaultsOnInsert: true // Ensure schema defaults also apply if you ever change them
+      upsert: true,            // create doc if it doesn’t exist
+      setDefaultsOnInsert: true // also apply schema defaults on insert
     }
   )
 
+  // no content response
   return res.status(204).end()
 }
