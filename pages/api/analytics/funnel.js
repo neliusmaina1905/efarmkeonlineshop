@@ -7,16 +7,24 @@ export default async function handler(req, res) {
     res.setHeader('Allow', ['GET'])
     return res.status(405).end('Method Not Allowed')
   }
-  await dbConnect()
-  let doc = await Analytics.findOne({})
-  if (!doc) {
-    // If for some reason it wasn't created, force creation with defaults
-    doc = await Analytics.create({})
+
+  try {
+    await dbConnect()
+
+    // Find the one-and-only analytics doc
+    let doc = await Analytics.findOne({})
+
+    // If it doesn’t exist yet, create it (will get your schema’s defaults: 10 000/6 000/4 000/3 800)
+    if (!doc) {
+      doc = await Analytics.create({})
+    }
+
+    // Pull out only the four values we care about
+    const { visits, addToCart, checkouts, purchases } = doc
+
+    return res.status(200).json({ visits, addToCart, checkouts, purchases })
+  } catch (err) {
+    console.error('Funnel API error:', err)
+    return res.status(500).json({ error: 'Internal server error' })
   }
-  return res.status(200).json({
-    visits:    doc.visits,
-    addToCart: doc.addToCart,
-    checkouts: doc.checkouts,
-    purchases: doc.purchases,
-  })
 }
