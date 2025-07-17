@@ -10,25 +10,25 @@ import {
 } from 'recharts'
 
 export default function AdminCustomers() {
-  // Baseline (legacy) values from env
-  const baselineGoats = parseInt(process.env.NEXT_PUBLIC_BASELINE_GOATS || '0', 10)
-  const baselineRevenue = parseInt(process.env.NEXT_PUBLIC_BASELINE_REVENUE || '0', 10)
-  const baselineCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_CUSTOMERS || '0', 10)
-  const baselineNewCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_NEW_CUSTOMERS || '0', 10)
-  const baselineReturningCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_RETURNING_CUSTOMERS || '0', 10)
+  // Legacy customer metrics baselines
+  const baselineGoats              = parseInt(process.env.NEXT_PUBLIC_BASELINE_GOATS             || '0', 10)
+  const baselineRevenue            = parseInt(process.env.NEXT_PUBLIC_BASELINE_REVENUE          || '0', 10)
+  const baselineCustomers          = parseInt(process.env.NEXT_PUBLIC_BASELINE_CUSTOMERS        || '0', 10)
+  const baselineNewCustomers       = parseInt(process.env.NEXT_PUBLIC_BASELINE_NEW_CUSTOMERS    || '0', 10)
+  const baselineReturningCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_RETURNING_CUSTOMERS|| '0', 10)
 
-  // State for dynamic customer metrics
-  const [loading, setLoading] = useState(true)
-  const [totalCustomers, setTotalCustomers] = useState(baselineCustomers)
-  const [newCustomers, setNewCustomers] = useState(baselineNewCustomers)
+  // Legacy customer state
+  const [loading, setLoading]         = useState(true)
+  const [totalCustomers, setTotalCustomers]       = useState(baselineCustomers)
+  const [newCustomers, setNewCustomers]           = useState(baselineNewCustomers)
   const [returningCustomers, setReturningCustomers] = useState(baselineReturningCustomers)
-  const [avgOrderValue, setAvgOrderValue] = useState(
+  const [avgOrderValue, setAvgOrderValue]         = useState(
     baselineGoats > 0
       ? Math.round(baselineRevenue / baselineGoats)
       : 0
   )
 
-  // Live funnel metrics: start at your hard‑coded values
+  // Live funnel metrics (seed with your hard‑coded starting point)
   const [funnelMetrics, setFunnelMetrics] = useState({
     visits:    10000,
     addToCart:  6000,
@@ -36,17 +36,17 @@ export default function AdminCustomers() {
     purchases:  3800
   })
 
-  // Snapshot flags
+  // Snapshot‑in‑progress flags
   const [snapSummary, setSnapSummary] = useState(false)
-  const [snapPie, setSnapPie] = useState(false)
-  const [snapFunnel, setSnapFunnel] = useState(false)
+  const [snapPie, setSnapPie]         = useState(false)
+  const [snapFunnel, setSnapFunnel]   = useState(false)
 
-  // Refs for HTML→canvas
+  // Refs for html2canvas
   const summaryRef    = useRef(null)
   const pieCardRef    = useRef(null)
   const funnelCardRef = useRef(null)
 
-  // Fetch customer metrics once
+  // 1️⃣ Fetch your legacy customer metrics once
   useEffect(() => {
     async function fetchCustomerMetrics() {
       try {
@@ -71,7 +71,8 @@ export default function AdminCustomers() {
         setNewCustomers(baselineNewCustomers + dynNew)
         setReturningCustomers(baselineReturningCustomers + dynReturning)
         setAvgOrderValue(
-          Math.round((baselineRevenue + dynRevenue) / (baselineGoats + dynGoats || 1))
+          Math.round((baselineRevenue + dynRevenue) /
+                     (baselineGoats + dynGoats || 1))
         )
       } catch (err) {
         console.error('Error loading customer metrics:', err)
@@ -82,7 +83,7 @@ export default function AdminCustomers() {
     fetchCustomerMetrics()
   }, [])
 
-  // Poll funnel counts every 10s
+  // 2️⃣ Poll the funnel numbers every 10 s
   useEffect(() => {
     let iv
     async function fetchFunnel() {
@@ -98,7 +99,7 @@ export default function AdminCustomers() {
     return () => clearInterval(iv)
   }, [])
 
-  // Prepare funnel chart data
+  // Prepare funnel data for Recharts
   const { visits, addToCart, checkouts, purchases } = funnelMetrics
   const funnelData = [
     { name: 'Visits',      value: visits    },
@@ -108,26 +109,24 @@ export default function AdminCustomers() {
   ]
   const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
 
-  // HTML→Canvas downloader
+  // Helper to snapshot & download charts
   const downloadCard = async (ref, filename, setSnap) => {
     setSnap(true)
     const card = ref.current
     if (card) {
       const wrapper = card.querySelector('.recharts-wrapper')
       if (wrapper) {
-        const rect = wrapper.getBoundingClientRect()
+        const r = wrapper.getBoundingClientRect()
         wrapper.dispatchEvent(new MouseEvent('mousemove', {
-          clientX: rect.left + rect.width/2,
-          clientY: rect.top + rect.height/2,
-          bubbles: true
+          clientX: r.left + r.width/2, clientY: r.top + r.height/2, bubbles: true
         }))
-        await new Promise(r => setTimeout(r, 200))
+        await new Promise(r => setTimeout(r,200))
       }
       const canvas = await html2canvas(card, { backgroundColor: '#fff' })
-      const url = canvas.toDataURL('image/png')
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
+      const url    = canvas.toDataURL('image/png')
+      const a      = document.createElement('a')
+      a.href       = url
+      a.download   = filename
       a.click()
     }
     setSnap(false)
@@ -137,13 +136,21 @@ export default function AdminCustomers() {
     <>
       <Head>
         <title>Customer Insights • EfarmerKE</title>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet"/>
+        <link
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+          rel="stylesheet"
+        />
+        <link
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css"
+          rel="stylesheet"
+        />
       </Head>
 
       <nav className="navbar navbar-dark" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
-          <Link href="/admin"><a className="navbar-brand text-white">EfarmerKE Admin</a></Link>
+          <Link href="/admin">
+            <a className="navbar-brand text-white">EfarmerKE Admin</a>
+          </Link>
         </div>
       </nav>
 
@@ -158,7 +165,7 @@ export default function AdminCustomers() {
           </div>
         ) : (
           <>
-            {/* Summary Download */}
+            {/* ── Overview & Download */}
             <div className="d-flex justify-content-between align-items-center mb-3">
               <h5 className="mb-0">Overview</h5>
               <button
@@ -169,32 +176,36 @@ export default function AdminCustomers() {
                 {snapSummary
                   ? <span className="spinner-border spinner-border-sm" />
                   : <i className="bi bi-download" />
-                } Download Summary
+                } Download
               </button>
             </div>
 
-            {/* Summary Cards */}
+            {/* ── Summary Cards */}
             <div ref={summaryRef} className="row g-4 mb-5">
               {[
                 ['Total Customers', totalCustomers, 'primary'],
-                ['New Customers', newCustomers, 'success'],
+                ['New Customers',    newCustomers,   'success'],
                 ['Returning Customers', returningCustomers, 'warning'],
                 ['Avg. Order Value', `KSH ${avgOrderValue.toLocaleString()}`, 'info']
-              ].map(([title, value, border], i) => (
-                <div key={i} className="col-md-3">
-                  <div className={`card border-${border} shadow-sm hover-lift h-100`}>
+              ].map(([label, val, color], idx) => (
+                <div key={idx} className="col-md-3">
+                  <div className={`card border-${color} shadow-sm hover-lift h-100`}>
                     <div className="card-body text-center">
-                      <h5 className="card-title">{title}</h5>
-                      <p className="display-6">{value.toLocaleString ? value.toLocaleString() : value}</p>
+                      <h5 className="card-title">{label}</h5>
+                      <p className="display-6">
+                        {typeof val === 'number'
+                          ? val.toLocaleString()
+                          : val}
+                      </p>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
 
-            {/* Charts */}
+            {/* ── Charts */}
             <div className="row gy-5">
-              {/* Pie */}
+              {/* • Pie */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={pieCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
@@ -232,7 +243,7 @@ export default function AdminCustomers() {
                 </div>
               </div>
 
-              {/* Funnel */}
+              {/* • Funnel */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={funnelCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
@@ -252,8 +263,8 @@ export default function AdminCustomers() {
                     <FunnelChart>
                       <Tooltip />
                       <Funnel data={funnelData} dataKey="value" isAnimationActive>
-                        <LabelList dataKey="name" position="inside" fill="#fff" stroke="none" />
-                        <LabelList dataKey="value" position="right" fill="#000" stroke="none" />
+                        <LabelList dataKey="name"     position="inside" fill="#fff" stroke="none" />
+                        <LabelList dataKey="value"    position="right"  fill="#000" stroke="none" />
                       </Funnel>
                     </FunnelChart>
                   </ResponsiveContainer>
