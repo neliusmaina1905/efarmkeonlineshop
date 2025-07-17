@@ -58,8 +58,11 @@ export default function Products({ initialProducts }) {
     setQuantities(init)
   }, [products, minGoats])
 
-  const handleAddToCart = (prod, qty) => {
-    if (!user) return router.push('/signin')
+  const handleAddToCart = async (prod, qty) => {
+    if (!user) {
+      router.push('/signin')
+      return
+    }
 
     if (qty < minGoats) {
       return alert(
@@ -87,10 +90,18 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
+    // reserve on server
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 }),
+    }).catch(console.error)
+
+    // ── NEW: record analytics event ──
+    fetch('/api/analytics/addToCart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: prod._id, quantity: qty })
     }).catch(console.error)
 
     alert(`Added ${qty} to cart—and reserved for 5 minutes!`)
@@ -231,6 +242,6 @@ export async function getStaticProps() {
   }))
   return {
     props: { initialProducts },
-    revalidate: 60, // regenerate at most once per minute
+    revalidate: 60,
   }
 }
