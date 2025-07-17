@@ -1,26 +1,29 @@
 // pages/api/analytics/funnel.js
+import dbConnect from '../../../lib/mongodb'
+import Analytics from '../../../models/Analytics'
 
-// starting numbers from your chart:
-// Visits: 10000
-// Add to Cart:  6000
-// Checkouts:    4000
-// Purchases:    4200
-let visits    = 10000
-let addToCart =  6000
-let checkouts =  4000
-let purchases =  4200
-
-export default function handler(req, res) {
+export default async function handler(req, res) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', ['GET'])
     return res.status(405).end('Method Not Allowed')
   }
 
-  // TODO: replace these stubs with real, live-tracking queries as your analytics grow
-  return res.status(200).json({
-    visits,
-    addToCart,
-    checkouts,
-    purchases
-  })
+  await dbConnect()
+
+  // Find the single Analytics doc (create it if missing)
+  const doc = await Analytics.findOneAndUpdate(
+    {},
+    {},            // no update
+    { upsert: true, new: true } 
+  )
+
+  // Destructure counts, with your initial fallbacks
+  const {
+    visits    = 10000,
+    addToCart =  6000,
+    checkouts =  4000,
+    purchases =  4200
+  } = doc
+
+  return res.status(200).json({ visits, addToCart, checkouts, purchases })
 }
