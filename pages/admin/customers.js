@@ -17,7 +17,7 @@ export default function AdminCustomers() {
   const baselineNewCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_NEW_CUSTOMERS || '0', 10)
   const baselineReturningCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_RETURNING_CUSTOMERS || '0', 10)
 
-  // State for dynamic customer data
+  // State for dynamic data
   const [loading, setLoading] = useState(true)
   const [totalCustomers, setTotalCustomers] = useState(baselineCustomers)
   const [newCustomers, setNewCustomers] = useState(baselineNewCustomers)
@@ -25,14 +25,6 @@ export default function AdminCustomers() {
   const [avgOrderValue, setAvgOrderValue] = useState(
     baselineGoats > 0 ? Math.round(baselineRevenue / baselineGoats) : 0
   )
-
-  // State for real-time funnel metrics
-  const [funnelStats, setFunnelStats] = useState({
-    visits: 10000,
-    addToCart: 6000,
-    checkouts: 4000,
-    purchases: baselineGoats + (baselineCustomers - baselineCustomers)
-  })
 
   // Snapshot-in-progress flags
   const [snapSummary, setSnapSummary] = useState(false)
@@ -44,7 +36,7 @@ export default function AdminCustomers() {
   const pieCardRef = useRef(null)
   const funnelCardRef = useRef(null)
 
-  // Fetch dynamic customer metrics
+  // Fetch dynamic metrics
   useEffect(() => {
     async function fetchMetrics() {
       try {
@@ -93,31 +85,13 @@ export default function AdminCustomers() {
     fetchMetrics()
   }, [])
 
-  // Poll for real-time funnel metrics every 5s
-  useEffect(() => {
-    let iv
-    async function fetchFunnel() {
-      try {
-        const res = await fetch('/api/analytics/funnel')
-        if (res.ok) {
-          const data = await res.json()
-          setFunnelStats(data)
-        }
-      } catch (err) {
-        console.error('Error fetching funnel metrics:', err)
-      }
-    }
-    fetchFunnel()
-    iv = setInterval(fetchFunnel, 5000)
-    return () => clearInterval(iv)
-  }, [])
-
-  // Prepare funnel data from real-time stats
+  // Prepare funnel data
+  const purchases = baselineGoats + (totalCustomers - baselineCustomers)
   const funnelData = [
-    { name: 'Visits', value: funnelStats.visits },
-    { name: 'Add to Cart', value: funnelStats.addToCart },
-    { name: 'Checkouts', value: funnelStats.checkouts },
-    { name: 'Purchases', value: funnelStats.purchases }
+    { name: 'Visits', value: 10000 },
+    { name: 'Add to Cart', value: 6000 },
+    { name: 'Checkouts', value: 4000 },
+    { name: 'Purchases', value: purchases }
   ]
   const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
 
@@ -126,13 +100,12 @@ export default function AdminCustomers() {
     setSnap(true)
     const card = ref.current
     if (card) {
-      // force tooltip if present
       const wrapper = card.querySelector('.recharts-wrapper')
       if (wrapper) {
         const rect = wrapper.getBoundingClientRect()
         wrapper.dispatchEvent(new MouseEvent('mousemove', {
-          clientX: rect.left + rect.width/2,
-          clientY: rect.top + rect.height/2,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
           bubbles: true
         }))
         await new Promise(r => setTimeout(r, 200))
@@ -183,7 +156,7 @@ export default function AdminCustomers() {
           <>
             {/* Downloadable Summary */}
             <div className="d-flex justify-content-between align-items-center mb-3">
-              <h5 className="mb-0">Overview</n              </h5>
+              <h5 className="mb-0">Overview</h5>
               <button
                 className="btn btn-sm btn-outline-primary"
                 disabled={snapSummary}
@@ -196,7 +169,7 @@ export default function AdminCustomers() {
               </button>
             </div>
 
-            {/* Summary Cards (wrapped for download) */}
+            {/* Summary Cards */}
             <div ref={summaryRef} className="row g-4 mb-5">
               <div className="col-md-3">
                 <div className="card border-primary h-100 shadow-sm hover-lift">
@@ -308,7 +281,6 @@ export default function AdminCustomers() {
         <p className="mb-0 text-white">© 2025 EfarmerKE</p>
       </footer>
 
-      {/* Hover-lift effect */}
       <style jsx>{`
         .hover-lift {
           transition: transform .2s, box-shadow .2s;
