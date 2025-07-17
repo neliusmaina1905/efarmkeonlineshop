@@ -17,7 +17,7 @@ export default function AdminCustomers() {
   const baselineNewCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_NEW_CUSTOMERS || '0', 10)
   const baselineReturningCustomers = parseInt(process.env.NEXT_PUBLIC_BASELINE_RETURNING_CUSTOMERS || '0', 10)
 
-  // Static summary state
+  // State for summary metrics
   const [loading, setLoading] = useState(true)
   const [totalCustomers, setTotalCustomers] = useState(baselineCustomers)
   const [newCustomers, setNewCustomers] = useState(baselineNewCustomers)
@@ -26,12 +26,12 @@ export default function AdminCustomers() {
     baselineGoats > 0 ? Math.round(baselineRevenue / baselineGoats) : 0
   )
 
-  // Live funnel counts
+  // State for real‑time funnel metrics
   const [funnelCounts, setFunnelCounts] = useState({
-    visits:     10000,
-    addToCart:  6000,
-    checkouts:  4000,
-    purchases:  baselineGoats
+    visits: 10000,
+    addToCart: 6000,
+    checkouts: 4000,
+    purchases: baselineGoats
   })
 
   // Snapshot flags & refs
@@ -46,23 +46,32 @@ export default function AdminCustomers() {
   useEffect(() => {
     async function fetchMetrics() {
       try {
-        const summary = await (await fetch('/api/orders')).json()
+        const res = await fetch('/api/orders')
+        const summary = await res.json()
 
         // new vs returning
         const counts = {}
-        summary.forEach(o => { counts[o.phone] = (counts[o.phone]||0) + 1 })
+        summary.forEach(o => {
+          counts[o.phone] = (counts[o.phone] || 0) + 1
+        })
         let dynNew = 0, dynReturning = 0
-        Object.values(counts).forEach(c => c === 1 ? dynNew++ : dynReturning++)
+        Object.values(counts).forEach(c => {
+          if (c === 1) dynNew++
+          else dynReturning++
+        })
 
         // dynamic AOV
         let dynRevenue = 0, dynGoats = 0
-        await Promise.all(summary.map(async o => {
-          const order = await (await fetch(`/api/orders/${o.tracking}`)).json()
-          order.cart.forEach(i => {
-            dynGoats += i.quantity
-            dynRevenue += i.quantity * i.price
+        await Promise.all(
+          summary.map(async o => {
+            const orderRes = await fetch(`/api/orders/${o.tracking}`)
+            const order = await orderRes.json()
+            order.cart.forEach(item => {
+              dynGoats += item.quantity
+              dynRevenue += item.quantity * item.price
+            })
           })
-        }))
+        )
 
         setTotalCustomers(baselineCustomers + Object.keys(counts).length)
         setNewCustomers(baselineNewCustomers + dynNew)
@@ -79,20 +88,18 @@ export default function AdminCustomers() {
     fetchMetrics()
   }, [])
 
-  // Poll funnel counts every 10s
+  // Poll funnel counts every 10 seconds
   useEffect(() => {
-    let iv: NodeJS.Timeout
+    let iv
     async function fetchFunnel() {
       try {
-        const data = await (await fetch('/api/analytics/funnel')).json()
-        setFunnelCounts({
-          visits:    data.visits,
-          addToCart: data.addToCart,
-          checkouts: data.checkouts,
-          purchases: data.purchases
-        })
+        const res = await fetch('/api/analytics/funnel')
+        if (res.ok) {
+          const data = await res.json()
+          setFunnelCounts(data)
+        }
       } catch (err) {
-        console.error('Error fetching funnel:', err)
+        console.error('Error fetching funnel metrics:', err)
       }
     }
     fetchFunnel()
@@ -107,9 +114,9 @@ export default function AdminCustomers() {
     { name: 'Checkouts',  value: funnelCounts.checkouts },
     { name: 'Purchases',  value: funnelCounts.purchases }
   ]
-  const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
+  const COLORS = ['#38a169','#0d6efd','#6610f2','#ff8042']
 
-  // Snapshot & download helper
+  // Helper to snapshot & download
   const downloadCard = async (ref, filename, setSnap) => {
     setSnap(true)
     const card = ref.current
@@ -117,14 +124,14 @@ export default function AdminCustomers() {
       const wrapper = card.querySelector('.recharts-wrapper')
       if (wrapper) {
         const rect = wrapper.getBoundingClientRect()
-        wrapper.dispatchEvent(new MouseEvent('mousemove',{
+        wrapper.dispatchEvent(new MouseEvent('mousemove', {
           clientX: rect.left + rect.width/2,
-          clientY: rect.top  + rect.height/2,
+          clientY: rect.top + rect.height/2,
           bubbles: true
         }))
         await new Promise(r => setTimeout(r,200))
       }
-      const canvas = await html2canvas(card, { backgroundColor:'#fff' })
+      const canvas = await html2canvas(card, { backgroundColor: '#fff' })
       const url = canvas.toDataURL('image/png')
       const a = document.createElement('a')
       a.href = url; a.download = filename; a.click()
@@ -152,7 +159,7 @@ export default function AdminCustomers() {
         {loading
           ? <div className="text-center"><div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading...</span></div></div>
           : <>
-              {/* Summary download */}
+              {/* Summary Download */}
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <h5 className="mb-0">Overview</h5>
                 <button
@@ -167,18 +174,18 @@ export default function AdminCustomers() {
                 </button>
               </div>
 
-              {/* Summary cards */}
+              {/* Summary Cards */}
               <div ref={summaryRef} className="row g-4 mb-5">
                 {[
                   ['Total Customers', totalCustomers, 'primary'],
-                  ['New Customers',   newCustomers,   'success'],
+                  ['New Customers', newCustomers, 'success'],
                   ['Returning Customers', returningCustomers, 'warning'],
                   ['Avg. Order Value', `KSH ${avgOrderValue.toLocaleString()}`, 'info']
-                ].map(([title, val, color]) => (
-                  <div key={title} className="col-md-3">
+                ].map(([label, val, color]) => (
+                  <div key={label} className="col-md-3">
                     <div className={`card border-${color} h-100 shadow-sm hover-lift`}>
                       <div className="card-body text-center">
-                        <h5 className="card-title">{title}</h5>
+                        <h5 className="card-title">{label}</h5>
                         <p className="display-6">{val}</p>
                       </div>
                     </div>
@@ -186,6 +193,7 @@ export default function AdminCustomers() {
                 ))}
               </div>
 
+              {/* Charts */}
               <div className="row gy-5">
                 {/* Pie */}
                 <div className="col-md-6">
@@ -197,27 +205,24 @@ export default function AdminCustomers() {
                         disabled={snapPie}
                         onClick={() => downloadCard(pieCardRef, 'new-vs-returning.png', setSnapPie)}
                       >
-                        {snapPie
-                          ? <span className="spinner-border spinner-border-sm" />
-                          : <i className="bi bi-download"></i>
-                        }
+                        {snapPie ? <span className="spinner-border spinner-border-sm"/> : <i className="bi bi-download"/>}
                       </button>
                     </div>
                     <ResponsiveContainer width="100%" height={250}>
                       <PieChart>
                         <Pie
                           data={[
-                            { name:'New',     value:newCustomers   },
-                            { name:'Returning',value:returningCustomers }
+                            { name:'New', value:newCustomers },
+                            { name:'Returning', value:returningCustomers }
                           ]}
                           dataKey="value" nameKey="name"
                           outerRadius={80} label
                         >
-                          <Cell fill={COLORS[0]} />
-                          <Cell fill={COLORS[1]} />
+                          <Cell fill={COLORS[0]}/>
+                          <Cell fill={COLORS[1]}/>
                         </Pie>
-                        <Legend verticalAlign="bottom" />
-                        <Tooltip />
+                        <Legend verticalAlign="bottom"/>
+                        <Tooltip/>  
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
@@ -233,18 +238,15 @@ export default function AdminCustomers() {
                         disabled={snapFunnel}
                         onClick={() => downloadCard(funnelCardRef, 'conversion-funnel.png', setSnapFunnel)}
                       >
-                        {snapFunnel
-                          ? <span className="spinner-border spinner-border-sm" />
-                          : <i className="bi bi-download"></i>
-                        }
+                        {snapFunnel ? <span className="spinner-border spinner-border-sm"/> : <i className="bi bi-download"/>}
                       </button>
                     </div>
                     <ResponsiveContainer width="100%" height={250}>
                       <FunnelChart>
-                        <Tooltip />
+                        <Tooltip/>
                         <Funnel data={funnelData} dataKey="value" isAnimationActive>
-                          <LabelList dataKey="name" position="inside" fill="#fff" />
-                          <LabelList dataKey="value" position="right" fill="#000" />
+                          <LabelList dataKey="name" position="inside" fill="#fff"/>
+                          <LabelList dataKey="value" position="right" fill="#000"/>
                         </Funnel>
                       </FunnelChart>
                     </ResponsiveContainer>
