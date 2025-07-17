@@ -23,7 +23,7 @@ export default function Checkout() {
   const ORDERS_KEY = 'efarmerke_orders'
   const router     = useRouter()
 
-  // load from localStorage
+  // load cart & orders from localStorage
   useEffect(() => {
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
@@ -58,9 +58,6 @@ export default function Checkout() {
     showToast('Initiating M‑Pesa payment…')
 
     try {
-      // record checkout-start (optional)
-      await fetch('/api/analytics/checkout', { method: 'POST' }).catch(() => {})
-
       // kick off STK Push
       const resp = await initiateMpesaPayment(formData.phone, total)
       if (resp.ResponseCode === '0') {
@@ -94,11 +91,12 @@ export default function Checkout() {
     }
   }
 
-  // Poll for status updates every 2s
+  // — Poll for status updates every 2s —
   useEffect(() => {
     if (!tracking) return
     const iv = setInterval(async () => {
       try {
+        // ✅ correct URL here!
         const res = await fetch(`/api/orders/${tracking}`)
         if (!res.ok) throw new Error('Order lookup failed')
         const { status, failedReason } = await res.json()
@@ -149,7 +147,7 @@ export default function Checkout() {
         <Head><title>Payment Failed • EfarmerKE</title></Head>
         <h2>Payment Failed</h2>
         <p>Reason: {failReason}</p>
-        <button className="btn btn-primary" onClick={() => setOrderStatus(null)}>
+        <button className="btn btn-primary" onClick={() => setStatus(null)}>
           Try Again
         </button>
       </div>
@@ -163,11 +161,14 @@ export default function Checkout() {
         <title>Checkout • EfarmerKE</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
+
       <div className="container py-4">
         <Link href="/products" legacyBehavior>
           <a className="btn btn-success mb-4">← Browse Goats</a>
         </Link>
+
         <h2 className="mb-4">Checkout</h2>
+
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
@@ -202,20 +203,26 @@ export default function Checkout() {
                 </tr>
               </tbody>
             </table>
+
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
-                <label className="form-label" htmlFor="customerName">Full Name</label>
+                <label htmlFor="customerName" className="form-label">Full Name</label>
                 <input
-                  id="customerName" name="customerName" type="text"
+                  id="customerName"
+                  name="customerName"
+                  type="text"
                   className="form-control"
-                  required onChange={handleChange}
+                  required
+                  onChange={handleChange}
                   disabled={processing}
                 />
               </div>
               <div className="mb-3">
-                <label className="form-label" htmlFor="phone">Phone Number</label>
+                <label htmlFor="phone" className="form-label">Phone Number</label>
                 <input
-                  id="phone" name="phone" type="tel"
+                  id="phone"
+                  name="phone"
+                  type="tel"
                   className="form-control"
                   required
                   pattern="^(07\d{8}|01\d{8}|2547\d{9}|2541\d{9})$"
@@ -225,11 +232,14 @@ export default function Checkout() {
                 />
               </div>
               <div className="mb-3">
-                <label className="form-label" htmlFor="address">Delivery Address</label>
+                <label htmlFor="address" className="form-label">Delivery Address</label>
                 <textarea
-                  id="address" name="address" rows="2"
+                  id="address"
+                  name="address"
+                  rows="2"
                   className="form-control"
-                  required onChange={handleChange}
+                  required
+                  onChange={handleChange}
                   disabled={processing}
                 />
               </div>
@@ -242,12 +252,15 @@ export default function Checkout() {
           </>
         )}
       </div>
+
+      {/* Toast */}
       <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
         {toast && (
-          <div className="toast show text-white bg-dark border-0 align-items-center">
+          <div className="toast show text-white bg-dark border-0">
             <div className="d-flex">
               <div className="toast-body">{toast}</div>
               <button
+                type="button"
                 className="btn-close btn-close-white me-2 m-auto"
                 onClick={() => setToast('')}
               />
