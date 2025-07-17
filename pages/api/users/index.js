@@ -18,6 +18,17 @@ export default async function handler(req, res) {
       .json({ error: 'Name, email & password required' })
   }
 
+  // Make sure your env vars exist
+  const BASE = process.env.INFOBIP_BASE_URL
+  const KEY  = process.env.INFOBIP_API_KEY
+  const SENDER = process.env.FROM_EMAIL
+  if (!BASE || !KEY || !SENDER) {
+    console.error('Missing Infobip env vars')
+    return res
+      .status(500)
+      .json({ error: 'Email service not configured.' })
+  }
+
   try {
     await dbConnect()
 
@@ -31,45 +42,45 @@ export default async function handler(req, res) {
 
     await User.create({
       name,
-      email:       normalized,
-      password:    hashed,
-      verified:    false,
+      email:    normalized,
+      password: hashed,
+      verified: false,
       verifyToken
     })
 
-    // Build Infobip API URL
-    const base = process.env.INFIBIP_BASE_URL.startsWith('http')
-      ? process.env.INFIBIP_BASE_URL
-      : `https://${process.env.INFIBIP_BASE_URL}`
-    const endpoint = `${base}/email/3/send`
+    // Build the full Infobip endpoint
+    const baseUrl = BASE.startsWith('http')
+      ? BASE
+      : `https://${BASE}`
+    const infobipUrl = `${baseUrl}/email/3/send`
 
+    // The link your users will click:
     const verifyLink = `${process.env.NEXT_PUBLIC_BASE_URL}/verify?token=${verifyToken}`
 
     const payload = {
-      from:    process.env.FROM_EMAIL,
+      from:    SENDER,
       to:      [normalized],
-      subject: 'Please verify your EfarmerKE email',
+      subject: 'Verify your EfarmerKE email address',
       html: `
         <p>Hi ${name},</p>
         <p>Thanks for signing up at EfarmerKE!</p>
-        <p>Click to verify your email:</p>
-        <p><a href="${verifyLink}">Verify my email</a></p>
-        <p>If you didn’t sign up, just ignore this.</p>
+        <p><a href="${verifyLink}">Click here to verify your email</a>.</p>
+        <p>If you didn’t sign up, just ignore this message.</p>
       `
     }
 
-    const infobipRes = await fetch(endpoint, {
+    const infobipRes = await fetch(infobipUrl, {
       method: 'POST',
       headers: {
         'Content-Type':  'application/json',
-        'Authorization': `App ${process.env.INFIBIP_API_KEY}`
+        'Authorization': `App ${KEY}`
       },
       body: JSON.stringify(payload)
     })
 
     if (!infobipRes.ok) {
-      const text = await infobipRes.text()
-      console.error('Infobip error:', infobipRes.status, text)
+      const errText = await infobipRes.text()
+      console.error('Infobip API error', infobipRes.status, errText)
       throw new Error('Failed to send verification email')
     }
 
@@ -77,12 +88,11 @@ export default async function handler(req, res) {
       .status(201)
       .json({
         message:
-          'Registration successful! Check your inbox to verify your email before logging in.'
+          'Registration successful! Please check your inbox and verify your email before logging in.'
       })
+
   } catch (err) {
     console.error('Signup error:', err)
-    return res
-      .status(500)
-      .json({ error: 'Internal server error' })
+    return res.status(500).json({ error: 'Internal server error' })
   }
 }
