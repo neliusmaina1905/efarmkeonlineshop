@@ -16,13 +16,13 @@ export default function SignUp() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
-  const [signedUp, setSignedUp] = useState(false)
+  const [registered, setRegistered] = useState(false)
 
-  function handleChange(e) {
+  const handleChange = e => {
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
   }
 
-  async function handleSubmit(e) {
+  const handleSubmit = async e => {
     e.preventDefault()
     setError('')
     setNotice('')
@@ -42,19 +42,17 @@ export default function SignUp() {
           password: form.password
         })
       })
-
       if (!res.ok) {
-        const { error: msg } = await res
-          .json()
-          .catch(() => ({ error: res.statusText }))
-        throw new Error(msg || 'Registration failed')
+        const { error: msg } = await res.json().catch(() => ({}))
+        throw new Error(msg || res.statusText)
       }
 
-      // successful sign‑up: show verification notice
-      setSignedUp(true)
+      // success: prompt verification
+      setRegistered(true)
       setNotice(
-        'Thanks for registering! A verification link has been sent to your email. ' +
-        'Please verify your address before you can log in.'
+        'Registration successful! 🎉 ' +
+        'A verification email has been sent to your address. ' +
+        'Please verify before logging in.'
       )
     } catch (err) {
       setError(err.message)
@@ -90,14 +88,13 @@ export default function SignUp() {
               {error && <div className="alert alert-danger">{error}</div>}
               {notice && <div className="alert alert-info">{notice}</div>}
 
-              {!signedUp ? (
+              {!registered ? (
                 <form onSubmit={handleSubmit}>
                   <div className="mb-3">
                     <label htmlFor="name" className="form-label">
                       Full Name
                     </label>
                     <input
-                      type="text"
                       id="name"
                       name="name"
                       className="form-control"
