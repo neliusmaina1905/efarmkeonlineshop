@@ -60,20 +60,21 @@ export default function Checkout() {
     try {
       // 1) kick off STK Push
       const resp = await initiateMpesaPayment(formData.phone, total)
-      if (resp.ResponseCode === '0') {
+      const { CheckoutRequestID, ResponseCode } = resp
+
+      if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // 2) generate & save a local "pending" order
-        const code = 'EK' + Date.now()
-        setTracking(code)
+        // 2) use Safaricom’s CheckoutRequestID as the tracking key
+        setTracking(CheckoutRequestID)
         setStatus('pending')
 
         const order = {
           ...formData,
-          tracking:  code,
+          tracking:    CheckoutRequestID,   // ← swapped in
           cart,
-          placedAt:  new Date().toISOString(),
-          status:    'pending'
+          placedAt:    new Date().toISOString(),
+          status:      'pending'
         }
 
         // 3a) persist locally
