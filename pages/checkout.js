@@ -7,45 +7,43 @@ import { useRouter } from 'next/router'
 export default function Checkout() {
   const [cart, setCart] = useState([])
   const [orders, setOrders] = useState([])
-  const [formData, setFormData] = useState({ customerName: '', phone: '', address: '' })
+  const [formData, setFormData] = useState({
+    customerName: '',
+    phone: '',
+    address: ''
+  })
+
   const [processing, setProcessing] = useState(false)
-  const [confirmation, setConfirmation] = useState(null)
-  const [toast, setToast] = useState('')
+  const [tracking, setTracking]     = useState(null)
+  const [orderStatus, setStatus]    = useState(null)    // 'pending' | 'paid' | 'failed'
+  const [failReason, setFailReason] = useState('')
+  const [toast, setToast]           = useState('')
 
-  const CART_KEY = 'efarmerke_cart'
+  const CART_KEY   = 'efarmerke_cart'
   const ORDERS_KEY = 'efarmerke_orders'
-  const router = useRouter()
+  const router     = useRouter()
 
-  const getStored = key =>
-    typeof window === 'undefined'
-      ? []
-      : JSON.parse(localStorage.getItem(key) || '[]')
-
-  const setStored = (key, data) => {
-    localStorage.setItem(key, JSON.stringify(data))
-  }
-
+  // load from localStorage
   useEffect(() => {
-    setCart(getStored(CART_KEY))
-    setOrders(getStored(ORDERS_KEY))
+    setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
+    setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
   }, [])
 
-  const showToastMsg = msg => {
+  const showToast = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
 
-  const handleChange = e => {
-    setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
-  }
+  const handleChange = e =>
+    setFormData(f => ({ ...f, [e.target.name]: e.target.value }))
 
   async function initiateMpesaPayment(phone, amount) {
     const res = await fetch('/api/pay/mpesa/initiate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, amount }),
+      body: JSON.stringify({ phone, amount })
     })
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }))
@@ -57,84 +55,118 @@ export default function Checkout() {
   const handleSubmit = async e => {
     e.preventDefault()
     setProcessing(true)
-    showToastMsg('Initiating M‑Pesa payment…')
+    showToast('Initiating M‑Pesa payment…')
 
     try {
-      // 1) record checkout-start
-      const chkRes = await fetch('/api/analytics/checkout', { method: 'POST' })
-      if (!chkRes.ok) {
-        console.error('Analytics checkout error:', chkRes.status)
-      }
+      // record checkout-start (optional)
+      await fetch('/api/analytics/checkout', { method: 'POST' }).catch(() => {})
 
-      // 2) start M‑Pesa
+      // kick off STK Push
       const resp = await initiateMpesaPayment(formData.phone, total)
       if (resp.ResponseCode === '0') {
-        showToastMsg('Approve payment on your phone…')
+        showToast('Approve payment on your phone…')
 
-        // 3) on success, record order locally & show confirmation
-        const tracking = 'EK' + Date.now()
-        const order = { ...formData, tracking, cart, placedAt: new Date().toISOString() }
+        // generate & save a local order placeholder
+        const code = 'EK' + Date.now()
+        setTracking(code)
+        setStatus('pending')
+
+        const order = {
+          ...formData,
+          tracking:  code,
+          cart,
+          placedAt:  new Date().toISOString(),
+          status:    'pending'
+        }
         const updated = [...orders, order]
-
-        setStored(ORDERS_KEY, updated)
-        setStored(CART_KEY, [])
+        localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
+        localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
-        setConfirmation({ name: formData.customerName, tracking })
-
-        // 4) record purchase
-        const purRes = await fetch('/api/analytics/purchase', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId: tracking, amount: total })
-        })
-        if (!purRes.ok) {
-          console.error('Analytics purchase error:', purRes.status)
-        }
-
       } else {
-        showToastMsg('Payment initiation failed: ' + (resp.errorMessage || resp.ResponseDescription || 'Unknown'))
+        showToast('Payment initiation failed')
       }
     } catch (err) {
-      console.error('Checkout error:', err)
-      showToastMsg('Error: ' + err.message)
+      console.error(err)
+      showToast('Error: ' + err.message)
     } finally {
       setProcessing(false)
     }
   }
 
-  // — Thank You Screen —
-  if (confirmation) {
+  // Poll for status updates every 2s
+  useEffect(() => {
+    if (!tracking) return
+    const iv = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/orders/${tracking}`)
+        if (!res.ok) throw new Error('Order lookup failed')
+        const { status, failedReason } = await res.json()
+        if (status === 'paid' || status === 'failed') {
+          setStatus(status)
+          if (status === 'failed') setFailReason(failedReason)
+          clearInterval(iv)
+        }
+      } catch (err) {
+        console.error('Status poll error:', err)
+      }
+    }, 2000)
+    return () => clearInterval(iv)
+  }, [tracking])
+
+  // — Pending Screen —
+  if (tracking && orderStatus === 'pending') {
     return (
-      <>
-        <Head>
-          <title>Thank You • EfarmerKE</title>
-        </Head>
-        <div className="container py-4">
-          <h2>Thank you, {confirmation.name}!</h2>
-          <p>Your order has been placed.</p>
-          <p><strong>Tracking Code:</strong> {confirmation.tracking}</p>
-          <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
-            Back to Goats
-          </button>
-        </div>
-      </>
+      <div className="container py-4">
+        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
+        <h2>Waiting for payment…</h2>
+        <p>Please approve the STK prompt on your phone.</p>
+        <p>Your tracking code: <strong>{tracking}</strong></p>
+        <p><em>Checking status…</em></p>
+      </div>
     )
   }
 
-  // — Checkout Form & Summary —
+  // — Success Screen —
+  if (orderStatus === 'paid') {
+    return (
+      <div className="container py-4">
+        <Head><title>Thank You • EfarmerKE</title></Head>
+        <h2>Thank you, {formData.customerName}!</h2>
+        <p>Your payment was successful.</p>
+        <p><strong>Tracking Code:</strong> {tracking}</p>
+        <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
+          Back to Goats
+        </button>
+      </div>
+    )
+  }
+
+  // — Failure Screen —
+  if (orderStatus === 'failed') {
+    return (
+      <div className="container py-4">
+        <Head><title>Payment Failed • EfarmerKE</title></Head>
+        <h2>Payment Failed</h2>
+        <p>Reason: {failReason}</p>
+        <button className="btn btn-primary" onClick={() => setOrderStatus(null)}>
+          Try Again
+        </button>
+      </div>
+    )
+  }
+
+  // — Default: Checkout Form —
   return (
     <>
       <Head>
         <title>Checkout • EfarmerKE</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
-
       <div className="container py-4">
         <Link href="/products" legacyBehavior>
           <a className="btn btn-success mb-4">← Browse Goats</a>
         </Link>
-
         <h2 className="mb-4">Checkout</h2>
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
@@ -143,7 +175,8 @@ export default function Checkout() {
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
-                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th>
+                  <th></th><th>Item</th><th>Unit Price</th>
+                  <th>Qty</th><th>Subtotal</th>
                 </tr>
               </thead>
               <tbody>
@@ -153,14 +186,14 @@ export default function Checkout() {
                       <img
                         src={item.image}
                         alt={item.name}
+                        style={{ width:50, height:50, objectFit:'cover' }}
                         className="rounded"
-                        style={{ width: 50, height: 50, objectFit: 'cover' }}
                       />
                     </td>
                     <td>{item.name}</td>
                     <td>KSH {item.price.toLocaleString()}</td>
                     <td>{item.quantity}</td>
-                    <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
+                    <td>KSH {(item.price*item.quantity).toLocaleString()}</td>
                   </tr>
                 ))}
                 <tr>
@@ -169,26 +202,20 @@ export default function Checkout() {
                 </tr>
               </tbody>
             </table>
-
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
-                <label htmlFor="customerName" className="form-label">Full Name</label>
+                <label className="form-label" htmlFor="customerName">Full Name</label>
                 <input
-                  id="customerName"
-                  name="customerName"
-                  type="text"
+                  id="customerName" name="customerName" type="text"
                   className="form-control"
-                  required
-                  onChange={handleChange}
+                  required onChange={handleChange}
                   disabled={processing}
                 />
               </div>
               <div className="mb-3">
-                <label htmlFor="phone" className="form-label">Phone Number</label>
+                <label className="form-label" htmlFor="phone">Phone Number</label>
                 <input
-                  id="phone"
-                  name="phone"
-                  type="tel"
+                  id="phone" name="phone" type="tel"
                   className="form-control"
                   required
                   pattern="^(07\d{8}|01\d{8}|2547\d{9}|2541\d{9})$"
@@ -198,33 +225,32 @@ export default function Checkout() {
                 />
               </div>
               <div className="mb-3">
-                <label htmlFor="address" className="form-label">Delivery Address</label>
+                <label className="form-label" htmlFor="address">Delivery Address</label>
                 <textarea
-                  id="address"
-                  name="address"
-                  rows="2"
+                  id="address" name="address" rows="2"
                   className="form-control"
-                  required
-                  onChange={handleChange}
+                  required onChange={handleChange}
                   disabled={processing}
                 />
               </div>
               <button type="submit" className="btn btn-success" disabled={processing}>
-                {processing ? 'Processing…' : `Pay KSH ${total.toLocaleString()} & Place Order`}
+                {processing
+                  ? 'Processing…'
+                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
               </button>
             </form>
           </>
         )}
       </div>
-
-      {/* Toast */}
-      <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 2000 }}>
+      <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
         {toast && (
-          <div className="toast show align-items-center text-white bg-dark border-0">
+          <div className="toast show text-white bg-dark border-0 align-items-center">
             <div className="d-flex">
               <div className="toast-body">{toast}</div>
-              <button type="button" className="btn-close btn-close-white me-2 m-auto"
-                      onClick={() => setToast('')} />
+              <button
+                className="btn-close btn-close-white me-2 m-auto"
+                onClick={() => setToast('')}
+              />
             </div>
           </div>
         )}
