@@ -83,13 +83,12 @@ export default function Checkout() {
         setOrders(updated)
         setCart([])
 
-        // 3b) **persist in Mongo** so `/api/orders/[tracking]` will find it
+        // 3b) persist in Mongo via your POST /api/orders
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(order)
         })
-
       } else {
         showToast('Payment initiation failed')
       }
@@ -163,7 +162,7 @@ export default function Checkout() {
     )
   }
 
-  // — Default: Checkout Form —
+  // — Default: Checkout Form & Summary —
   return (
     <>
       <Head>
@@ -178,27 +177,96 @@ export default function Checkout() {
 
         <h2 className="mb-4">Checkout</h2>
 
-        {cart.length === 0 ? (
-          <p>Your cart is empty.</p>
-        ) : (
-          <>
-            {/* ...rest of your form code... */}
-            <form onSubmit={handleSubmit} className="mb-4">
-              {/* name / phone / address fields */}
-              <button type="submit" className="btn btn-success" disabled={processing}>
-                {processing
-                  ? 'Processing…'
-                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
-              </button>
-            </form>
-          </>
-        )}
+        {cart.length === 0
+          ? <p>Your cart is empty.</p>
+          : (
+            <>
+              {/* Order Summary Table */}
+              <table className="table mb-4">
+                <thead className="table-light">
+                  <tr>
+                    <th></th><th>Item</th><th>Unit Price</th>
+                    <th>Qty</th><th>Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map(item => (
+                    <tr key={item.id}>
+                      <td>
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          style={{ width:50, height:50, objectFit:'cover' }}
+                          className="rounded"
+                        />
+                      </td>
+                      <td>{item.name}</td>
+                      <td>KSH {item.price.toLocaleString()}</td>
+                      <td>{item.quantity}</td>
+                      <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td colSpan={4} className="text-end fw-bold">Total:</td>
+                    <td className="fw-bold">KSH {total.toLocaleString()}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              {/* Checkout Form */}
+              <form onSubmit={handleSubmit} className="mb-4">
+                <div className="mb-3">
+                  <label htmlFor="customerName" className="form-label">Full Name</label>
+                  <input
+                    id="customerName"
+                    name="customerName"
+                    type="text"
+                    className="form-control"
+                    required
+                    onChange={handleChange}
+                    disabled={processing}
+                  />
+                </div>
+                <div className="mb-3">
+                  <label htmlFor="phone" className="form-label">Phone Number</label>
+                  <input
+                    id="phone"
+                    name="phone"
+                    type="tel"
+                    className="form-control"
+                    required
+                    pattern="^(07\d{8}|01\d{8}|2547\d{9}|2541\d{9})$"
+                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                    onChange={handleChange}
+                    disabled={processing}
+                  />
+                </div>
+                <div className="mb-3">
+                  <label htmlFor="address" className="form-label">Delivery Address</label>
+                  <textarea
+                    id="address"
+                    name="address"
+                    rows="2"
+                    className="form-control"
+                    required
+                    onChange={handleChange}
+                    disabled={processing}
+                  />
+                </div>
+                <button type="submit" className="btn btn-success" disabled={processing}>
+                  {processing
+                    ? 'Processing…'
+                    : `Pay KSH ${total.toLocaleString()} & Place Order`}
+                </button>
+              </form>
+            </>
+          )}
       </div>
 
       {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
-          <div className="toast show text-white bg-dark border-0">
+          <div className="toast show text-white bg-dark border-0 align-items-center">
             <div className="d-flex">
               <div className="toast-body">{toast}</div>
               <button
