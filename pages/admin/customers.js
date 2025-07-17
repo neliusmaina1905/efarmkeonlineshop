@@ -28,12 +28,12 @@ export default function AdminCustomers() {
       : 0
   )
 
-  // Live funnel metrics (start with your hard‑coded chart values)
+  // Live funnel metrics: start at your hard‑coded values
   const [funnelMetrics, setFunnelMetrics] = useState({
     visits:    10000,
     addToCart:  6000,
     checkouts:  4000,
-    purchases:  4200
+    purchases:  3800
   })
 
   // Snapshot flags
@@ -41,9 +41,9 @@ export default function AdminCustomers() {
   const [snapPie, setSnapPie] = useState(false)
   const [snapFunnel, setSnapFunnel] = useState(false)
 
-  // Refs for HTML to canvas
-  const summaryRef   = useRef(null)
-  const pieCardRef   = useRef(null)
+  // Refs for HTML→canvas
+  const summaryRef    = useRef(null)
+  const pieCardRef    = useRef(null)
   const funnelCardRef = useRef(null)
 
   // Fetch customer metrics once
@@ -51,17 +51,13 @@ export default function AdminCustomers() {
     async function fetchCustomerMetrics() {
       try {
         const orders = await (await fetch('/api/orders')).json()
-        // New vs returning
         const counts = {}
         orders.forEach(o => {
           counts[o.phone] = (counts[o.phone] || 0) + 1
         })
         let dynNew = 0, dynReturning = 0
-        Object.values(counts).forEach(c => {
-          c === 1 ? dynNew++ : dynReturning++
-        })
+        Object.values(counts).forEach(c => c === 1 ? dynNew++ : dynReturning++)
 
-        // Dynamic AOV
         let dynRevenue = 0, dynGoats = 0
         await Promise.all(orders.map(async o => {
           const ord = await (await fetch(`/api/orders/${o.tracking}`)).json()
@@ -75,10 +71,7 @@ export default function AdminCustomers() {
         setNewCustomers(baselineNewCustomers + dynNew)
         setReturningCustomers(baselineReturningCustomers + dynReturning)
         setAvgOrderValue(
-          Math.round(
-            (baselineRevenue + dynRevenue) /
-            (baselineGoats + dynGoats || 1)
-          )
+          Math.round((baselineRevenue + dynRevenue) / (baselineGoats + dynGoats || 1))
         )
       } catch (err) {
         console.error('Error loading customer metrics:', err)
@@ -86,7 +79,6 @@ export default function AdminCustomers() {
         setLoading(false)
       }
     }
-
     fetchCustomerMetrics()
   }, [])
 
@@ -102,7 +94,7 @@ export default function AdminCustomers() {
       }
     }
     fetchFunnel()
-    iv = setInterval(fetchFunnel, 10000)
+    iv = setInterval(fetchFunnel, 10_000)
     return () => clearInterval(iv)
   }, [])
 
@@ -116,12 +108,11 @@ export default function AdminCustomers() {
   ]
   const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
 
-  // HTML→Canvas helper
+  // HTML→Canvas downloader
   const downloadCard = async (ref, filename, setSnap) => {
     setSnap(true)
     const card = ref.current
     if (card) {
-      // force tooltip
       const wrapper = card.querySelector('.recharts-wrapper')
       if (wrapper) {
         const rect = wrapper.getBoundingClientRect()
@@ -146,22 +137,13 @@ export default function AdminCustomers() {
     <>
       <Head>
         <title>Customer Insights • EfarmerKE</title>
-        {/* Bootstrap & Icons */}
-        <link
-          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
-          rel="stylesheet"
-        />
-        <link
-          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css"
-          rel="stylesheet"
-        />
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet"/>
       </Head>
 
       <nav className="navbar navbar-dark" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
-          <Link href="/admin">
-            <a className="navbar-brand text-white">EfarmerKE Admin</a>
-          </Link>
+          <Link href="/admin"><a className="navbar-brand text-white">EfarmerKE Admin</a></Link>
         </div>
       </nav>
 
@@ -193,45 +175,26 @@ export default function AdminCustomers() {
 
             {/* Summary Cards */}
             <div ref={summaryRef} className="row g-4 mb-5">
-              <div className="col-md-3">
-                <div className="card border-primary shadow-sm hover-lift h-100">
-                  <div className="card-body text-center">
-                    <h5 className="card-title">Total Customers</h5>
-                    <p className="display-6">{totalCustomers.toLocaleString()}</p>
+              {[
+                ['Total Customers', totalCustomers, 'primary'],
+                ['New Customers', newCustomers, 'success'],
+                ['Returning Customers', returningCustomers, 'warning'],
+                ['Avg. Order Value', `KSH ${avgOrderValue.toLocaleString()}`, 'info']
+              ].map(([title, value, border], i) => (
+                <div key={i} className="col-md-3">
+                  <div className={`card border-${border} shadow-sm hover-lift h-100`}>
+                    <div className="card-body text-center">
+                      <h5 className="card-title">{title}</h5>
+                      <p className="display-6">{value.toLocaleString ? value.toLocaleString() : value}</p>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="col-md-3">
-                <div className="card border-success shadow-sm hover-lift h-100">
-                  <div className="card-body text-center">
-                    <h5 className="card-title">New Customers</h5>
-                    <p className="display-6">{newCustomers.toLocaleString()}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="col-md-3">
-                <div className="card border-warning shadow-sm hover-lift h-100">
-                  <div className="card-body text-center">
-                    <h5 className="card-title">Returning Customers</h5>
-                    <p className="display-6">{returningCustomers.toLocaleString()}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="col-md-3">
-                <div className="card border-info shadow-sm hover-lift h-100">
-                  <div className="card-body text-center">
-                    <h5 className="card-title">Avg. Order Value</h5>
-                    <p className="display-6">
-                      KSH {avgOrderValue.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-              </div>
+              ))}
             </div>
 
             {/* Charts */}
             <div className="row gy-5">
-              {/* Pie Chart */}
+              {/* Pie */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={pieCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
@@ -251,7 +214,7 @@ export default function AdminCustomers() {
                     <PieChart>
                       <Pie
                         data={[
-                          { name: 'New', value: newCustomers },
+                          { name: 'New',      value: newCustomers },
                           { name: 'Returning', value: returningCustomers }
                         ]}
                         dataKey="value"
@@ -269,7 +232,7 @@ export default function AdminCustomers() {
                 </div>
               </div>
 
-              {/* Funnel Chart */}
+              {/* Funnel */}
               <div className="col-md-6">
                 <div className="card p-3 shadow-sm hover-lift" ref={funnelCardRef}>
                   <div className="d-flex justify-content-between align-items-center mb-2">
