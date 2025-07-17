@@ -22,37 +22,33 @@ function Layout({ children }) {
   const CART_KEY = 'efarmerke_cart'
   const isAdminRoute = router.pathname.startsWith('/admin')
 
-  // ———————————————————————————————————————————————————————————
   // 1️⃣ Record a “visit” via POST on initial load and on each route change
-  // ———————————————————————————————————————————————————————————
   useEffect(() => {
     const recordVisit = async () => {
       try {
-        // build an absolute URL so we never end up at e.g. "/admin/visit"
+        // **ABSOLUTE** URL so it's never "visit" or "/admin/visit"
         const url = `${window.location.origin}/api/analytics/visit`
-        console.debug('[Analytics] POST visit →', url)
+        console.debug('[Analytics] POST →', url)
         const res = await fetch(url, { method: 'POST' })
         if (!res.ok) {
-          console.error('[Analytics] visit failed:', res.status, await res.text())
+          console.error('[Analytics] visit failed:', res.status)
         }
       } catch (err) {
         console.error('[Analytics] visit error:', err)
       }
     }
 
-    // fire on first load...
+    // on first load
     recordVisit()
 
-    // ...and on every client-side navigation
+    // on every client‑side route change
     router.events.on('routeChangeComplete', recordVisit)
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
     }
   }, [router.events])
 
-  // ———————————————————————————————————————————————————————————
-  // 2️⃣ Poll localStorage for cart, release expired reservations, update count
-  // ———————————————————————————————————————————————————————————
+  // 2️⃣ Cart reservation logic (unchanged)
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -76,7 +72,8 @@ function Layout({ children }) {
       cart = valid
     }
 
-    setCartCount(cart.reduce((sum, i) => sum + (i.quantity || 0), 0))
+    const total = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
+    setCartCount(total)
   }
 
   useEffect(() => {
@@ -85,9 +82,7 @@ function Layout({ children }) {
     return () => clearInterval(iv)
   }, [])
 
-  // ———————————————————————————————————————————————————————————
   // Render
-  // ———————————————————————————————————————————————————————————
   return (
     <>
       <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
@@ -101,9 +96,7 @@ function Layout({ children }) {
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
-                <span className="navbar-text text-white me-3">
-                  Hello, {user.name}
-                </span>
+                <span className="navbar-text text-white me-3">Hello, {user.name}</span>
                 <Link href="/profile" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
