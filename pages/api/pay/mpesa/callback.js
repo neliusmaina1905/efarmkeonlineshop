@@ -1,15 +1,16 @@
 // pages/api/pay/mpesa/callback.js
-
 import dbConnect from '../../../../lib/mongodb'
-import Order from '../../../../models/Order'
+import Order     from '../../../../models/Order'
 
 export default async function handler(req, res) {
+  // 1️⃣ Only accept POST callbacks
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
     return res.status(405).end('Method Not Allowed')
   }
 
   try {
+    // 2️⃣ Dig into the Daraja payload
     const callbackBody = req.body.Body?.stkCallback
     if (!callbackBody) {
       console.warn('No stkCallback in payload:', req.body)
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
       CallbackMetadata
     } = callbackBody
 
-    // extract metadata items (Amount, MpesaReceiptNumber, etc.)
+    // Pull out any metadata you care about (e.g. Amount, MpesaReceiptNumber, etc.)
     const metadata = (CallbackMetadata?.Item || []).reduce((acc, item) => {
       acc[item.Name] = item.Value
       return acc
@@ -38,32 +39,38 @@ export default async function handler(req, res) {
       metadata
     })
 
-    // connect to DB and update order
+    // 3️⃣ Find & update your order in Mongo
     await dbConnect()
     const order = await Order.findOne({ tracking: CheckoutRequestID })
 
-    if (order) {
-      if (ResultCode === 0) {
-        order.status = 'paid'
-        order.paidAt = new Date()
-        // you could also save metadata.receiptNumber, metadata.Amount, etc.
-        await order.save()
-        console.log(`Order ${order.tracking} marked as paid`)
-      } else {
-        console.warn(`Payment failed for ${order.tracking}:`, ResultDesc)
-      }
-    } else {
+    if (!order) {
       console.warn('Order not found for CheckoutRequestID:', CheckoutRequestID)
+    } else {
+      if (ResultCode === 0) {
+        // Payment succeeded
+        order.status    = 'paid'
+        order.paidAt    = new Date()
+        // Optional: store metadata.MpesaReceiptNumber or metadata.Amount
+        order.receipt   = metadata.MpesaReceiptNumber
+        order.paidAmount = metadata.Amount
+      } else {
+        // Payment failed or was cancelled
+        order.status       = 'failed'
+        order.failedReason = ResultDesc
+      }
+      await order.save()
+      console.log(`Order ${order.tracking} updated to status ${order.status}`)
     }
 
-    // Acknowledge to Safaricom
+    // 4️⃣ Always ACK Safaricom with a 200 & result code 0
     return res.status(200).json({
       ResultCode: 0,
       ResultDesc: 'Success'
     })
+
   } catch (err) {
     console.error('Callback handler error:', err)
-    // still ACK so Daraja won’t retry
+    // Still ACK so Daraja doesn’t retry repeatedly
     return res.status(200).json({
       ResultCode: 1,
       ResultDesc: 'Failed'
