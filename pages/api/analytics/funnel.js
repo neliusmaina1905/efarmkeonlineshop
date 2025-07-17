@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     visits    = 10000,
     addToCart =  6000,
     checkouts =  4000,
-    purchases =  4200
+    purchases =  3800
   } = doc
 
   return res.status(200).json({ visits, addToCart, checkouts, purchases })
