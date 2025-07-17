@@ -18,61 +18,44 @@ function MyApp({ Component, pageProps }) {
 function Layout({ children }) {
   const { user, signOut } = useContext(AuthContext)
   const [cartCount, setCartCount] = useState(0)
-  const router = useRouter()
   const CART_KEY = 'efarmerke_cart'
-  const isAdminRoute = router.pathname.startsWith('/admin')
+  const router = useRouter()
 
-  // 1️⃣ Record a “visit” via POST on initial load and on each route change
+  // 1) Record a "visit" on every initial page load
   useEffect(() => {
-    const recordVisit = async () => {
-      try {
-        // 🔥 MUST start with a slash + origin, never a relative path
-        const url = `${window.location.origin}/api/analytics/visit`
-        console.debug('[Analytics] POST visit →', url)
-        const res = await fetch(url, { method: 'POST' })
-        if (!res.ok) {
-          console.error('[Analytics] visit failed:', res.status, await res.text())
-        }
-      } catch (err) {
-        console.error('[Analytics] visit error:', err)
-      }
-    }
+    fetch('/api/analytics/visit', { method: 'POST' })
+      .catch(console.error)
+  }, [])
 
-    // initial load
-    recordVisit()
-
-    // on client-side navigation
-    router.events.on('routeChangeComplete', recordVisit)
-    return () => {
-      router.events.off('routeChangeComplete', recordVisit)
-    }
-  }, [router.events])
-
-  // 2️⃣ Cart reservation logic (unchanged)
+  // 2) Cart-count polling (existing)
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const now = Date.now()
     const valid = []
 
-    for (const item of cart) {
+    cart.forEach(item => {
       if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
         valid.push(item)
       } else {
         fetch('/api/products/release', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type':'application/json' },
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
-    }
+    })
 
     if (valid.length !== cart.length) {
       localStorage.setItem(CART_KEY, JSON.stringify(valid))
       cart = valid
     }
 
-    setCartCount(cart.reduce((sum, i) => sum + (i.quantity || 0), 0))
+    const total = Array.isArray(cart)
+      ? cart.reduce((s, i) => s + (i.quantity||0), 0)
+      : 0
+
+    setCartCount(total)
   }
 
   useEffect(() => {
@@ -80,6 +63,8 @@ function Layout({ children }) {
     const iv = setInterval(updateCartCount, 1000)
     return () => clearInterval(iv)
   }, [])
+
+  const isAdminRoute = router.pathname.startsWith('/admin')
 
   return (
     <>
@@ -93,12 +78,16 @@ function Layout({ children }) {
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
-                <span className="navbar-text text-white me-3">Hello, {user.name}</span>
+                <span className="navbar-text text-white me-3">
+                  Hello, {user.name}
+                </span>
                 <Link href="/profile" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
                 <Link href="/cart" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
+                  <a className="btn btn-outline-light me-2">
+                    Cart ({cartCount})
+                  </a>
                 </Link>
                 <button className="btn btn-outline-danger" onClick={signOut}>
                   Sign Out
