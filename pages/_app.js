@@ -28,8 +28,9 @@ function Layout({ children }) {
   useEffect(() => {
     const recordVisit = async () => {
       try {
+        // build an absolute URL so we never end up at e.g. "/admin/visit"
         const url = `${window.location.origin}/api/analytics/visit`
-        console.debug('[Analytics] sending visit to', url)
+        console.debug('[Analytics] POST visit →', url)
         const res = await fetch(url, { method: 'POST' })
         if (!res.ok) {
           console.error('[Analytics] visit failed:', res.status, await res.text())
@@ -39,10 +40,10 @@ function Layout({ children }) {
       }
     }
 
-    // Initial page load
+    // fire on first load...
     recordVisit()
 
-    // And on every client-side route change
+    // ...and on every client-side navigation
     router.events.on('routeChangeComplete', recordVisit)
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
@@ -62,7 +63,6 @@ function Layout({ children }) {
       if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
         valid.push(item)
       } else {
-        // release expired reservation
         fetch('/api/products/release', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -76,8 +76,7 @@ function Layout({ children }) {
       cart = valid
     }
 
-    const total = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
-    setCartCount(total)
+    setCartCount(cart.reduce((sum, i) => sum + (i.quantity || 0), 0))
   }
 
   useEffect(() => {
@@ -102,7 +101,9 @@ function Layout({ children }) {
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
-                <span className="navbar-text text-white me-3">Hello, {user.name}</span>
+                <span className="navbar-text text-white me-3">
+                  Hello, {user.name}
+                </span>
                 <Link href="/profile" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
