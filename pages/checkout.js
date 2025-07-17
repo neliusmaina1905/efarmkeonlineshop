@@ -16,10 +16,10 @@ export default function Checkout() {
   const ORDERS_KEY = 'efarmerke_orders'
   const router = useRouter()
 
-  const getStored = (key) => {
-    if (typeof window === 'undefined') return []
-    return JSON.parse(localStorage.getItem(key) || '[]')
-  }
+  const getStored = key =>
+    typeof window === 'undefined'
+      ? []
+      : JSON.parse(localStorage.getItem(key) || '[]')
 
   const setStored = (key, data) => {
     localStorage.setItem(key, JSON.stringify(data))
@@ -30,14 +30,14 @@ export default function Checkout() {
     setOrders(getStored(ORDERS_KEY))
   }, [])
 
-  const showToastMsg = (msg) => {
+  const showToastMsg = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 2000)
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
 
-  const handleChange = (e) => {
+  const handleChange = e => {
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
   }
 
@@ -50,29 +50,46 @@ export default function Checkout() {
     return res.json()
   }
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async e => {
     e.preventDefault()
     setProcessing(true)
     showToastMsg('Initiating M-Pesa payment…')
+
     try {
+      // 1️⃣ Record checkout-start
+      await fetch('/api/analytics/checkout', { method: 'POST' }).catch(console.error)
+
       const resp = await initiateMpesaPayment(formData.phone, total)
       if (resp.ResponseCode === '0') {
         showToastMsg('Approve payment on your phone…')
+
+        // generate tracking code
         const tracking = 'EK' + Date.now()
         const order = { ...formData, tracking, cart, placedAt: new Date().toISOString() }
+
+        // persist locally
         const updated = [...orders, order]
         setStored(ORDERS_KEY, updated)
         setStored(CART_KEY, [])
         setOrders(updated)
         setCart([])
         setConfirmation({ name: formData.customerName, tracking })
+
+        // 2️⃣ Record purchase on successful payment initiation
+        await fetch('/api/analytics/purchase', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: tracking, amount: total })
+        }).catch(console.error)
       } else {
         showToastMsg('Payment initiation failed')
       }
-    } catch {
+    } catch (err) {
+      console.error(err)
       showToastMsg('Error initiating payment')
+    } finally {
+      setProcessing(false)
     }
-    setProcessing(false)
   }
 
   // --- Thank You Screen ---
@@ -116,11 +133,11 @@ export default function Checkout() {
 
         <h2 className="mb-4">Checkout</h2>
 
-        {/* Summary */}
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
           <>
+            {/* Order Summary */}
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
@@ -155,7 +172,7 @@ export default function Checkout() {
               </tbody>
             </table>
 
-            {/* Form */}
+            {/* Checkout Form */}
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
                 <label htmlFor="customerName" className="form-label">Full Name</label>
