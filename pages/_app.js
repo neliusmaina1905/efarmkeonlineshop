@@ -26,9 +26,9 @@ function Layout({ children }) {
   useEffect(() => {
     const recordVisit = async () => {
       try {
-        // **ABSOLUTE** URL so it's never "visit" or "/admin/visit"
+        // Absolute URL to avoid any relative‑path issues
         const url = `${window.location.origin}/api/analytics/visit`
-        console.debug('[Analytics] POST →', url)
+        console.debug('[Analytics] POST visit →', url)
         const res = await fetch(url, { method: 'POST' })
         if (!res.ok) {
           console.error('[Analytics] visit failed:', res.status)
@@ -38,17 +38,17 @@ function Layout({ children }) {
       }
     }
 
-    // on first load
+    // initial load
     recordVisit()
 
-    // on every client‑side route change
+    // on client‑side navigation
     router.events.on('routeChangeComplete', recordVisit)
     return () => {
       router.events.off('routeChangeComplete', recordVisit)
     }
   }, [router.events])
 
-  // 2️⃣ Cart reservation logic (unchanged)
+  // 2️⃣ Cart reservation logic
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -72,8 +72,7 @@ function Layout({ children }) {
       cart = valid
     }
 
-    const total = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
-    setCartCount(total)
+    setCartCount(cart.reduce((sum, i) => sum + (i.quantity || 0), 0))
   }
 
   useEffect(() => {
@@ -82,7 +81,6 @@ function Layout({ children }) {
     return () => clearInterval(iv)
   }, [])
 
-  // Render
   return (
     <>
       <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
