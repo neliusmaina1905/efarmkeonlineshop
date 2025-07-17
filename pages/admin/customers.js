@@ -26,7 +26,15 @@ export default function AdminCustomers() {
     baselineGoats > 0 ? Math.round(baselineRevenue / baselineGoats) : 0
   )
 
-  // Snapshot-in-progress flags
+  // <-- NEW: live funnel metrics -->
+  const [funnelMetrics, setFunnelMetrics] = useState({
+    visits:    10000,
+    addToCart:  6000,
+    checkouts:  4000,
+    purchases:  4200
+  })
+
+  // Snapshot‑in‑progress flags
   const [snapSummary, setSnapSummary] = useState(false)
   const [snapPie, setSnapPie] = useState(false)
   const [snapFunnel, setSnapFunnel] = useState(false)
@@ -36,45 +44,33 @@ export default function AdminCustomers() {
   const pieCardRef = useRef(null)
   const funnelCardRef = useRef(null)
 
-  // Fetch dynamic metrics
+  // Fetch dynamic customer metrics
   useEffect(() => {
     async function fetchMetrics() {
       try {
-        const summaryRes = await fetch('/api/orders')
-        const summary = await summaryRes.json()
-
-        // compute new vs returning
+        const orders = await (await fetch('/api/orders')).json()
+        // new vs returning
         const counts = {}
-        summary.forEach(o => {
-          counts[o.phone] = (counts[o.phone] || 0) + 1
-        })
+        orders.forEach(o => { counts[o.phone] = (counts[o.phone]||0) + 1 })
         let dynNew = 0, dynReturning = 0
-        Object.values(counts).forEach(c => {
-          if (c === 1) dynNew++
-          else dynReturning++
-        })
+        Object.values(counts).forEach(c => c === 1 ? dynNew++ : dynReturning++)
 
-        // compute dynamic AOV
+        // dynamic AOV
         let dynRevenue = 0, dynGoats = 0
-        await Promise.all(
-          summary.map(async o => {
-            const res = await fetch(`/api/orders/${o.tracking}`)
-            const order = await res.json()
-            order.cart.forEach(item => {
-              dynGoats += item.quantity
-              dynRevenue += item.quantity * item.price
-            })
+        await Promise.all(orders.map(async o => {
+          const order = await (await fetch(`/api/orders/${o.tracking}`)).json()
+          order.cart.forEach(i => {
+            dynGoats   += i.quantity
+            dynRevenue += i.quantity * i.price
           })
-        )
+        }))
 
         setTotalCustomers(baselineCustomers + Object.keys(counts).length)
         setNewCustomers(baselineNewCustomers + dynNew)
         setReturningCustomers(baselineReturningCustomers + dynReturning)
         setAvgOrderValue(
-          Math.round(
-            (baselineRevenue + dynRevenue) /
-            (baselineGoats + dynGoats || 1)
-          )
+          Math.round((baselineRevenue + dynRevenue) /
+                     (baselineGoats + dynGoats || 1))
         )
       } catch (err) {
         console.error('Error loading customer metrics:', err)
@@ -85,14 +81,31 @@ export default function AdminCustomers() {
     fetchMetrics()
   }, [])
 
-  // Prepare funnel data
-  const purchases = baselineGoats + (totalCustomers - baselineCustomers)
+  // <-- NEW: poll funnel counts every 10s -->
+  useEffect(() => {
+    let iv
+    async function fetchFunnel() {
+      try {
+        const data = await (await fetch('/api/analytics/funnel')).json()
+        setFunnelMetrics(data)
+      } catch (err) {
+        console.error('Error fetching funnel metrics:', err)
+      }
+    }
+    fetchFunnel()
+    iv = setInterval(fetchFunnel, 10_000)
+    return () => clearInterval(iv)
+  }, [])
+
+  // Prepare funnel data from live metrics
+  const { visits, addToCart, checkouts, purchases } = funnelMetrics
   const funnelData = [
-    { name: 'Visits', value: 10000 },
-    { name: 'Add to Cart', value: 6000 },
-    { name: 'Checkouts', value: 4000 },
-    { name: 'Purchases', value: purchases }
+    { name: 'Visits',     value: visits    },
+    { name: 'Add to Cart',value: addToCart },
+    { name: 'Checkouts',  value: checkouts },
+    { name: 'Purchases',  value: purchases }
   ]
+
   const COLORS = ['#38a169', '#0d6efd', '#6610f2', '#ff8042']
 
   // Helper to snapshot & download
@@ -104,8 +117,8 @@ export default function AdminCustomers() {
       if (wrapper) {
         const rect = wrapper.getBoundingClientRect()
         wrapper.dispatchEvent(new MouseEvent('mousemove', {
-          clientX: rect.left + rect.width / 2,
-          clientY: rect.top + rect.height / 2,
+          clientX: rect.left + rect.width/2,
+          clientY: rect.top + rect.height/2,
           bubbles: true
         }))
         await new Promise(r => setTimeout(r, 200))
@@ -281,6 +294,7 @@ export default function AdminCustomers() {
         <p className="mb-0 text-white">© 2025 EfarmerKE</p>
       </footer>
 
+      {/* Hover‑lift effect */}
       <style jsx>{`
         .hover-lift {
           transition: transform .2s, box-shadow .2s;
