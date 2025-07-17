@@ -21,52 +21,44 @@ export default async function handler(req, res) {
   try {
     await dbConnect()
 
-    // Normalize & ensure uniqueness
-    const normalized = email.toLowerCase()
+    const normalized = email.trim().toLowerCase()
     if (await User.findOne({ email: normalized })) {
       return res.status(409).json({ error: 'Email already in use' })
     }
 
-    // Hash password
     const hashed = await bcrypt.hash(password, 10)
-
-    // Generate verification token
     const verifyToken = nanoid(32)
 
-    // Create unverified user
     await User.create({
       name,
-      email:    normalized,
-      password: hashed,
-      verified: false,
+      email:       normalized,
+      password:    hashed,
+      verified:    false,
       verifyToken
     })
 
-    // Build Infobip email endpoint
+    // Build Infobip API URL
     const base = process.env.INFIBIP_BASE_URL.startsWith('http')
       ? process.env.INFIBIP_BASE_URL
       : `https://${process.env.INFIBIP_BASE_URL}`
-    const infobipUrl = `${base}/email/3/send`
+    const endpoint = `${base}/email/3/send`
 
-    // Verification link
     const verifyLink = `${process.env.NEXT_PUBLIC_BASE_URL}/verify?token=${verifyToken}`
 
-    // Email payload
     const payload = {
       from:    process.env.FROM_EMAIL,
       to:      [normalized],
-      subject: 'Verify your EfarmerKE email address',
+      subject: 'Please verify your EfarmerKE email',
       html: `
         <p>Hi ${name},</p>
         <p>Thanks for signing up at EfarmerKE!</p>
-        <p>Please verify your email by clicking below:</p>
+        <p>Click to verify your email:</p>
         <p><a href="${verifyLink}">Verify my email</a></p>
-        <p>If you did not sign up, please ignore this email.</p>
+        <p>If you didn’t sign up, just ignore this.</p>
       `
     }
 
-    // Send via built‑in fetch (Node 18+)
-    const infobipRes = await fetch(infobipUrl, {
+    const infobipRes = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type':  'application/json',
@@ -85,7 +77,7 @@ export default async function handler(req, res) {
       .status(201)
       .json({
         message:
-          'Registration successful! Please check your email to verify your account.',
+          'Registration successful! Check your inbox to verify your email before logging in.'
       })
   } catch (err) {
     console.error('Signup error:', err)
