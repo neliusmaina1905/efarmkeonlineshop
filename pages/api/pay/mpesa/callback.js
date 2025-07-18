@@ -41,6 +41,10 @@ export default async function handler(req, res) {
 
     // 3️⃣ Find & update your order in Mongo
     await dbConnect()
+
+    // 🔍 DEBUG: log what we're looking up
+    console.log('Looking up order with tracking:', CheckoutRequestID)
+
     const order = await Order.findOne({ tracking: CheckoutRequestID })
 
     if (!order) {
@@ -48,10 +52,10 @@ export default async function handler(req, res) {
     } else {
       if (ResultCode === 0) {
         // Payment succeeded
-        order.status    = 'paid'
-        order.paidAt    = new Date()
+        order.status     = 'paid'
+        order.paidAt     = new Date()
         // Optional: store metadata.MpesaReceiptNumber or metadata.Amount
-        order.receipt   = metadata.MpesaReceiptNumber
+        order.receipt    = metadata.MpesaReceiptNumber
         order.paidAmount = metadata.Amount
       } else {
         // Payment failed or was cancelled
