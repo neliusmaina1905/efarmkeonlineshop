@@ -3,10 +3,21 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
+// define order status sequence
+const STEPS = [
+  'pending',
+  'paid',
+  'packed',
+  'out_for_delivery',
+  'delivered'
+]
+
 export default function AdminOrders() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [updating, setUpdating] = useState(false)
 
+  // fetch all orders on mount
   useEffect(() => {
     fetch('/api/orders')
       .then(res => res.json())
@@ -19,6 +30,25 @@ export default function AdminOrders() {
         setLoading(false)
       })
   }, [])
+
+  // send PATCH to advance order status
+  const updateStatus = async (tracking, nextStatus) => {
+    setUpdating(true)
+    try {
+      const res = await fetch(`/api/orders/${tracking}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      })
+      if (!res.ok) throw new Error('Failed to update status')
+      const updatedList = await fetch('/api/orders').then(r => r.json())
+      setOrders(updatedList)
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setUpdating(false)
+    }
+  }
 
   return (
     <>
@@ -69,37 +99,44 @@ export default function AdminOrders() {
                   <th>Phone</th>
                   <th>Status</th>
                   <th>Placed At</th>
-                  <th></th>
+                  <th>Next Action</th>
                 </tr>
               </thead>
               <tbody>
-                {orders.map(o => (
-                  <tr key={o._id}>
-                    <td>{o.tracking}</td>
-                    <td>{o.customerName}</td>
-                    <td>{o.phone}</td>
-                    <td>
-                      <span
-                        className={
+                {orders.map(o => {
+                  const idx = STEPS.indexOf(o.status)
+                  const next = STEPS[idx + 1]
+                  return (
+                    <tr key={o._id}>
+                      <td>{o.tracking}</td>
+                      <td>{o.customerName}</td>
+                      <td>{o.phone}</td>
+                      <td>
+                        <span className={
                           o.status === 'paid'
                             ? 'badge bg-success'
                             : 'badge bg-warning text-dark'
-                        }
-                      >
-                        {o.status}
-                      </span>
-                    </td>
-                    <td>{new Date(o.placedAt).toLocaleString()}</td>
-                    <td>
-                      <Link
-                        href={`/admin/orders/${o.tracking}`}
-                        className="btn btn-sm btn-outline-primary"
-                      >
-                        View
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                        }>
+                          {o.status.replace('_',' ')}
+                        </span>
+                      </td>
+                      <td>{new Date(o.placedAt).toLocaleString()}</td>
+                      <td>
+                        {next ? (
+                          <button
+                            className="btn btn-sm btn-primary"
+                            disabled={updating}
+                            onClick={() => updateStatus(o.tracking, next)}
+                          >
+                            Mark “{next.replace(/_/g, ' ')}”
+                          </button>
+                        ) : (
+                          <span>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
