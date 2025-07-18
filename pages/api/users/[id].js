@@ -16,8 +16,9 @@ export default async function handler(req, res) {
   }
 
   if (method === 'GET') {
-    // (optional) fetch single user
-    const user = await User.findById(id).select('-passwordHash')
+    // Fetch single user, excluding their password
+    const user = await User.findById(id)
+      .select('-password -verifyToken') // ← exclude sensitive fields
     if (!user) return res.status(404).json({ error: 'User not found' })
     return res.status(200).json(user)
   }
