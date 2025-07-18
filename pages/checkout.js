@@ -101,17 +101,17 @@ export default function Checkout() {
     }
   }
 
-  // — Poll for status updates every 2s, with 2‑minute timeout fallback —
+  // — Poll for status updates every 2s, with 30‑second timeout fallback —
   useEffect(() => {
     if (!tracking) return
 
     const start = Date.now()
     const iv = setInterval(async () => {
-      // timeout after 2 minutes
-      if (Date.now() - start > 2 * 60_000) {
+      // timeout after 30 seconds
+      if (Date.now() - start > 30_000) {
         clearInterval(iv)
         setStatus('failed')
-        setFailReason('Payment timed out (no PIN entered).')
+        setFailReason('Payment timed out (no confirmation received).')
         return
       }
 
