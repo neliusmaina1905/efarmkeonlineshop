@@ -1,59 +1,53 @@
-// pages/api/orders/index.js
+// pages/api/users/index.js
 import dbConnect from '../../../lib/mongodb'
-import Order from '../../../models/Order'
+import User from '../../../models/User'
+import bcrypt from 'bcryptjs'
+import { nanoid } from 'nanoid'
 
 export default async function handler(req, res) {
-  const { method, body } = req
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', ['POST'])
+    return res.status(405).end('Method Not Allowed')
+  }
+
+  const { name, email, password } = req.body || {}
+  if (!name || !email || !password) {
+    return res
+      .status(400)
+      .json({ error: 'Name, email & password required' })
+  }
 
   await dbConnect()
 
-  switch (method) {
-    case 'GET': {
-      try {
-        // Fetch all orders, most recent first
-        const orders = await Order.find({})
-          .sort({ placedAt: -1 })
-          .select('tracking customerName phone status placedAt user')
-        return res.status(200).json(orders)
-      } catch (err) {
-        console.error('Error fetching orders:', err)
-        return res.status(500).json({ error: 'Internal server error' })
-      }
-    }
-
-    case 'POST': {
-      try {
-        // Destructure only the fields you need (we no longer require `user`)
-        const {
-          customerName,
-          phone,
-          address,
-          cart,
-          tracking,
-          status,
-          placedAt
-        } = body
-
-        const order = await Order.create({
-          customerName,
-          phone,
-          address,
-          cart,
-          tracking,
-          status,
-          placedAt: new Date(placedAt)
-        })
-
-        // Return the created order
-        return res.status(201).json(order)
-      } catch (err) {
-        console.error('Error creating order:', err)
-        return res.status(400).json({ error: err.message })
-      }
-    }
-
-    default:
-      res.setHeader('Allow', ['GET', 'POST'])
-      return res.status(405).end(`Method ${method} Not Allowed`)
+  const normalized = email.trim().toLowerCase()
+  if (await User.findOne({ email: normalized })) {
+    return res.status(409).json({ error: 'Email already in use' })
   }
+
+  // hash the password and generate a verification token
+  const hashed      = await bcrypt.hash(password, 10)
+  const verifyToken = nanoid(32)
+
+  // create the user (you can store verifyToken on the user and send them an email)
+  await User.create({
+    name,
+    email:    normalized,
+    password: hashed,
+    verified: false,
+    verifyToken
+  })
+
+  // build a verification link (optional)
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || ''
+  const verifyLink = `${baseUrl}/verify?token=${verifyToken}`
+
+  // (optional) send verification email here…
+
+  // always return success
+  return res
+    .status(201)
+    .json({
+      message:
+        'Registration successful! Please check your email to verify your account before logging in.'
+    })
 }
