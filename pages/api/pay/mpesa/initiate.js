@@ -8,13 +8,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' })
   }
 
-  // 0️⃣ Debug: make sure your env‑vars are actually set
+  // 🔧 Debug: make sure your env‑vars are actually set
   console.log('⚙️  M-Pesa config:', {
-    key:        process.env.MPESA_CONSUMER_KEY,
-    secret:     process.env.MPESA_CONSUMER_SECRET,
-    shortcode:  process.env.MPESA_SHORTCODE,
-    passkey:    process.env.MPESA_PASSKEY,
-    callback:   process.env.MPESA_CALLBACK_URL,
+    key:       process.env.MPESA_CONSUMER_KEY,
+    secret:    process.env.MPESA_CONSUMER_SECRET,
+    shortcode: process.env.MPESA_SHORTCODE,
+    passkey:   process.env.MPESA_PASSKEY,
+    callback:  process.env.MPESA_CALLBACK_URL,
   })
 
   const { phone, amount } = req.body || {}
@@ -57,13 +57,18 @@ export default async function handler(req, res) {
     const shortcode   = process.env.MPESA_SHORTCODE
     const passkey     = process.env.MPESA_PASSKEY
     const callbackUrl = process.env.MPESA_CALLBACK_URL
-    if (!shortcode || !passkey || !callbackUrl) {
-      throw new Error('M-Pesa STK configuration missing')
+
+    if (!shortcode || !passkey) {
+      throw new Error('M-Pesa STK configuration missing: shortcode or passkey')
+    }
+    if (!callbackUrl) {
+      throw new Error('Missing MPESA_CALLBACK_URL in environment')
     }
 
     const timestamp = new Date().toISOString()
       .replace(/\D/g, '')
-      .slice(0, 14)     // YYYYMMDDHHmmss
+      .slice(0, 14) // YYYYMMDDHHmmss
+
     const password = Buffer
       .from(`${shortcode}${passkey}${timestamp}`)
       .toString('base64')
@@ -77,7 +82,7 @@ export default async function handler(req, res) {
       PartyA:            msisdn,
       PartyB:            shortcode,
       PhoneNumber:       msisdn,
-      CallBackURL:       callbackUrl,
+      CallBackURL:       callbackUrl,     // ← ensure callback is passed here
       AccountReference:  'EfarmerKE',
       TransactionDesc:   'Goat Purchase',
     }
