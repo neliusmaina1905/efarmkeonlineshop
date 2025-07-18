@@ -23,8 +23,7 @@ function Layout({ children }) {
 
   // 1) Record a "visit" on every initial page load
   useEffect(() => {
-    fetch('/api/analytics/visit', { method: 'POST' })
-      .catch(console.error)
+    fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
   }, [])
 
   // 2) Cart-count polling (existing)
@@ -87,6 +86,11 @@ function Layout({ children }) {
                 <Link href="/cart" legacyBehavior>
                   <a className="btn btn-outline-light me-2">
                     Cart ({cartCount})
+                  </a>
+                </Link>
+                <Link href="/orders" legacyBehavior>
+                  <a className="btn btn-outline-light me-2">
+                    My Orders
                   </a>
                 </Link>
                 <button className="btn btn-outline-danger" onClick={signOut}>
