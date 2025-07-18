@@ -1,90 +1,59 @@
-// pages/api/users/index.js
-
+// pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
-import User from '../../../models/User'
-import bcrypt from 'bcryptjs'
-import { nanoid } from 'nanoid'
+import Order from '../../../models/Order'
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', ['POST'])
-    return res.status(405).end('Method Not Allowed')
-  }
-
-  const { name, email, password } = req.body || {}
-  if (!name || !email || !password) {
-    return res
-      .status(400)
-      .json({ error: 'Name, email & password required' })
-  }
+  const { method, body } = req
 
   await dbConnect()
-  const normalized = email.trim().toLowerCase()
-  if (await User.findOne({ email: normalized })) {
-    return res.status(409).json({ error: 'Email already in use' })
-  }
 
-  // hash & create
-  const hashed = await bcrypt.hash(password, 10)
-  const verifyToken = nanoid(32)
-  await User.create({
-    name,
-    email:       normalized,
-    password:    hashed,
-    verified:    false,
-    verifyToken
-  })
-
-  // build verification link
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || ''
-  const verifyLink = `${baseUrl}/verify?token=${verifyToken}`
-
-  // attempt to send email if Infobip is configured
-  const INFO_BASE = process.env.INFOBIP_BASE_URL
-  const INFO_KEY  = process.env.INFOBIP_API_KEY
-  const SENDER    = process.env.FROM_EMAIL
-
-  if (INFO_BASE && INFO_KEY && SENDER) {
-    try {
-      // ensure protocol
-      const url =
-        INFO_BASE.startsWith('http')
-          ? INFO_BASE
-          : `https://${INFO_BASE}`
-
-      await fetch(`${url}/email/3/send`, {
-        method: 'POST',
-        headers: {
-          'Content-Type':  'application/json',
-          'Authorization': `App ${INFO_KEY}`
-        },
-        body: JSON.stringify({
-          from:    SENDER,
-          to:      [normalized],
-          subject: 'Please verify your EfarmerKE account',
-          html: `
-            <p>Hi ${name},</p>
-            <p>Welcome to EfarmerKE! Please verify your email by clicking below:</p>
-            <p><a href="${verifyLink}">Verify my email</a></p>
-            <p>If you did not sign up, you can safely ignore this.</p>
-          `
-        })
-      })
-    } catch (err) {
-      console.warn('⚠️ Email send failed:', err.message)
-      // we do _not_ block signup if email fails
+  switch (method) {
+    case 'GET': {
+      try {
+        // Fetch all orders, most recent first
+        const orders = await Order.find({})
+          .sort({ placedAt: -1 })
+          .select('tracking customerName phone status placedAt user')
+        return res.status(200).json(orders)
+      } catch (err) {
+        console.error('Error fetching orders:', err)
+        return res.status(500).json({ error: 'Internal server error' })
+      }
     }
-  } else {
-    console.warn(
-      '⚠️ Skipping email send; missing INFOBIP_BASE_URL, INFOBIP_API_KEY or FROM_EMAIL'
-    )
-  }
 
-  // always return success
-  return res
-    .status(201)
-    .json({
-      message:
-        'Registration successful! Please check your email to verify your account before logging in.'
-    })
+    case 'POST': {
+      try {
+        // Destructure only the fields you need (we no longer require `user`)
+        const {
+          customerName,
+          phone,
+          address,
+          cart,
+          tracking,
+          status,
+          placedAt
+        } = body
+
+        const order = await Order.create({
+          customerName,
+          phone,
+          address,
+          cart,
+          tracking,
+          status,
+          placedAt: new Date(placedAt)
+        })
+
+        // Return the created order
+        return res.status(201).json(order)
+      } catch (err) {
+        console.error('Error creating order:', err)
+        return res.status(400).json({ error: err.message })
+      }
+    }
+
+    default:
+      res.setHeader('Allow', ['GET', 'POST'])
+      return res.status(405).end(`Method ${method} Not Allowed`)
+  }
 }
