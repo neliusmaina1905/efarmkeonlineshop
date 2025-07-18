@@ -6,11 +6,11 @@ import { useRouter } from 'next/router'
 import { AuthContext } from '../context/AuthContext'
 
 export default function SignIn() {
-  const router = useRouter()
+  const router    = useRouter()
   const { signIn } = useContext(AuthContext)
 
-  const [form, setForm] = useState({ email: '', password: '' })
-  const [error, setError] = useState('')
+  const [form, setForm]     = useState({ email: '', password: '' })
+  const [error, setError]   = useState('')
   const [loading, setLoading] = useState(false)
 
   function handleChange(e) {
@@ -21,20 +21,25 @@ export default function SignIn() {
     e.preventDefault()
     setError('')
     setLoading(true)
+
     try {
       const res = await fetch('/api/auth/signin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          email: form.email.trim().toLowerCase(),
+          password: form.password
+        }),
       })
 
+      const payload = await res.json()
       if (!res.ok) {
-        const { error } = await res.json().catch(() => ({ error: res.statusText }))
-        throw new Error(error || 'Invalid credentials')
+        // API always returns { error } on failure
+        throw new Error(payload.error || 'Sign‑in failed')
       }
 
-      const { token, user } = await res.json()
-      signIn({ token, user })
+      // { token, user }
+      signIn({ token: payload.token, user: payload.user })
       router.push('/products')
     } catch (err) {
       setError(err.message)
@@ -50,13 +55,10 @@ export default function SignIn() {
         <meta name="viewport" content="width=device-width,initial-scale=1" />
       </Head>
 
-      <div className="container py-3">
-        {/* ← Home button */}
-        <div className="text-end mb-3">
-          <Link href="/" legacyBehavior>
-            <a className="btn btn-success">← Home</a>
-          </Link>
-        </div>
+      <div className="container py-3 text-end">
+        <Link href="/" legacyBehavior>
+          <a className="btn btn-success">← Home</a>
+        </Link>
       </div>
 
       <div
