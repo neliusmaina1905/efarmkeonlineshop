@@ -13,7 +13,7 @@ export default async function handler(req, res) {
         // Fetch all orders, most recent first
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
-          .select('tracking customerName phone status placedAt')
+          .select('tracking customerName phone status placedAt user')
         return res.status(200).json(orders)
       } catch (err) {
         console.error('Error fetching orders:', err)
@@ -23,14 +23,34 @@ export default async function handler(req, res) {
 
     case 'POST': {
       try {
-        // 1) Create the new order
-        // Expect body to include at least: customerName, phone, address, cart (array of { id, quantity, ... })
+        // Destructure expected fields (including user)
+        const {
+          user,
+          customerName,
+          phone,
+          address,
+          cart,
+          tracking,
+          status,
+          placedAt
+        } = body
+
+        if (!user) {
+          return res.status(400).json({ error: 'Missing user' })
+        }
+
         const order = await Order.create({
-          ...body,
-          placedAt: new Date()
+          user,
+          customerName,
+          phone,
+          address,
+          cart,
+          tracking,
+          status,
+          placedAt: new Date(placedAt)
         })
 
-        // 2) Return the created order
+        // Return the created order
         return res.status(201).json(order)
       } catch (err) {
         console.error('Error creating order:', err)
