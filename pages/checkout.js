@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
-import { AuthContext } from '../context/AuthContext'  // adjust path as needed
+import { AuthContext } from '../context/AuthContext' // adjust if your path differs
 
 export default function Checkout() {
   const { user } = useContext(AuthContext)
@@ -72,12 +72,12 @@ export default function Checkout() {
       if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // 2) use Safaricom’s CheckoutRequestID as our tracking key
+        // 2) use CheckoutRequestID as tracking key
         setTracking(CheckoutRequestID)
         setStatus('pending')
 
         const order = {
-          user:      user.id,                
+          user:      user.id,
           ...formData,
           tracking:  CheckoutRequestID,
           cart,
@@ -208,11 +208,7 @@ export default function Checkout() {
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
-                  <th></th>
-                  <th>Item</th>
-                  <th>Unit Price</th>
-                  <th>Qty</th>
-                  <th>Subtotal</th>
+                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th>
                 </tr>
               </thead>
               <tbody>
@@ -254,6 +250,7 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
+
               <div className="mb-3">
                 <label htmlFor="phone" className="form-label">Phone Number</label>
                 <input
@@ -263,13 +260,14 @@ export default function Checkout() {
                   className="form-control"
                   required
                   maxLength="13"
-                  pattern="^(07\\d{8}|01\\d{8}|2547\\d{9}|2541\\d{9})$"
+                  pattern="(?:07\\d{8}|2547\\d{9})"
                   placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                   value={formData.phone}
                   onChange={handleChange}
                   disabled={processing}
                 />
               </div>
+
               <div className="mb-3">
                 <label htmlFor="address" className="form-label">Delivery Address</label>
                 <textarea
@@ -283,6 +281,7 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
+
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
