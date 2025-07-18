@@ -37,22 +37,22 @@ export default function SignUp() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name:     form.name,
-          email:    form.email,
+          name:     form.name.trim(),
+          email:    form.email.trim().toLowerCase(),
           password: form.password
         })
       })
+
       if (!res.ok) {
         const { error: msg } = await res.json().catch(() => ({}))
         throw new Error(msg || res.statusText)
       }
 
-      // success: prompt verification
+      // success
       setRegistered(true)
       setNotice(
         'Registration successful! 🎉 ' +
-        'A verification email has been sent to your address. ' +
-        'Please verify before logging in.'
+        'Please check your email for a verification link, then return to sign in.'
       )
     } catch (err) {
       setError(err.message)
@@ -74,110 +74,91 @@ export default function SignUp() {
             <a className="btn btn-success">← Home</a>
           </Link>
         </div>
-      </div>
 
-      <div
-        className="d-flex justify-content-center align-items-center"
-        style={{ minHeight: '80vh' }}
-      >
-        <div className="col-11 col-md-6 col-lg-4">
-          <div className="card shadow-sm">
-            <div className="card-body">
-              <h3 className="card-title text-center mb-4">Sign Up</h3>
+        <div
+          className="d-flex justify-content-center align-items-center"
+          style={{ minHeight: '80vh' }}
+        >
+          <div className="col-11 col-md-6 col-lg-4">
+            <div className="card shadow-sm">
+              <div className="card-body">
+                <h3 className="card-title text-center mb-4">Sign Up</h3>
 
-              {error && <div className="alert alert-danger">{error}</div>}
-              {notice && <div className="alert alert-info">{notice}</div>}
+                {error  && <div className="alert alert-danger">{error}</div>}
+                {notice && <div className="alert alert-info">{notice}</div>}
 
-              {!registered ? (
-                <form onSubmit={handleSubmit}>
-                  <div className="mb-3">
-                    <label htmlFor="name" className="form-label">
-                      Full Name
-                    </label>
-                    <input
-                      id="name"
-                      name="name"
-                      className="form-control"
-                      required
+                {!registered ? (
+                  <form onSubmit={handleSubmit}>
+                    <div className="mb-3">
+                      <label htmlFor="name" className="form-label">Full Name</label>
+                      <input
+                        id="name" name="name"
+                        className="form-control"
+                        required disabled={loading}
+                        value={form.name}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <div className="mb-3">
+                      <label htmlFor="email" className="form-label">Email address</label>
+                      <input
+                        id="email" name="email" type="email"
+                        className="form-control"
+                        required disabled={loading}
+                        value={form.email}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <div className="mb-3">
+                      <label htmlFor="password" className="form-label">Password</label>
+                      <input
+                        id="password" name="password" type="password"
+                        className="form-control"
+                        required disabled={loading}
+                        value={form.password}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <div className="mb-3">
+                      <label htmlFor="confirm" className="form-label">Confirm Password</label>
+                      <input
+                        id="confirm" name="confirm" type="password"
+                        className="form-control"
+                        required disabled={loading}
+                        value={form.confirm}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-success w-100"
                       disabled={loading}
-                      value={form.name}
-                      onChange={handleChange}
-                    />
+                    >
+                      {loading ? 'Signing Up…' : 'Sign Up'}
+                    </button>
+                  </form>
+                ) : (
+                  <div className="d-grid gap-2">
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => router.push('/signin')}
+                    >
+                      Go to Sign In
+                    </button>
                   </div>
+                )}
 
-                  <div className="mb-3">
-                    <label htmlFor="email" className="form-label">
-                      Email address
-                    </label>
-                    <input
-                      type="email"
-                      id="email"
-                      name="email"
-                      className="form-control"
-                      required
-                      disabled={loading}
-                      value={form.email}
-                      onChange={handleChange}
-                    />
-                  </div>
-
-                  <div className="mb-3">
-                    <label htmlFor="password" className="form-label">
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      id="password"
-                      name="password"
-                      className="form-control"
-                      required
-                      disabled={loading}
-                      value={form.password}
-                      onChange={handleChange}
-                    />
-                  </div>
-
-                  <div className="mb-3">
-                    <label htmlFor="confirm" className="form-label">
-                      Confirm Password
-                    </label>
-                    <input
-                      type="password"
-                      id="confirm"
-                      name="confirm"
-                      className="form-control"
-                      required
-                      disabled={loading}
-                      value={form.confirm}
-                      onChange={handleChange}
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="btn btn-success w-100"
-                    disabled={loading}
-                  >
-                    {loading ? 'Signing Up…' : 'Sign Up'}
-                  </button>
-                </form>
-              ) : (
-                <div className="d-grid gap-2">
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => router.push('/signin')}
-                  >
-                    Go to Sign In
-                  </button>
-                </div>
-              )}
-
-              <p className="text-center mt-3">
-                Already have an account?{' '}
-                <Link href="/signin" legacyBehavior>
-                  <a className="text-success">Sign In</a>
-                </Link>
-              </p>
+                <p className="text-center mt-3">
+                  Already have an account?{' '}
+                  <Link href="/signin" legacyBehavior>
+                    <a className="text-success">Sign In</a>
+                  </Link>
+                </p>
+              </div>
             </div>
           </div>
         </div>
