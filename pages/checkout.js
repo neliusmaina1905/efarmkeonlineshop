@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
-import { AuthContext } from '../context/AuthContext' // adjust if your path differs
+import { AuthContext } from '../context/AuthContext' // adjust path if needed
 
 export default function Checkout() {
   const { user } = useContext(AuthContext)
@@ -16,10 +16,10 @@ export default function Checkout() {
   })
 
   const [processing, setProcessing] = useState(false)
-  const [tracking, setTracking]     = useState(null)
-  const [orderStatus, setStatus]    = useState(null)    // 'pending' | 'paid' | 'failed'
+  const [tracking, setTracking] = useState(null)
+  const [orderStatus, setStatus] = useState(null)    // 'pending' | 'paid' | 'failed'
   const [failReason, setFailReason] = useState('')
-  const [toast, setToast]           = useState('')
+  const [toast, setToast] = useState('')
 
   const CART_KEY   = 'efarmerke_cart'
   const ORDERS_KEY = 'efarmerke_orders'
@@ -72,10 +72,7 @@ export default function Checkout() {
       if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // 2) use CheckoutRequestID as tracking key
-        setTracking(CheckoutRequestID)
-        setStatus('pending')
-
+        // build our order object
         const order = {
           user:      user.id,
           ...formData,
@@ -85,19 +82,23 @@ export default function Checkout() {
           status:    'pending'
         }
 
-        // 3a) persist locally
+        // 2) persist locally
         const updated = [...orders, order]
         localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
         localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
 
-        // 3b) persist in Mongo
+        // 3) persist in Mongo **before** we start polling
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(order)
         })
+
+        // 4) now start polling
+        setTracking(CheckoutRequestID)
+        setStatus('pending')
       } else {
         showToast('Payment initiation failed')
       }
@@ -250,7 +251,6 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
-
               <div className="mb-3">
                 <label htmlFor="phone" className="form-label">Phone Number</label>
                 <input
@@ -260,14 +260,13 @@ export default function Checkout() {
                   className="form-control"
                   required
                   maxLength="13"
-                  pattern="(?:07\\d{8}|2547\\d{9})"
+                  pattern="^(07\\d{8}|2547\\d{9})$"
                   placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                   value={formData.phone}
                   onChange={handleChange}
                   disabled={processing}
                 />
               </div>
-
               <div className="mb-3">
                 <label htmlFor="address" className="form-label">Delivery Address</label>
                 <textarea
@@ -281,7 +280,6 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
-
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
