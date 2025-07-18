@@ -1,8 +1,9 @@
 // pages/api/users/index.js
+
 import dbConnect from '../../../lib/mongodb'
 import User from '../../../models/User'
 import bcrypt from 'bcryptjs'
-import { nanoid } from 'nanoid'
+import jwt from 'jsonwebtoken'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -12,36 +13,47 @@ export default async function handler(req, res) {
 
   const { name, email, password } = req.body || {}
   if (!name || !email || !password) {
-    return res
-      .status(400)
-      .json({ error: 'Name, email & password required' })
+    return res.status(400).json({ error: 'Name, email & password required' })
   }
 
-  await dbConnect()
+  try {
+    await dbConnect()
 
-  const normalized = email.trim().toLowerCase()
-  if (await User.findOne({ email: normalized })) {
-    return res.status(409).json({ error: 'Email already in use' })
-  }
+    // Normalize email & check existence
+    const normalized = email.toLowerCase()
+    const exists = await User.findOne({ email: normalized })
+    if (exists) {
+      return res.status(409).json({ error: 'Email already in use' })
+    }
 
-  // hash the password and generate a verification token
-  const hashed      = await bcrypt.hash(password, 10)
-  const verifyToken = nanoid(32)
+    // Hash the password
+    const hashed = await bcrypt.hash(password, 10)
 
-  // create the user
-  await User.create({
-    name,
-    email:       normalized,
-    password:    hashed,
-    verified:    false,
-    verifyToken
-  })
-
-  // return success
-  return res
-    .status(201)
-    .json({
-      message:
-        'Registration successful! Please check your email to verify your account before logging in.'
+    // Create the user
+    const user = await User.create({
+      name,
+      email: normalized,
+      password: hashed
     })
+
+    // Sign a token (expires in 7 days)
+    const token = jwt.sign(
+      { sub: user._id },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    )
+
+    // Return both token + safe user info
+    return res.status(201).json({
+      token,
+      user: {
+        _id:   user._id,
+        name:  user.name,
+        email: user.email
+      }
+    })
+  } catch (err) {
+    console.error('Signup error:', err)
+    return res.status(500).json({ error: 'Internal server error' })
+  }
 }
