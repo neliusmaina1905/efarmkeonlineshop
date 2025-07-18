@@ -1,13 +1,10 @@
 // pages/api/users/index.js
-
 import dbConnect from '../../../lib/mongodb'
-import User      from '../../../models/User'
-import bcrypt    from 'bcryptjs'
+import User from '../../../models/User'
+import bcrypt from 'bcryptjs'
 import { nanoid } from 'nanoid'
 
 export default async function handler(req, res) {
-  console.log('👉 POST /api/users/index.js got a', req.method)
-
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
     return res.status(405).end('Method Not Allowed')
@@ -27,11 +24,11 @@ export default async function handler(req, res) {
     return res.status(409).json({ error: 'Email already in use' })
   }
 
-  // Hash the password & generate a verification token
+  // hash the password and generate a verification token
   const hashed      = await bcrypt.hash(password, 10)
   const verifyToken = nanoid(32)
 
-  // Create the user
+  // create the user
   await User.create({
     name,
     email:       normalized,
@@ -40,12 +37,7 @@ export default async function handler(req, res) {
     verifyToken
   })
 
-  // (Optional) Build & send a verification link
-  // const baseUrl    = process.env.NEXT_PUBLIC_BASE_URL || ''
-  // const verifyLink = `${baseUrl}/verify?token=${verifyToken}`
-  // …send email…
-
-  // Success response
+  // return success
   return res
     .status(201)
     .json({
