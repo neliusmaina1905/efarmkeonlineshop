@@ -19,65 +19,68 @@ export default async function handler(req, res) {
     }
 
     const {
-      MerchantRequestID,
       CheckoutRequestID,
       ResultCode,
       ResultDesc,
       CallbackMetadata
     } = callbackBody
 
-    // Pull out any metadata you care about
+    // Pull out any metadata
     const metadata = (CallbackMetadata?.Item || []).reduce((acc, item) => {
       acc[item.Name] = item.Value
       return acc
     }, {})
 
     console.log('🌟 M-Pesa STK Callback:', {
-      MerchantRequestID,
       CheckoutRequestID,
       ResultCode,
       ResultDesc,
       metadata
     })
 
-    // 3️⃣ Find & update your order in Mongo
+    // 3️⃣ Connect and update order
     await dbConnect()
     console.log('Looking up order with tracking:', CheckoutRequestID)
-    const order = await Order.findOne({ tracking: CheckoutRequestID })
+
+    // Determine fields to update
+    const updateFields = ResultCode === 0
+      ? {
+          status:     'paid',
+          paidAt:     new Date(),
+          receipt:    metadata.MpesaReceiptNumber,
+          paidAmount: metadata.Amount
+        }
+      : {
+          status:       'failed',
+          failedReason: ResultDesc
+        }
+
+    // Atomically update order
+    const order = await Order.findOneAndUpdate(
+      { tracking: CheckoutRequestID },
+      updateFields,
+      { new: true }
+    )
 
     if (!order) {
       console.warn('Order not found for CheckoutRequestID:', CheckoutRequestID)
+    } else if (ResultCode === 0) {
+      // 4️⃣ On success, mark products sold
+      const updates = order.cart.map(item =>
+        Product.findByIdAndUpdate(item.id, {
+          sold:           true,
+          reservedUntil: null
+        })
+      )
+      await Promise.all(updates)
+      console.log(`Products for order ${order.tracking} marked as sold`)
     } else {
-      if (ResultCode === 0) {
-        // Payment succeeded
-        order.status     = 'paid'
-        order.paidAt     = new Date()
-        order.receipt    = metadata.MpesaReceiptNumber
-        order.paidAmount = metadata.Amount
-        await order.save()
-        console.log(`Order ${order.tracking} updated to status paid`)
-
-        // 4️⃣ Now mark each product as sold
-        const updates = order.cart.map(item =>
-          Product.findByIdAndUpdate(item.id, {
-            sold: true,
-            reservedUntil: null
-          })
-        )
-        await Promise.all(updates)
-        console.log(`Products for order ${order.tracking} marked as sold`)
-      } else {
-        // Payment failed or was cancelled
-        order.status       = 'failed'
-        order.failedReason = ResultDesc
-        await order.save()
-        console.log(`Order ${order.tracking} updated to status failed`)
-      }
+      console.log(`Order ${order.tracking} updated to status failed`)
     }
 
     // 5️⃣ Always ACK Safaricom with 200 & result code 0
     return res.status(200).json({
-      ResultCode: 0,
+      ResultCode:  0,
       ResultDesc: 'Success'
     })
 
@@ -85,7 +88,7 @@ export default async function handler(req, res) {
     console.error('Callback handler error:', err)
     // Still ACK so Daraja doesn’t retry repeatedly
     return res.status(200).json({
-      ResultCode: 1,
+      ResultCode:  1,
       ResultDesc: 'Failed'
     })
   }
