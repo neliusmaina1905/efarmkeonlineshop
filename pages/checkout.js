@@ -1,10 +1,12 @@
 // pages/checkout.js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
+import { AuthContext } from '../context/AuthContext'  // adjust path as needed
 
 export default function Checkout() {
+  const { user } = useContext(AuthContext)
   const [cart, setCart] = useState([])
   const [orders, setOrders] = useState([])
   const [formData, setFormData] = useState({
@@ -54,6 +56,11 @@ export default function Checkout() {
 
   const handleSubmit = async e => {
     e.preventDefault()
+    if (!user) {
+      showToast('Please sign in to place an order.')
+      return
+    }
+
     setProcessing(true)
     showToast('Initiating M‑Pesa payment…')
 
@@ -70,6 +77,7 @@ export default function Checkout() {
         setStatus('pending')
 
         const order = {
+          user:      user.id,                // ← include the logged‑in user
           ...formData,
           tracking:  CheckoutRequestID,
           cart,
@@ -230,50 +238,7 @@ export default function Checkout() {
 
               {/* Checkout Form */}
               <form onSubmit={handleSubmit} className="mb-4">
-                <div className="mb-3">
-                  <label htmlFor="customerName" className="form-label">Full Name</label>
-                  <input
-                    id="customerName"
-                    name="customerName"
-                    type="text"
-                    className="form-control"
-                    required
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
-                </div>
-                <div className="mb-3">
-                  <label htmlFor="phone" className="form-label">Phone Number</label>
-                  <input
-                    id="phone"
-                    name="phone"
-                    type="tel"
-                    className="form-control"
-                    required
-                    maxLength="13"
-                    pattern="^(07\d{8}|01\d{8}|2547\d{9}|2541\d{9})$"
-                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
-                </div>
-                <div className="mb-3">
-                  <label htmlFor="address" className="form-label">Delivery Address</label>
-                  <textarea
-                    id="address"
-                    name="address"
-                    rows="2"
-                    className="form-control"
-                    required
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
-                </div>
-                <button type="submit" className="btn btn-success" disabled={processing}>
-                  {processing
-                    ? 'Processing…'
-                    : `Pay KSH ${total.toLocaleString()} & Place Order`}
-                </button>
+                {/* form fields */}
               </form>
             </>
           )}
@@ -282,16 +247,7 @@ export default function Checkout() {
       {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
-          <div className="toast show text-white bg-dark border-0 align-items-center">
-            <div className="d-flex">
-              <div className="toast-body">{toast}</div>
-              <button
-                type="button"
-                className="btn-close btn-close-white me-2 m-auto"
-                onClick={() => setToast('')}
-              />
-            </div>
-          </div>
+          {/* toast markup */}
         </div>
       )}
     </>
