@@ -1,26 +1,29 @@
 // pages/orders.js
-import { useSession } from 'next-auth/react'
-import { useEffect, useState } from 'react'
+
+import { useContext, useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
+import { AuthContext } from '../context/AuthContext'
 
 export default function MyOrdersPage() {
-  const { data: session, status } = useSession()
+  const { user } = useContext(AuthContext)
   const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      fetch('/api/orders/user')
-        .then(res => res.json())
-        .then(setOrders)
+    if (user?.id) {
+      fetch(`/api/orders/user?userId=${user.id}`)
+        .then(r => r.json())
+        .then(data => setOrders(data))
         .catch(console.error)
+        .finally(() => setLoading(false))
+    } else {
+      setLoading(false)
     }
-  }, [status])
+  }, [user])
 
-  if (status === 'loading') {
-    return <p>Loading…</p>
-  }
-  if (!session) {
+  if (loading) return <p className="p-4">Loading…</p>
+  if (!user) {
     return (
       <div className="container py-4">
         <p>
@@ -44,11 +47,11 @@ export default function MyOrdersPage() {
             {orders.map(o => (
               <li key={o.tracking} className="list-group-item d-flex justify-content-between align-items-center">
                 <div>
-                  <strong>{o.tracking}</strong> &mdash; {o.status}{' '}
+                  <strong>{o.tracking}</strong> — {o.status}{' '}
                   <em>({new Date(o.placedAt).toLocaleString()})</em>
                 </div>
                 <Link href="/orders" legacyBehavior>
-                  <a className="btn btn-sm btn-outline-primary">Track &raquo;</a>
+                  <a className="btn btn-sm btn-outline-primary">Track »</a>
                 </Link>
               </li>
             ))}
