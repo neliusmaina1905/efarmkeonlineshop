@@ -1,7 +1,6 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
 import Order from '../../../models/Order'
-import Product from '../../../models/Product'
 
 export default async function handler(req, res) {
   const { method, body } = req
@@ -31,16 +30,7 @@ export default async function handler(req, res) {
           placedAt: new Date()
         })
 
-        // 2) Mark each product in the cart as sold + clear its reservation
-        const updates = order.cart.map(item =>
-          Product.findByIdAndUpdate(item.id, {
-            sold: true,
-            reservedUntil: null
-          })
-        )
-        await Promise.all(updates)
-
-        // 3) Return the created order
+        // 2) Return the created order
         return res.status(201).json(order)
       } catch (err) {
         console.error('Error creating order:', err)
