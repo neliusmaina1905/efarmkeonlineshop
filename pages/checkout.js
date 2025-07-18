@@ -100,10 +100,20 @@ export default function Checkout() {
     }
   }
 
-  // — Poll for status updates every 2s (cache‑busted) —
+  // — Poll for status updates every 2s, with 2‑minute timeout fallback —
   useEffect(() => {
     if (!tracking) return
+
+    const start = Date.now()
     const iv = setInterval(async () => {
+      // 1️⃣ client‑side timeout after 2 minutes
+      if (Date.now() - start > 2 * 60_000) {
+        clearInterval(iv)
+        setStatus('failed')
+        setFailReason('Payment timed out (no PIN entered).')
+        return
+      }
+
       try {
         const res = await fetch(`/api/orders/${tracking}`, {
           cache: 'no-store'
@@ -120,6 +130,7 @@ export default function Checkout() {
         console.error('Status poll error:', err)
       }
     }, 2000)
+
     return () => clearInterval(iv)
   }, [tracking])
 
