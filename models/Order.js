@@ -5,15 +5,16 @@ const OrderSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
+    // no `required: true` anymore
   },
   tracking: {
     type: String,
     required: true,
     unique: true
   },
-  customerName: String,
-  phone:        String,
-  address:      String,
+  customerName: { type: String, required: true },
+  phone:        { type: String, required: true },
+  address:      { type: String, required: true },
   cart: [
     {
       id:       String,
@@ -30,9 +31,12 @@ const OrderSchema = new mongoose.Schema({
   paidAt: Date,
   status: {
     type: String,
-    enum: ['pending', 'paid'],
+    enum: ['pending', 'paid', 'failed'],  // now allow “failed”
     default: 'pending'
-  }
+  },
+  failedReason: String,   // store why it failed
+  receipt:      String,   // the MpesaReceiptNumber
+  paidAmount:   Number    // metadata.Amount
 })
 
 export default mongoose.models.Order || mongoose.model('Order', OrderSchema)
