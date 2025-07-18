@@ -1,11 +1,40 @@
-// models/User.js
+// models/Order.js
+
 import mongoose from 'mongoose'
 
-const UserSchema = new mongoose.Schema({
-  name:     { type: String, required: true },
-  email:    { type: String, required: true, unique: true, lowercase: true },
-  password: { type: String, required: true }
-}, { timestamps: true })
+const OrderSchema = new mongoose.Schema({
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  tracking: {
+    type: String,
+    required: true,
+    unique: true
+  },
+  customerName: String,
+  phone:        String,
+  address:      String,
+  cart: [
+    {
+      id:       String,
+      name:     String,
+      price:    Number,
+      image:    String,
+      quantity: Number
+    }
+  ],
+  placedAt: {
+    type: Date,
+    default: Date.now
+  },
+  paidAt: Date,
+  status: {
+    type: String,
+    enum: ['pending', 'paid'],
+    default: 'pending'
+  }
+})
 
-// Avoid model recompilation in dev
-export default mongoose.models.User || mongoose.model('User', UserSchema)
+export default mongoose.models.Order || mongoose.model('Order', OrderSchema)
