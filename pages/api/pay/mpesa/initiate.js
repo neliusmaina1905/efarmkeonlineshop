@@ -8,27 +8,36 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' })
   }
 
-  const { phone: rawPhone, amount } = req.body || {}
-  if (!rawPhone || !amount) {
+  // 0️⃣ Debug: make sure your env‑vars are actually set
+  console.log('⚙️  M-Pesa config:', {
+    key:        process.env.MPESA_CONSUMER_KEY,
+    secret:     process.env.MPESA_CONSUMER_SECRET,
+    shortcode:  process.env.MPESA_SHORTCODE,
+    passkey:    process.env.MPESA_PASSKEY,
+    callback:   process.env.MPESA_CALLBACK_URL,
+  })
+
+  const { phone, amount } = req.body || {}
+  if (!phone || !amount) {
     return res.status(400).json({ error: 'Missing phone or amount' })
   }
 
-  // ---- Normalize phone into 2547XXXXXXXX format ----
-  let msisdn = rawPhone.replace(/\D/g, '')
-
+  // 1️⃣ Normalize phone into 2547XXXXXXXX format
+  let msisdn = phone.trim()
+  if (msisdn.startsWith('+')) {
+    msisdn = msisdn.slice(1)
+  }
+  msisdn = msisdn.replace(/\D/g, '')
   if (msisdn.startsWith('0')) {
     msisdn = '254' + msisdn.slice(1)
-  } else if (/^7\d{8}$/.test(msisdn)) {
+  } else if (/^[17]\d{8}$/.test(msisdn)) {
     msisdn = '254' + msisdn
-  } else if (msisdn.startsWith('+')) {
-    msisdn = msisdn.slice(1)
   }
 
   try {
-    // 1️⃣ Get OAuth token
+    // 2️⃣ Get OAuth token
     const key    = process.env.MPESA_CONSUMER_KEY
     const secret = process.env.MPESA_CONSUMER_SECRET
-
     if (!key || !secret) {
       throw new Error('M-Pesa credentials not configured')
     }
@@ -44,19 +53,17 @@ export default async function handler(req, res) {
     }
     const { access_token } = await tokenRes.json()
 
-    // 2️⃣ Build STK Push payload
-    const shortcode = process.env.MPESA_SHORTCODE
-    const passkey   = process.env.MPESA_PASSKEY
-    const callback  = process.env.MPESA_CALLBACK_URL
-
-    if (!shortcode || !passkey || !callback) {
+    // 3️⃣ Build STK Push payload
+    const shortcode   = process.env.MPESA_SHORTCODE
+    const passkey     = process.env.MPESA_PASSKEY
+    const callbackUrl = process.env.MPESA_CALLBACK_URL
+    if (!shortcode || !passkey || !callbackUrl) {
       throw new Error('M-Pesa STK configuration missing')
     }
 
     const timestamp = new Date().toISOString()
       .replace(/\D/g, '')
-      .slice(0, 14) // YYYYMMDDHHmmss
-
+      .slice(0, 14)     // YYYYMMDDHHmmss
     const password = Buffer
       .from(`${shortcode}${passkey}${timestamp}`)
       .toString('base64')
@@ -66,16 +73,16 @@ export default async function handler(req, res) {
       Password:          password,
       Timestamp:         timestamp,
       TransactionType:   'CustomerPayBillOnline',
-      Amount:            amount,
+      Amount:            Number(amount),
       PartyA:            msisdn,
       PartyB:            shortcode,
       PhoneNumber:       msisdn,
-      CallBackURL:       callback,
+      CallBackURL:       callbackUrl,
       AccountReference:  'EfarmerKE',
       TransactionDesc:   'Goat Purchase',
     }
 
-    // 3️⃣ Send STK Push request
+    // 4️⃣ Send STK Push request
     const stkRes = await fetch(
       'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
       {
