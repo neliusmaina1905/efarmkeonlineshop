@@ -8,8 +8,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' })
   }
 
-  // 🔧 Debug: make sure your env‑vars are actually set
-  console.log('⚙️  M-Pesa config:', {
+  // 🔧 Debug your env‑vars
+  console.log('⚙️ M-Pesa config:', {
     key:       process.env.MPESA_CONSUMER_KEY,
     secret:    process.env.MPESA_CONSUMER_SECRET,
     shortcode: process.env.MPESA_SHORTCODE,
@@ -22,11 +22,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing phone or amount' })
   }
 
-  // 1️⃣ Normalize phone into 2547XXXXXXXX format
+  // 1️⃣ Normalize MSISDN to 2547XXXXXXXX
   let msisdn = phone.trim()
-  if (msisdn.startsWith('+')) {
-    msisdn = msisdn.slice(1)
-  }
+  if (msisdn.startsWith('+')) msisdn = msisdn.slice(1)
   msisdn = msisdn.replace(/\D/g, '')
   if (msisdn.startsWith('0')) {
     msisdn = '254' + msisdn.slice(1)
@@ -35,21 +33,19 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 2️⃣ Get OAuth token
+    // 2️⃣ Get OAuth token (Production endpoint)
     const key    = process.env.MPESA_CONSUMER_KEY
     const secret = process.env.MPESA_CONSUMER_SECRET
-    if (!key || !secret) {
-      throw new Error('M-Pesa credentials not configured')
-    }
+    if (!key || !secret) throw new Error('M-Pesa credentials not configured')
 
     const authHeader = Buffer.from(`${key}:${secret}`).toString('base64')
     const tokenRes = await fetch(
-      'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
+      'https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
       { headers: { Authorization: `Basic ${authHeader}` } }
     )
     if (!tokenRes.ok) {
       const text = await tokenRes.text().catch(() => '')
-      throw new Error(`OAuth token error: ${tokenRes.status} ${text}`)
+      throw new Error(`OAuth error: ${tokenRes.status} ${text}`)
     }
     const { access_token } = await tokenRes.json()
 
@@ -59,19 +55,14 @@ export default async function handler(req, res) {
     const callbackUrl = process.env.MPESA_CALLBACK_URL
 
     if (!shortcode || !passkey) {
-      throw new Error('M-Pesa STK configuration missing: shortcode or passkey')
+      throw new Error('Missing shortcode or passkey in env')
     }
     if (!callbackUrl) {
-      throw new Error('Missing MPESA_CALLBACK_URL in environment')
+      throw new Error('Missing MPESA_CALLBACK_URL in env')
     }
 
-    const timestamp = new Date().toISOString()
-      .replace(/\D/g, '')
-      .slice(0, 14) // YYYYMMDDHHmmss
-
-    const password = Buffer
-      .from(`${shortcode}${passkey}${timestamp}`)
-      .toString('base64')
+    const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14) // YYYYMMDDHHmmss
+    const password  = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64')
 
     const stkPayload = {
       BusinessShortCode: shortcode,
@@ -82,14 +73,14 @@ export default async function handler(req, res) {
       PartyA:            msisdn,
       PartyB:            shortcode,
       PhoneNumber:       msisdn,
-      CallBackURL:       callbackUrl,     // ← ensure callback is passed here
+      CallBackURL:       callbackUrl,     // ← live callback here
       AccountReference:  'EfarmerKE',
       TransactionDesc:   'Goat Purchase',
     }
 
-    // 4️⃣ Send STK Push request
+    // 4️⃣ Send STK Push (Production endpoint)
     const stkRes = await fetch(
-      'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
+      'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
       {
         method:  'POST',
         headers: {
@@ -99,7 +90,6 @@ export default async function handler(req, res) {
         body: JSON.stringify(stkPayload),
       }
     )
-
     if (!stkRes.ok) {
       const errText = await stkRes.text().catch(() => '')
       throw new Error(`STK Push failed: ${stkRes.status} ${errText}`)
