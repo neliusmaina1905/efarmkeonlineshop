@@ -1,15 +1,28 @@
+// pages/api/orders/user.js
+
 import dbConnect from '../../../lib/mongodb'
 import Order      from '../../../models/Order'
-import { getSession } from 'next-auth/react'
 
 export default async function handler(req, res) {
-  const session = await getSession({ req })
-  if (!session) return res.status(401).end('Not signed in')
+  const { method, query: { userId } } = req
 
-  await dbConnect()
-  const orders = await Order.find({ user: session.user.id })
-    .sort({ placedAt: -1 })
-    .select('tracking status placedAt')
+  if (method !== 'GET') {
+    res.setHeader('Allow', ['GET'])
+    return res.status(405).end(`Method ${method} Not Allowed`)
+  }
+  if (!userId) {
+    return res.status(400).json({ error: 'Missing userId' })
+  }
 
-  res.status(200).json(orders)
+  try {
+    await dbConnect()
+    const orders = await Order
+      .find({ user: userId })
+      .sort({ placedAt: -1 })
+      .select('tracking status placedAt')
+    return res.status(200).json(orders)
+  } catch (err) {
+    console.error('Error fetching user orders:', err)
+    return res.status(500).json({ error: 'Internal server error' })
+  }
 }
