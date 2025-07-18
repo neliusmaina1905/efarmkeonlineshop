@@ -23,24 +23,20 @@ export default async function handler(req, res) {
 
     case 'POST': {
       try {
-        // Destructure expected fields (including user)
+        // Destructure expected fields (drop the user requirement)
         const {
-          user,
           customerName,
           phone,
           address,
           cart,
           tracking,
           status,
-          placedAt
+          placedAt,
+          user // we’ll accept it if it’s sent, but not require it
         } = body
 
-        if (!user) {
-          return res.status(400).json({ error: 'Missing user' })
-        }
-
-        const order = await Order.create({
-          user,
+        // Build payload, only include user if present
+        const orderData = {
           customerName,
           phone,
           address,
@@ -48,7 +44,10 @@ export default async function handler(req, res) {
           tracking,
           status,
           placedAt: new Date(placedAt)
-        })
+        }
+        if (user) orderData.user = user
+
+        const order = await Order.create(orderData)
 
         // Return the created order
         return res.status(201).json(order)
