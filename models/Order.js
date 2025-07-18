@@ -4,8 +4,7 @@ import mongoose from 'mongoose'
 const OrderSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
+    ref: 'User'
   },
   tracking: {
     type: String,
@@ -13,14 +12,14 @@ const OrderSchema = new mongoose.Schema({
     unique: true
   },
   customerName: String,
-  phone: String,
-  address: String,
+  phone:        String,
+  address:      String,
   cart: [
     {
-      id: String,
-      name: String,
-      price: Number,
-      image: String,
+      id:       String,
+      name:     String,
+      price:    Number,
+      image:    String,
       quantity: Number
     }
   ],
