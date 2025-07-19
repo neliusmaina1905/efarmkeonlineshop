@@ -22,16 +22,16 @@ export default function Products({ initialProducts }) {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // county-based logistics
-  const [county, setCounty]             = useState('')
-  const [hops, setHops]                 = useState(Infinity)
-  const [minGoats, setMinGoats]         = useState(1)
+  // county‑based logistics
+  const [county, setCounty]               = useState('')
+  const [hops, setHops]                   = useState(Infinity)
+  const [minGoats, setMinGoats]           = useState(1)
   const [transportCost, setTransportCost] = useState(0)
 
-  // user-selected quantities
+  // user‑selected quantities
   const [quantities, setQuantities] = useState({})
 
-  // when county changes, recalc
+  // when county changes, recalc logistics
   useEffect(() => {
     if (!county) {
       setHops(Infinity)
@@ -51,8 +51,7 @@ export default function Products({ initialProducts }) {
       try {
         const res = await fetch('/api/products')
         if (res.ok) {
-          const data = await res.json()
-          setProducts(data)
+          setProducts(await res.json())
         }
       } catch (err) {
         console.error('Failed to refresh products:', err)
@@ -107,12 +106,14 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
+    // reserve on server
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
 
+    // analytics
     fetch('/api/analytics/addToCart', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
@@ -186,8 +187,8 @@ export default function Products({ initialProducts }) {
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
-                  <p className="mb-2"><strong>Gender:</strong> {prod.gender}</p>
-                  <p className="mb-3"><strong>Age:</strong> {prod.age} months</p>
+                  <p className="mb-2"><strong>Gender:</strong> {prod.gender || 'N/A'}</p>
+                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || 'N/A'}</p>
 
                   <div className="mb-3">
                     <label htmlFor={`qty-${prod._id}`} className="form-label small">
@@ -255,7 +256,7 @@ export async function getStaticProps() {
     price:         p.price,
     quantity:      p.quantity ?? 0,
     gender:        p.gender || null,
-    age:           p.age ?? 0,           // include age
+    ageRange:      p.ageRange || null,   // ← include ageRange here
     images:        p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          Boolean(p.sold),
