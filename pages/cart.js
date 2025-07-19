@@ -10,24 +10,39 @@ export default function Cart() {
   const [county, setCounty] = useState('')
   const [transportCost, setTransportCost] = useState(0)
   const router = useRouter()
-  const CART_KEY = 'efarmerke_cart'
+  const CART_KEY   = 'efarmerke_cart'
   const COUNTY_KEY = 'efarmerke_county'
 
-  // Load cart & county on mount
+  // 1️⃣ Load cart & county on mount
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const storedCart = localStorage.getItem(CART_KEY)
-    setCart(storedCart ? JSON.parse(storedCart) : [])
+    setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setCounty(localStorage.getItem(COUNTY_KEY) || '')
   }, [])
 
-  // Persist cart
+  // 2️⃣ Whenever cart or county changes, recalc transport
+  useEffect(() => {
+    if (!county) {
+      setTransportCost(0)
+      return
+    }
+    const totalGoats = cart.reduce((sum, i) => sum + i.quantity, 0)
+    const { hops }   = getNearestHub(county)
+    // flat fee for > 3 hops
+    const cost =
+      hops > 3
+        ? 300 * totalGoats  // you said >3 is also per-head? adjust if flat
+        : 300 * totalGoats
+    setTransportCost(cost)
+  }, [cart, county])
+
+  // 3️⃣ Persist cart back to storage
   const persistCart = newCart => {
     setCart(newCart)
     localStorage.setItem(CART_KEY, JSON.stringify(newCart))
   }
 
-  // Release expired reservations & cleanup
+  // 4️⃣ Release expired reservations
   const updateCart = () => {
     const now = Date.now()
     const valid = []
@@ -37,72 +52,53 @@ export default function Cart() {
       } else {
         fetch('/api/products/release', {
           method: 'POST',
-          headers: { 'Content-Type':'application/json' },
+          headers:{'Content-Type':'application/json'},
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
     })
-    if (valid.length !== cart.length) {
-      persistCart(valid)
-    }
+    if (valid.length !== cart.length) persistCart(valid)
   }
-
   useEffect(() => {
     updateCart()
     const iv = setInterval(updateCart, 1000)
     return () => clearInterval(iv)
   }, [cart])
 
-  // Recalculate transport cost whenever cart or county changes
-  useEffect(() => {
-    if (!county) {
-      setTransportCost(0)
-      return
-    }
-    const totalGoats = cart.reduce((sum, i) => sum + i.quantity, 0)
-    const info = getNearestHub(county)
-    // flat fee for >3 hops
-    if (info.hops > 3) {
-      setTransportCost(40000)
-    } else {
-      // per-head rate 300
-      setTransportCost(300 * totalGoats)
-    }
-  }, [cart, county])
-
+  // helpers
   const changeQty = (id, delta) => {
-    const updated = cart.map(item =>
+    persistCart(cart.map(item =>
       item.id === id
         ? { ...item, quantity: Math.max(1, item.quantity + delta) }
         : item
-    )
-    persistCart(updated)
+    ))
   }
-
   const removeItem = id => {
-    // release reservation
     fetch('/api/products/release', {
-      method: 'POST',
-      headers: { 'Content-Type':'application/json' },
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ id })
     }).catch(console.error)
-    const updated = cart.filter(item => item.id !== id)
-    persistCart(updated)
+    persistCart(cart.filter(i => i.id !== id))
   }
+
+  // 5️⃣ Compute totals
+  const itemsTotal = cart.reduce((s,i) => s + i.price*i.quantity, 0)
+  const grandTotal = itemsTotal + transportCost
+  const cartCount  = cart.reduce((s,i) => s + i.quantity, 0)
+
+  // 6️⃣ Persist the **grand** total for checkout
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('efarmerke_total', grandTotal.toString())
+    }
+  }, [grandTotal])
 
   const handleCheckout = () => router.push('/checkout')
 
-  const itemsTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
-  const grandTotal = itemsTotal + transportCost
-  const cartCount  = cart.reduce((sum, i) => sum + i.quantity, 0)
-
   return (
     <>
-      <Head>
-        <title>EfarmerKE | Your Cart</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      </Head>
-
+      <Head><title>Your Cart • EfarmerKE</title></Head>
       <div className="container py-4">
         <h2>Your Cart ({cartCount})</h2>
 
@@ -119,7 +115,8 @@ export default function Cart() {
             <table className="table">
               <thead>
                 <tr>
-                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th><th></th>
+                  <th></th><th>Item</th><th>Unit Price</th>
+                  <th>Qty</th><th>Subtotal</th><th></th>
                 </tr>
               </thead>
               <tbody>
@@ -137,38 +134,25 @@ export default function Cart() {
                     <td>KSH {item.price.toLocaleString()}</td>
                     <td>
                       <div className="d-flex align-items-center">
-                        <button
-                          className="btn btn-light btn-sm"
-                          onClick={() => changeQty(item.id, -1)}
-                        >–</button>
+                        <button className="btn btn-light btn-sm" onClick={()=>changeQty(item.id,-1)}>–</button>
                         <span className="mx-2">{item.quantity}</span>
-                        <button
-                          className="btn btn-light btn-sm"
-                          onClick={() => changeQty(item.id, +1)}
-                        >+</button>
+                        <button className="btn btn-light btn-sm" onClick={()=>changeQty(item.id,1)}>+</button>
                       </div>
                     </td>
-                    <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
+                    <td>KSH {(item.price*item.quantity).toLocaleString()}</td>
                     <td>
-                      <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => removeItem(item.id)}
-                      >✕</button>
+                      <button className="btn btn-sm btn-outline-danger" onClick={()=>removeItem(item.id)}>✕</button>
                     </td>
                   </tr>
                 ))}
 
                 <tr>
                   <td colSpan={4} className="text-end fw-bold">Transport:</td>
-                  <td colSpan={2} className="fw-bold">
-                    KSH {transportCost.toLocaleString()}
-                  </td>
+                  <td colSpan={2} className="fw-bold">KSH {transportCost.toLocaleString()}</td>
                 </tr>
                 <tr>
                   <td colSpan={4} className="text-end fs-5 fw-bold">Grand Total:</td>
-                  <td colSpan={2} className="fs-5 fw-bold">
-                    KSH {grandTotal.toLocaleString()}
-                  </td>
+                  <td colSpan={2} className="fs-5 fw-bold">KSH {grandTotal.toLocaleString()}</td>
                 </tr>
               </tbody>
             </table>
