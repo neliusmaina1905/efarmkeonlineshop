@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
-import { AuthContext } from '../context/AuthContext' // adjust path if needed
+import { AuthContext } from '../context/AuthContext' // adjust path
 
 export default function Checkout() {
   const { user } = useContext(AuthContext)
@@ -21,15 +21,14 @@ export default function Checkout() {
   const [failReason, setFailReason] = useState('')
   const [toast, setToast] = useState('')
 
-  // Preserve these after clearing cart
-  const [orderTotal,   setOrderTotal]   = useState(0)
-  const [orderDeposit, setOrderDeposit] = useState(0)
+  // This will hold the order we just placed so we can read its amounts in the success UI
+  const [completedOrder, setCompletedOrder] = useState(null)
 
   const CART_KEY   = 'efarmerke_cart'
   const ORDERS_KEY = 'efarmerke_orders'
   const router     = useRouter()
 
-  // Load cart & orders from localStorage
+  // load cart & orders
   useEffect(() => {
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
@@ -69,19 +68,15 @@ export default function Checkout() {
     setProcessing(true)
     showToast('Initiating 50% deposit M‑Pesa payment…')
 
-    // Capture totals once, before we clear the cart
-    setOrderTotal(total)
-    setOrderDeposit(depositAmount)
-
     try {
-      // 1) Kick off STK Push for 50% deposit
+      // STK Push for 50% deposit
       const resp = await initiateMpesaPayment(formData.phone, depositAmount)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // Build our order object
+        // build order object
         const order = {
           user:      user.id,
           ...formData,
@@ -94,21 +89,24 @@ export default function Checkout() {
           balance:   total - depositAmount
         }
 
-        // 2) Persist locally
+        // persist locally
         const updated = [...orders, order]
         localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
         localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
 
-        // 3) Persist in Mongo **before** we start polling
+        // persist server‑side
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(order)
         })
 
-        // 4) Now start polling
+        // remember this order for the success screen
+        setCompletedOrder(order)
+
+        // kick off polling
         setTracking(CheckoutRequestID)
         setStatus('pending')
       } else {
@@ -122,7 +120,7 @@ export default function Checkout() {
     }
   }
 
-  // — Poll for status updates every 2s, with 30‑second timeout fallback —
+  // Poll for status updates
   useEffect(() => {
     if (!tracking) return
 
@@ -134,11 +132,9 @@ export default function Checkout() {
         setFailReason('Payment timed out (no confirmation received).')
         return
       }
+
       try {
-        // Correct URL construction with back‑ticks
-        const res = await fetch(`/api/orders/${tracking}`, {
-          cache: 'no-store'
-        })
+        const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
         if (res.status >= 400) throw new Error('Order lookup failed')
 
         const { status, failedReason } = await res.json()
@@ -155,7 +151,7 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking])
 
-  // — Pending Screen —
+  // Pending UI
   if (tracking && orderStatus === 'pending') {
     return (
       <div className="container py-4">
@@ -163,23 +159,20 @@ export default function Checkout() {
         <h2>Waiting for payment…</h2>
         <p>Please approve the STK prompt on your phone.</p>
         <p>Your tracking code: <strong>{tracking}</strong></p>
-        <p><em>Checking status…</em></p>
       </div>
     )
   }
 
-  // — Success Screen —
-  if (orderStatus === 'paid') {
-    const balance = orderTotal - orderDeposit
-
+  // Success UI
+  if (orderStatus === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
-        <h2>Thank you, {formData.customerName}!</h2>
-        <p>Your 50% deposit of KSH {orderDeposit.toLocaleString()} was successful.</p>
-        <p><strong>Tracking Code:</strong> {tracking}</p>
+        <h2>Thank you, {completedOrder.customerName}!</h2>
+        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
+        <p><strong>Tracking Code:</strong> {completedOrder.tracking}</p>
         <p className="text-success">
-          Remaining balance of KSH {balance.toLocaleString()} will be paid on delivery.
+          Remaining balance of KSH {completedOrder.balance.toLocaleString()} will be paid on delivery.
         </p>
         <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
           Back to Goats
@@ -188,7 +181,7 @@ export default function Checkout() {
     )
   }
 
-  // — Failure Screen —
+  // Failure UI
   if (orderStatus === 'failed') {
     return (
       <div className="container py-4">
@@ -202,7 +195,7 @@ export default function Checkout() {
     )
   }
 
-  // — Default: Checkout Form & Summary —
+  // Default: form & summary
   return (
     <>
       <Head>
@@ -222,7 +215,8 @@ export default function Checkout() {
         ) : (
           <>
             <p className="alert alert-info">
-              You’re paying a <strong>50% deposit</strong> now. Remaining KSH { (orderTotal - orderDeposit).toLocaleString() } due on delivery.
+              You’re paying a <strong>50% deposit</strong> now.
+              Remaining KSH {depositAmount.toLocaleString()} due on delivery.
             </p>
 
             <table className="table mb-4">
@@ -269,6 +263,7 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
+
               <div className="mb-3">
                 <label htmlFor="phone" className="form-label">Phone Number</label>
                 <input
@@ -283,6 +278,7 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
+
               <div className="mb-3">
                 <label htmlFor="address" className="form-label">Delivery Address</label>
                 <textarea
@@ -296,6 +292,7 @@ export default function Checkout() {
                   disabled={processing}
                 />
               </div>
+
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
