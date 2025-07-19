@@ -187,8 +187,10 @@ export default function Products({ initialProducts }) {
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
+
+                  {/* ← new lines */}
                   <p><strong>Gender:</strong> {prod.gender || '—'}</p>
-                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || '—'}</p>
+                  <p><strong>Age:</strong>    {prod.ageRange || '—'}</p>
 
                   <div className="mb-3">
                     <label htmlFor={`qty-${prod._id}`} className="form-label small">
@@ -254,10 +256,10 @@ export async function getStaticProps() {
     name:          p.name,
     description:   p.description,
     price:         p.price,
-    quantity:      p.quantity ?? 0,
-    gender:        p.gender || null,
-    ageRange:      p.ageRange || null,
-    images:        p.images || [],
+    quantity:      p.quantity  ?? 0,
+    gender:        p.gender    || null,
+    ageRange:      p.ageRange  || null,   // ← include ageRange here
+    images:        p.images    || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          Boolean(p.sold),
   }))
