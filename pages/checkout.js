@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
-import { AuthContext } from '../context/AuthContext' // adjust path if needed
+import { AuthContext } from '../context/AuthContext'
 
 export default function Checkout() {
   const { user } = useContext(AuthContext)
@@ -17,7 +17,7 @@ export default function Checkout() {
 
   const [processing, setProcessing] = useState(false)
   const [tracking, setTracking] = useState(null)
-  const [orderStatus, setStatus] = useState(null)    // 'pending' | 'paid' | 'failed'
+  const [orderStatus, setStatus] = useState(null)
   const [failReason, setFailReason] = useState('')
   const [toast, setToast] = useState('')
 
@@ -25,7 +25,6 @@ export default function Checkout() {
   const ORDERS_KEY = 'efarmerke_orders'
   const router     = useRouter()
 
-  // load cart & orders from localStorage
   useEffect(() => {
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
@@ -37,6 +36,7 @@ export default function Checkout() {
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
+  const depositAmount = Math.round(total * 0.5)
 
   const handleChange = e =>
     setFormData(f => ({ ...f, [e.target.name]: e.target.value }))
@@ -62,41 +62,39 @@ export default function Checkout() {
     }
 
     setProcessing(true)
-    showToast('Initiating M‑Pesa payment…')
+    showToast('Initiating 50% deposit M‑Pesa payment…')
 
     try {
-      // 1) kick off STK Push
-      const resp = await initiateMpesaPayment(formData.phone, total)
+      const resp = await initiateMpesaPayment(formData.phone, depositAmount)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
-        showToast('Approve payment on your phone…')
+        showToast('Approve 50% deposit payment on your phone…')
 
-        // build our order object
         const order = {
-          user:      user.id,
+          user: user.id,
           ...formData,
-          tracking:  CheckoutRequestID,
+          tracking: CheckoutRequestID,
           cart,
-          placedAt:  new Date().toISOString(),
-          status:    'pending'
+          placedAt: new Date().toISOString(),
+          status: 'deposit',
+          total,
+          paid: depositAmount,
+          balance: total - depositAmount
         }
 
-        // 2) persist locally
         const updated = [...orders, order]
         localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
         localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
 
-        // 3) persist in Mongo **before** we start polling
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(order)
         })
 
-        // 4) now start polling
         setTracking(CheckoutRequestID)
         setStatus('pending')
       } else {
@@ -110,13 +108,11 @@ export default function Checkout() {
     }
   }
 
-  // — Poll for status updates every 2s, with 30‑second timeout fallback —
   useEffect(() => {
     if (!tracking) return
 
     const start = Date.now()
     const iv = setInterval(async () => {
-      // timeout after 30 seconds
       if (Date.now() - start > 30_000) {
         clearInterval(iv)
         setStatus('failed')
@@ -144,7 +140,6 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking])
 
-  // — Pending Screen —
   if (tracking && orderStatus === 'pending') {
     return (
       <div className="container py-4">
@@ -157,14 +152,14 @@ export default function Checkout() {
     )
   }
 
-  // — Success Screen —
   if (orderStatus === 'paid') {
     return (
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {formData.customerName}!</h2>
-        <p>Your payment was successful.</p>
+        <p>Your 50% deposit was successful.</p>
         <p><strong>Tracking Code:</strong> {tracking}</p>
+        <p className="text-success">Please ensure the remaining balance of KSH {(total - depositAmount).toLocaleString()} is paid upon delivery.</p>
         <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
@@ -172,7 +167,6 @@ export default function Checkout() {
     )
   }
 
-  // — Failure Screen —
   if (orderStatus === 'failed') {
     return (
       <div className="container py-4">
@@ -186,7 +180,6 @@ export default function Checkout() {
     )
   }
 
-  // — Default: Checkout Form & Summary —
   return (
     <>
       <Head>
@@ -205,7 +198,10 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Order Summary Table */}
+            <p className="alert alert-info">
+              You are required to pay a <strong>50% deposit</strong> now. The remaining <strong>KSH {(total - depositAmount).toLocaleString()}</strong> will be paid upon delivery.
+            </p>
+
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
@@ -236,7 +232,6 @@ export default function Checkout() {
               </tbody>
             </table>
 
-            {/* Checkout Form */}
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
                 <label htmlFor="customerName" className="form-label">Full Name</label>
@@ -281,14 +276,13 @@ export default function Checkout() {
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
-                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
+                  : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`}
               </button>
             </form>
           </>
         )}
       </div>
 
-      {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
           <div className="toast show text-white bg-dark border-0 align-items-center">
