@@ -18,9 +18,9 @@ const COUNTIES = [
 ]
 
 export default function Products({ initialProducts }) {
-  const [products, setProducts] = useState(initialProducts)
-  const { user } = useContext(AuthContext)
-  const router = useRouter()
+  const [products, setProducts]           = useState(initialProducts)
+  const { user }                          = useContext(AuthContext)
+  const router                            = useRouter()
 
   // county‑based logistics
   const [county, setCounty]               = useState('')
@@ -29,7 +29,7 @@ export default function Products({ initialProducts }) {
   const [transportCost, setTransportCost] = useState(0)
 
   // user‑selected quantities
-  const [quantities, setQuantities] = useState({})
+  const [quantities, setQuantities]       = useState({})
 
   // when county changes, recalc logistics
   useEffect(() => {
@@ -91,8 +91,8 @@ export default function Products({ initialProducts }) {
       return
     }
     const CART_KEY = 'efarmerke_cart'
-    const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
-    const idx = cart.findIndex(i => i.id === prod._id)
+    const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+    const idx      = cart.findIndex(i => i.id === prod._id)
     if (idx > -1) {
       cart[idx].quantity = qty
     } else {
@@ -125,7 +125,7 @@ export default function Products({ initialProducts }) {
     )
   }
 
-  const now = Date.now()
+  const now       = Date.now()
   const available = products.filter(p =>
     !p.sold && (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
   )
@@ -187,8 +187,8 @@ export default function Products({ initialProducts }) {
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
-                  <p className="mb-2"><strong>Gender:</strong> {prod.gender || 'N/A'}</p>
-                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || 'N/A'}</p>
+                  <p><strong>Gender:</strong> {prod.gender || '—'}</p>
+                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || '—'}</p>
 
                   <div className="mb-3">
                     <label htmlFor={`qty-${prod._id}`} className="form-label small">
@@ -256,13 +256,13 @@ export async function getStaticProps() {
     price:         p.price,
     quantity:      p.quantity ?? 0,
     gender:        p.gender || null,
-    ageRange:      p.ageRange || null,   // ← include ageRange here
+    ageRange:      p.ageRange || null,
     images:        p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          Boolean(p.sold),
   }))
   return {
-    props: { initialProducts },
+    props:      { initialProducts },
     revalidate: 60,
   }
 }
