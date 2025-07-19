@@ -4,10 +4,10 @@ import Head from 'next/head'
 import Link from 'next/link'
 
 export default function AdminProducts() {
-  const [products, setProducts] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState(null)
+  const [products, setProducts]       = useState([])
+  const [loading, setLoading]         = useState(true)
+  const [showForm, setShowForm]       = useState(false)
+  const [editingId, setEditingId]     = useState(null)
 
   // Form state now includes ageRange
   const [form, setForm] = useState({
@@ -19,9 +19,9 @@ export default function AdminProducts() {
     ageRange: ''
   })
   const [imageFiles, setImageFiles] = useState([])
-  const [videoFile, setVideoFile] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
+  const [videoFile, setVideoFile]   = useState(null)
+  const [saving, setSaving]         = useState(false)
+  const [message, setMessage]       = useState('')
 
   const AGE_RANGES = [
     '1-6 months',
@@ -30,6 +30,7 @@ export default function AdminProducts() {
     '25+ months'
   ]
 
+  // Fetch all products
   const fetchProducts = async () => {
     setLoading(true)
     try {
@@ -44,6 +45,7 @@ export default function AdminProducts() {
   }
   useEffect(fetchProducts, [])
 
+  // Delete
   const handleDelete = async id => {
     if (!confirm('Delete this product?')) return
     try {
@@ -55,6 +57,7 @@ export default function AdminProducts() {
     }
   }
 
+  // Edit → load into form
   const handleEdit = prod => {
     setForm({
       name:        prod.name || '',
@@ -71,6 +74,7 @@ export default function AdminProducts() {
     setMessage('')
   }
 
+  // file upload helper
   const uploadFile = async file => {
     const fd = new FormData()
     fd.append('file', file)
@@ -79,12 +83,20 @@ export default function AdminProducts() {
     return (await res.json()).url
   }
 
+  // form handlers
   const handleChange = e =>
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
-  const handleImageSelect = e => setImageFiles([...e.target.files])
-  const handleVideoSelect = e => setVideoFile(e.target.files[0] || null)
+  // *** TWEAKED: explicit handlers + React keying ***
+  function handleImageSelect(e) {
+    setImageFiles(Array.from(e.target.files))
+  }
 
+  function handleVideoSelect(e) {
+    setVideoFile(e.target.files[0] || null)
+  }
+
+  // Add or Update
   const handleSubmit = async e => {
     e.preventDefault()
     setSaving(true)
@@ -175,50 +187,70 @@ export default function AdminProducts() {
           <form
             onSubmit={handleSubmit}
             encType="multipart/form-data"
+            key={editingId || 'new'}
             className="border p-4 rounded mb-5 shadow-sm"
           >
             {message && <div className="alert alert-info">{message}</div>}
 
+            {/* Name */}
             <div className="mb-3">
               <label className="form-label">Name</label>
               <input
-                name="name" value={form.name} onChange={handleChange}
-                required className="form-control"
+                name="name"
+                value={form.name}
+                onChange={handleChange}
+                required
+                className="form-control"
               />
             </div>
 
+            {/* Description */}
             <div className="mb-3">
               <label className="form-label">Description</label>
               <textarea
-                name="description" value={form.description}
-                onChange={handleChange} rows={3}
+                name="description"
+                value={form.description}
+                onChange={handleChange}
+                rows={3}
                 className="form-control"
               />
             </div>
 
+            {/* Price */}
             <div className="mb-3">
               <label className="form-label">Price (KSH)</label>
               <input
-                type="number" name="price" value={form.price}
-                onChange={handleChange} required
+                type="number"
+                name="price"
+                value={form.price}
+                onChange={handleChange}
+                required
                 className="form-control"
               />
             </div>
 
+            {/* Quantity */}
             <div className="mb-3">
               <label className="form-label">Quantity Available</label>
               <input
-                type="number" name="quantity" value={form.quantity}
-                onChange={handleChange} min="0" required
+                type="number"
+                name="quantity"
+                value={form.quantity}
+                onChange={handleChange}
+                min="0"
+                required
                 className="form-control"
               />
             </div>
 
+            {/* Gender */}
             <div className="mb-3">
               <label className="form-label">Gender</label>
               <select
-                name="gender" value={form.gender}
-                onChange={handleChange} required
+                name="gender"
+                value={form.gender}
+                onChange={handleChange}
+                required
                 className="form-select"
               >
                 <option value="Buck">Buck</option>
@@ -226,6 +258,7 @@ export default function AdminProducts() {
               </select>
             </div>
 
+            {/* Age Range */}
             <div className="mb-3">
               <label className="form-label">Age Range</label>
               <select
@@ -242,19 +275,26 @@ export default function AdminProducts() {
               </select>
             </div>
 
+            {/* Images (with key) */}
             <div className="mb-3">
               <label className="form-label">Images</label>
               <input
-                type="file" accept="image/*" multiple
+                key={`img-${editingId || 'new'}`}
+                type="file"
+                accept="image/*"
+                multiple
                 onChange={handleImageSelect}
                 className="form-control"
               />
             </div>
 
+            {/* Video (with key) */}
             <div className="mb-3">
               <label className="form-label">Video (optional)</label>
               <input
-                type="file" accept="video/*"
+                key={`vid-${editingId || 'new'}`}
+                type="file"
+                accept="video/*"
                 onChange={handleVideoSelect}
                 className="form-control"
               />
@@ -268,63 +308,63 @@ export default function AdminProducts() {
           </form>
         )}
 
-        {loading
-          ? <p>Loading products…</p>
-          : (
-            <div className="table-responsive">
-              <table className="table table-striped align-middle">
-                <thead className="table-dark">
-                  <tr>
-                    <th>Image</th>
-                    <th>Name</th>
-                    <th>Price</th>
-                    <th>Qty</th>
-                    <th>Gender</th>
-                    <th>Age</th>
-                    <th>Created At</th>
-                    <th></th>
+        {loading ? (
+          <p>Loading products…</p>
+        ) : (
+          <div className="table-responsive">
+            <table className="table table-striped align-middle">
+              <thead className="table-dark">
+                <tr>
+                  <th>Image</th>
+                  <th>Name</th>
+                  <th>Price</th>
+                  <th>Qty</th>
+                  <th>Gender</th>
+                  <th>Age</th>
+                  <th>Created At</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map(p => (
+                  <tr key={p._id}>
+                    <td>
+                      {p.images?.[0] && (
+                        <img
+                          src={p.images[0]}
+                          alt=""
+                          width={60}
+                          height={60}
+                          style={{ objectFit: 'cover', borderRadius: 4 }}
+                        />
+                      )}
+                    </td>
+                    <td>{p.name}</td>
+                    <td>KSH {p.price.toLocaleString()}</td>
+                    <td>{p.quantity}</td>
+                    <td>{p.gender}</td>
+                    <td>{p.ageRange}</td>
+                    <td>{new Date(p.createdAt).toLocaleDateString()}</td>
+                    <td>
+                      <button
+                        className="btn btn-sm btn-outline-primary me-2"
+                        onClick={() => handleEdit(p)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => handleDelete(p._id)}
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {products.map(p => (
-                    <tr key={p._id}>
-                      <td>
-                        {p.images?.[0] && (
-                          <img
-                            src={p.images[0]}
-                            alt=""
-                            width={60}
-                            height={60}
-                            style={{ objectFit: 'cover', borderRadius: 4 }}
-                          />
-                        )}
-                      </td>
-                      <td>{p.name}</td>
-                      <td>KSH {p.price.toLocaleString()}</td>
-                      <td>{p.quantity}</td>
-                      <td>{p.gender}</td>
-                      <td>{p.ageRange}</td>
-                      <td>{new Date(p.createdAt).toLocaleDateString()}</td>
-                      <td>
-                        <button
-                          className="btn btn-sm btn-outline-primary me-2"
-                          onClick={() => handleEdit(p)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => handleDelete(p._id)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </main>
 
       <footer className="text-center py-3" style={{ backgroundColor: '#001f3f' }}>
