@@ -57,8 +57,8 @@ export default function MyOrdersPage() {
                 </div>
                 <Link
                   href={{
-                    pathname: '/orders',
-                    query: { tracking: o.tracking }
+                    pathname: '/tracking',
+                    query: { code: o.tracking }
                   }}
                   legacyBehavior
                 >
