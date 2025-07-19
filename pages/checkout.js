@@ -21,7 +21,7 @@ export default function Checkout() {
   const [failReason, setFailReason] = useState('')
   const [toast, setToast] = useState('')
 
-  // New state to preserve totals after cart is cleared
+  // Preserve these after clearing cart
   const [orderTotal,   setOrderTotal]   = useState(0)
   const [orderDeposit, setOrderDeposit] = useState(0)
 
@@ -29,7 +29,7 @@ export default function Checkout() {
   const ORDERS_KEY = 'efarmerke_orders'
   const router     = useRouter()
 
-  // load cart & orders from localStorage
+  // Load cart & orders from localStorage
   useEffect(() => {
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
@@ -69,21 +69,19 @@ export default function Checkout() {
     setProcessing(true)
     showToast('Initiating 50% deposit M‑Pesa payment…')
 
-    const deposit = depositAmount
-
-    // capture totals before cart is cleared
+    // Capture totals once, before we clear the cart
     setOrderTotal(total)
-    setOrderDeposit(deposit)
+    setOrderDeposit(depositAmount)
 
     try {
-      // 1) kick off STK Push for 50% deposit
-      const resp = await initiateMpesaPayment(formData.phone, deposit)
+      // 1) Kick off STK Push for 50% deposit
+      const resp = await initiateMpesaPayment(formData.phone, depositAmount)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // build our order object
+        // Build our order object
         const order = {
           user:      user.id,
           ...formData,
@@ -92,25 +90,25 @@ export default function Checkout() {
           placedAt:  new Date().toISOString(),
           status:    'pending',
           total,
-          paid: deposit,
-          balance: total - deposit
+          paid:      depositAmount,
+          balance:   total - depositAmount
         }
 
-        // 2) persist locally
+        // 2) Persist locally
         const updated = [...orders, order]
         localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
         localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
 
-        // 3) persist in Mongo **before** we start polling
+        // 3) Persist in Mongo **before** we start polling
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(order)
         })
 
-        // 4) now start polling
+        // 4) Now start polling
         setTracking(CheckoutRequestID)
         setStatus('pending')
       } else {
@@ -136,7 +134,6 @@ export default function Checkout() {
         setFailReason('Payment timed out (no confirmation received).')
         return
       }
-
       try {
         // Correct URL construction with back‑ticks
         const res = await fetch(`/api/orders/${tracking}`, {
@@ -225,7 +222,7 @@ export default function Checkout() {
         ) : (
           <>
             <p className="alert alert-info">
-              You’re paying a <strong>50% deposit</strong> now. Remaining KSH {(orderTotal - orderDeposit).toLocaleString() || (total - depositAmount).toLocaleString()} due on delivery.
+              You’re paying a <strong>50% deposit</strong> now. Remaining KSH { (orderTotal - orderDeposit).toLocaleString() } due on delivery.
             </p>
 
             <table className="table mb-4">
