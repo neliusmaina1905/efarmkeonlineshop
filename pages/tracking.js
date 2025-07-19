@@ -9,11 +9,11 @@ export default function Tracking() {
   const router = useRouter()
   const { code } = router.query
 
-  const [order, setOrder]               = useState(null)
-  const [loading, setLoading]           = useState(false)
-  const [error, setError]               = useState('')
+  const [order, setOrder]           = useState(null)
+  const [loading, setLoading]       = useState(false)
+  const [error, setError]           = useState('')
   const [payProcessing, setPayProcessing] = useState(false)
-  const [toast, setToast]               = useState('')
+  const [toast, setToast]           = useState('')
 
   const STATUS_STEPS = [
     { key: 'pending',          label: 'Payment initiated' },
@@ -79,7 +79,7 @@ export default function Tracking() {
             return resolve(false)
           }
         } catch {
-          /* ignore network errors */
+          /* ignore */
         }
       }, 2000)
     })
@@ -89,25 +89,38 @@ export default function Tracking() {
     if (!order) return
     setPayProcessing(true)
     showToast('Initiating payment for remaining balance…')
-    try {
-      const { CheckoutRequestID, ResponseCode } =
-        await initiateMpesaPayment(order.phone, order.balance)
 
+    try {
+      // 1) kick off STK Push for balance
+      const { CheckoutRequestID, ResponseCode } = await initiateMpesaPayment(order.phone, order.balance)
       if (ResponseCode !== '0') {
         throw new Error('Payment initiation failed')
       }
       showToast('Approve payment on your phone…')
 
+      // 2) persist the new tracking ID
+      await fetch(`/api/orders/${order.tracking}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newTracking: CheckoutRequestID })
+      })
+
+      // 3) switch polling over to the new ID
+      setOrder(o => ({ ...o, tracking: CheckoutRequestID }))
+      setLoading(false)       // just in case
+      setPayProcessing(false)
+      setToast('Waiting for your payment confirmation…')
+      setPayProcessing(true)
       const paid = await pollForPayment(CheckoutRequestID)
       if (!paid) throw new Error('Payment failed or timed out')
 
-      // finally mark delivered
-      const res = await fetch(`/api/orders/${order.tracking}`, {
+      // 4) finally mark delivered
+      const patch = await fetch(`/api/orders/${CheckoutRequestID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'delivered' })
       })
-      if (!res.ok) throw new Error('Could not update order status')
+      if (!patch.ok) throw new Error('Could not update order status')
 
       showToast('Payment received and order delivered!')
       setOrder(o => ({ ...o, status: 'delivered' }))
@@ -129,15 +142,13 @@ export default function Tracking() {
 
       <div className="container py-4">
         <h2 className="mb-4">Track Your Order</h2>
-
         {!code && <p>Invalid link. No tracking code provided.</p>}
         {code && loading && <p>Loading…</p>}
-        {code && error && <div className="alert alert-danger">{error}</div>}
+        {code && error   && <div className="alert alert-danger">{error}</div>}
 
         {order && (
           <>
             <h5>Tracking Code: <strong>{order.tracking}</strong></h5>
-
             <ul className="list-group mb-3">
               {STATUS_STEPS.map((step, idx) => {
                 const active = idx <= STATUS_STEPS.findIndex(s => s.key === order.status)
@@ -157,18 +168,18 @@ export default function Tracking() {
               <button
                 className="btn btn-primary"
                 onClick={handlePayBalance}
-                disabled={payProcessing}
+                disabled={payProcessing || order.balance == null}
               >
                 {payProcessing
                   ? 'Processing…'
-                  : `Pay Remaining KSH ${order.balance.toLocaleString()}`}
+                  : `Pay Remaining KSH ${order.balance != null
+                      ? order.balance.toLocaleString()
+                      : '0'}`}
               </button>
             )}
 
             {order.status === 'delivered' && (
-              <div className="alert alert-success mt-3">
-                Order has been delivered. Thank you!
-              </div>
+              <div className="alert alert-success">Order has been delivered. Thank you!</div>
             )}
 
             <Link href="/orders" legacyBehavior>
@@ -178,7 +189,7 @@ export default function Tracking() {
         )}
 
         {toast && (
-          <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000}}>
+          <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
             <div className="toast show">{toast}</div>
           </div>
         )}
