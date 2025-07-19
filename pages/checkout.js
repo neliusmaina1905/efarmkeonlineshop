@@ -11,227 +11,227 @@ import {
   useStripe,
   useElements
 } from '@stripe/react-stripe-js'
-import 'bootstrap/dist/css/bootstrap.min.css'
 
-// initialize with your publishable key
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
 
-function StripeCardForm({onSuccess, onError, amount}) {
-  const stripe = useStripe()
+function StripeCardForm({ amount, onSuccess, onError }) {
+  const stripe   = useStripe()
   const elements = useElements()
-  const [processing, setProcessing] = useState(false)
+  const [busy, setBusy] = useState(false)
 
-  const handleCardPayment = async e => {
+  const handleCardPay = async e => {
     e.preventDefault()
     if (!stripe || !elements) return
-    setProcessing(true)
+    setBusy(true)
 
-    // 1) create a PaymentIntent on your backend
-    const { clientSecret } = await fetch('/api/pay/stripe/create-payment-intent', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ amount })
-    }).then(r => r.json())
+    try {
+      // 1) create a PaymentIntent on your backend
+      const { clientSecret } = await fetch(
+        '/api/pay/stripe/create-payment-intent',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount })
+        }
+      ).then(r => r.json())
 
-    // 2) confirm card payment
-    const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-      payment_method: { card: elements.getElement(CardElement) }
-    })
+      // 2) confirm with the card data
+      const { error, paymentIntent } = await stripe.confirmCardPayment(
+        clientSecret,
+        { payment_method: { card: elements.getElement(CardElement) } }
+      )
 
-    if (error) {
-      onError(error.message)
-    } else if (paymentIntent.status === 'succeeded') {
-      onSuccess(paymentIntent)
+      if (error) {
+        onError(error.message)
+      } else if (paymentIntent.status === 'succeeded') {
+        onSuccess(paymentIntent)
+      }
+    } catch (err) {
+      onError(err.message)
+    } finally {
+      setBusy(false)
     }
-    setProcessing(false)
   }
 
   return (
-    <form onSubmit={handleCardPayment} className="mb-4">
+    <form onSubmit={handleCardPay} className="mb-4">
       <div className="mb-3">
         <CardElement options={{ style: { base: { fontSize: '16px' } } }} />
       </div>
-      <button type="submit" className="btn btn-primary" disabled={!stripe || processing}>
-        {processing ? 'Processing…' : `Pay KSH ${amount.toLocaleString()} with Card`}
+      <button
+        type="submit"
+        className="btn btn-primary"
+        disabled={!stripe || busy}
+      >
+        {busy
+          ? 'Processing…'
+          : `Pay 50% Deposit (KSH ${(amount / 100).toLocaleString()}) with Card`}
       </button>
     </form>
   )
 }
 
 export default function Checkout() {
-  const { user } = useContext(AuthContext)
-  const [cart, setCart] = useState([])
-  const [orders, setOrders] = useState([])
-  const [formData, setFormData] = useState({
+  const { user }           = useContext(AuthContext)
+  const router             = useRouter()
+
+  // load cart
+  const [cart, setCart]    = useState([])
+  useEffect(() => {
+    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
+  }, [])
+
+  const total             = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
+  const depositAmount     = Math.round(total * 0.5)
+
+  // common form data
+  const [formData, setForm] = useState({
     customerName: '',
     phone: '',
     address: ''
   })
+  const handleChange = e =>
+    setForm(fd => ({ ...fd, [e.target.name]: e.target.value }))
 
-  const [paymentMethod, setPaymentMethod] = useState('mpesa')
-  const [processing, setProcessing] = useState(false)
-  const [tracking, setTracking] = useState(null)
-  const [orderStatus, setStatus] = useState(null)    // 'pending' | 'paid' | 'failed'
-  const [failReason, setFailReason] = useState('')
-  const [toast, setToast] = useState('')
-  const [completedOrder, setCompletedOrder] = useState(null)
+  // which method?
+  const [method, setMethod] = useState('mpesa')
 
-  const CART_KEY   = 'efarmerke_cart'
-  const ORDERS_KEY = 'efarmerke_orders'
-  const router     = useRouter()
-
-  // load cart & orders
-  useEffect(() => {
-    setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
-    setOrders(JSON.parse(localStorage.getItem(ORDERS_KEY) || '[]'))
-  }, [])
+  // MPESA state
+  const [tracking, setTracking]   = useState(null)
+  const [status, setStatus]       = useState(null)  // pending | paid | failed
+  const [failReason, setFail]     = useState('')
+  const [completedOrder, setDone] = useState(null)
+  const [toast, setToast]         = useState('')
 
   const showToast = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
-  const depositAmount = Math.round(total * 0.5)
-
-  const handleChange = e =>
-    setFormData(f => ({ ...f, [e.target.name]: e.target.value }))
-
-  async function initiateMpesaPayment(phone, amount) {
-    const res = await fetch('/api/pay/mpesa/initiate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, amount })
-    })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }))
-      throw new Error(err.error || res.statusText)
-    }
-    return res.json()
-  }
-
-  const handleMpesaSubmit = async e => {
+  // kick off MPESA
+  async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
       showToast('Please sign in to place an order.')
       return
     }
-
-    setProcessing(true)
-    showToast('Initiating 50% deposit M‑Pesa payment…')
+    setStatus('pending')
+    showToast('Initiating M‑Pesa payment…')
 
     try {
-      const resp = await initiateMpesaPayment(formData.phone, depositAmount)
-      const { CheckoutRequestID, ResponseCode } = resp
+      const resp = await fetch('/api/pay/mpesa/initiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: formData.phone, amount: depositAmount })
+      })
+      if (!resp.ok) throw new Error('Initiation failed')
+      const { CheckoutRequestID, ResponseCode } = await resp.json()
+      if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      if (ResponseCode === '0') {
-        showToast('Approve payment on your phone…')
-
-        const order = {
-          user:      user.id,
-          ...formData,
-          tracking:  CheckoutRequestID,
-          cart,
-          placedAt:  new Date().toISOString(),
-          status:    'pending',
-          total,
-          paid:      depositAmount,
-          balance:   total - depositAmount
-        }
-
-        // persist locally
-        const updated = [...orders, order]
-        localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
-        localStorage.setItem(CART_KEY, JSON.stringify([]))
-        setOrders(updated)
-        setCart([])
-
-        // persist server‑side
-        await fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(order)
-        })
-
-        setCompletedOrder(order)
-        setTracking(CheckoutRequestID)
-        setStatus('pending')
-      } else {
-        showToast('Payment initiation failed')
+      showToast('Approve on phone…')
+      // build & save order
+      const order = {
+        user:        user.id,
+        ...formData,
+        tracking:    CheckoutRequestID,
+        cart,
+        placedAt:    new Date().toISOString(),
+        status:      'pending',
+        total,
+        paid:        depositAmount,
+        balance:     total - depositAmount
       }
+      localStorage.setItem(
+        'efarmerke_orders',
+        JSON.stringify([...(JSON.parse(localStorage.getItem('efarmerke_orders')||'[]')), order])
+      )
+      localStorage.setItem('efarmerke_cart', '[]')
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify(order)
+      })
+      setDone(order)
+      setTracking(CheckoutRequestID)
     } catch (err) {
-      console.error(err)
       showToast('Error: ' + err.message)
-    } finally {
-      setProcessing(false)
+      setStatus('failed')
+      setFail(err.message)
     }
   }
 
-  // Poll for M‑Pesa status updates
+  // poll MPESA result
   useEffect(() => {
-    if (!tracking || paymentMethod !== 'mpesa') return
-
-    const start = Date.now()
+    if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
-      if (Date.now() - start > 30_000) {
-        clearInterval(iv)
-        setStatus('failed')
-        setFailReason('Payment timed out (no confirmation received).')
-        return
-      }
-      try {
-        const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
-        if (!res.ok) throw new Error('Order lookup failed')
-        const { status, failedReason } = await res.json()
-        if (status === 'paid' || status === 'failed') {
-          setStatus(status)
-          if (status === 'failed') setFailReason(failedReason)
+      const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
+      if (res.ok) {
+        const { status: s, failedReason } = await res.json()
+        if (s === 'paid' || s === 'failed') {
           clearInterval(iv)
+          setStatus(s)
+          if (s === 'failed') setFail(failedReason)
         }
-      } catch (err) {
-        console.error('Status poll error:', err)
       }
     }, 2000)
     return () => clearInterval(iv)
-  }, [tracking, paymentMethod])
+  }, [tracking, method])
 
-  // — Pending —
-  if (tracking && orderStatus === 'pending') {
+  // card success handler
+  const onCardSuccess = async pi => {
+    showToast('Card payment succeeded!')
+    // same order shape:
+    const order = {
+      user:        user.id,
+      ...formData,
+      tracking:    pi.id,
+      cart,
+      placedAt:    new Date().toISOString(),
+      status:      'paid',
+      total,
+      paid:        depositAmount,
+      balance:     total - depositAmount
+    }
+    await fetch('/api/orders', {
+      method: 'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify(order)
+    })
+    setDone(order)
+    setStatus('paid')
+  }
+
+  // === Render ===
+  if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
         <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
         <h2>Waiting for payment…</h2>
-        <p>Please approve the STK prompt on your phone.</p>
-        <p>Your tracking code: <strong>{tracking}</strong></p>
+        <p>Please approve the prompt on your phone.</p>
       </div>
     )
   }
-
-  // — Success —
-  if (orderStatus === 'paid' && completedOrder) {
+  if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
         <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
-        <p><strong>Tracking Code:</strong> {completedOrder.tracking}</p>
         <p className="text-success">
-          Remaining balance of KSH {completedOrder.balance.toLocaleString()} will be paid on delivery.
+          Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
-        <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
+        <button className="btn btn-success" onClick={()=>router.push('/products')}>
           Back to Goats
         </button>
       </div>
     )
   }
-
-  // — Failure —
-  if (orderStatus === 'failed') {
+  if (status === 'failed') {
     return (
       <div className="container py-4">
         <Head><title>Payment Failed • EfarmerKE</title></Head>
         <h2>Payment Failed</h2>
-        <p>Reason: {failReason}</p>
+        <p>{failReason}</p>
         <button className="btn btn-primary" onClick={() => setStatus(null)}>
           Try Again
         </button>
@@ -239,78 +239,45 @@ export default function Checkout() {
     )
   }
 
-  // — Default Form & Summary —
   return (
     <>
-      <Head>
-        <title>Checkout • EfarmerKE</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </Head>
+      <Head><title>Checkout • EfarmerKE</title></Head>
       <div className="container py-4">
         <Link href="/products"><a className="btn btn-success mb-4">← Browse Goats</a></Link>
+        <h2>Checkout</h2>
+        {cart.length === 0
+          ? <p>Your cart is empty.</p>
+          : (
+            <>
+              {/* method picker */}
+              <div className="mb-4">
+                <label className="me-3">
+                  <input
+                    type="radio"
+                    checked={method==='mpesa'}
+                    onChange={()=>setMethod('mpesa')} /> M‑Pesa
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    checked={method==='card'}
+                    onChange={()=>setMethod('card')} /> Credit/Debit Card
+                </label>
+              </div>
 
-        <h2 className="mb-4">Checkout</h2>
-        {cart.length === 0 && <p>Your cart is empty.</p>}
-        {cart.length > 0 && (
-          <>
-            <div className="mb-4">
-              <label className="me-3"><input
-                type="radio"
-                name="method"
-                value="mpesa"
-                checked={paymentMethod==='mpesa'}
-                onChange={()=>setPaymentMethod('mpesa')}
-              /> M‑Pesa</label>
-              <label><input
-                type="radio"
-                name="method"
-                value="card"
-                checked={paymentMethod==='card'}
-                onChange={()=>setPaymentMethod('card')}
-              /> Credit/Debit Card</label>
-            </div>
-
-            {/* Always show customer form for M‑Pesa */}
-            {paymentMethod === 'mpesa' && (
-              <form onSubmit={handleMpesaSubmit} className="mb-4">
-                <p className="alert alert-info">
-                  You’re paying a <strong>50% deposit</strong> now. Remaining KSH {depositAmount.toLocaleString()} due on delivery.
-                </p>
-
-                <table className="table mb-4">
-                  <thead><tr>
-                    <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th>
-                  </tr></thead>
-                  <tbody>
-                    {cart.map(i => (
-                      <tr key={i.id}>
-                        <td><img src={i.image} alt={i.name} width={50} height={50} className="rounded" /></td>
-                        <td>{i.name}</td>
-                        <td>KSH {i.price.toLocaleString()}</td>
-                        <td>{i.quantity}</td>
-                        <td>KSH {(i.price*i.quantity).toLocaleString()}</td>
-                      </tr>
-                    ))}
-                    <tr>
-                      <td colSpan={4} className="text-end fw-bold">Total:</td>
-                      <td className="fw-bold">KSH {total.toLocaleString()}</td>
-                    </tr>
-                  </tbody>
-                </table>
-
+              {/* always show form */}
+              <form className="mb-4" onSubmit={method==='mpesa'?handleMpesa:e=>e.preventDefault()}>
                 <div className="mb-3">
-                  <label className="form-label">Full Name</label>
+                  <label>Full Name</label>
                   <input
                     name="customerName"
                     className="form-control"
                     required
                     value={formData.customerName}
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
+                    onChange={handleChange} />
                 </div>
                 <div className="mb-3">
-                  <label className="form-label">Phone Number</label>
+                  <label>Phone Number</label>
                   <input
                     name="phone"
                     type="tel"
@@ -318,47 +285,44 @@ export default function Checkout() {
                     required
                     placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                     value={formData.phone}
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
+                    onChange={handleChange} />
                 </div>
                 <div className="mb-3">
-                  <label className="form-label">Delivery Address</label>
+                  <label>Delivery Address</label>
                   <textarea
                     name="address"
                     className="form-control"
                     rows={2}
                     required
                     value={formData.address}
-                    onChange={handleChange}
-                    disabled={processing}
-                  />
+                    onChange={handleChange} />
                 </div>
 
-                <button type="submit" className="btn btn-success" disabled={processing}>
-                  {processing
-                    ? 'Processing…'
-                    : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`}
-                </button>
+                {method === 'mpesa' && (
+                  <button
+                    type="submit"
+                    className="btn btn-success"
+                  >
+                    Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
+                  </button>
+                )}
               </form>
-            )}
 
-            {/* Stripe Elements for Card */}
-            {paymentMethod === 'card' && (
-              <Elements stripe={stripePromise}>
-                <StripeCardForm
-                  amount={depositAmount * 100}       // in cents/kobo
-                  onSuccess={pi => router.push('/thank-you')}
-                  onError={msg => showToast(msg)}
-                />
-              </Elements>
-            )}
-          </>
-        )}
+              {method==='card' && (
+                <Elements stripe={stripePromise}>
+                  <StripeCardForm
+                    amount={depositAmount * 100}
+                    onSuccess={onCardSuccess}
+                    onError={msg=>showToast(msg)}
+                  />
+                </Elements>
+              )}
+            </>
+          )}
       </div>
 
       {toast && (
-        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
+        <div className="position-fixed bottom-0 end-0 p-3" style={{zIndex:2000}}>
           <div className="toast show">{toast}</div>
         </div>
       )}
