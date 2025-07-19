@@ -8,32 +8,62 @@ export default async function handler(req, res) {
 
   switch (method) {
     case 'GET': {
-      // Fetch all products (including reservedUntil & sold)
+      // Fetch all products, most recent first
       const raw = await Product.find({}).sort({ createdAt: -1 }).lean()
       const products = raw.map(p => ({
         _id:           p._id.toString(),
         name:          p.name,
         description:   p.description,
         price:         p.price,
+        quantity:      p.quantity ?? 0,
+        gender:        p.gender || null,
+        ageRange:      p.ageRange || null,
         images:        p.images || [],
         video:         p.video || null,
         createdAt:     p.createdAt.toISOString(),
         reservedUntil: p.reservedUntil?.toISOString() || null,
-        sold:          p.sold || false,
+        sold:          Boolean(p.sold),
       }))
       return res.status(200).json(products)
     }
 
-    case 'POST':
+    case 'POST': {
       try {
-        const { name, description, price, images, video } = body
-        const product = await Product.create({ name, description, price, images, video })
-        // respond with the newly created product
+        const {
+          name,
+          description = '',
+          price,
+          quantity = 0,
+          gender,
+          ageRange,
+          images = [],
+          video = null
+        } = body
+
+        // Validate required fields
+        if (!name || typeof price !== 'number' || !gender || !ageRange) {
+          return res.status(400).json({ error: 'Missing required fields' })
+        }
+
+        const product = await Product.create({
+          name,
+          description,
+          price,
+          quantity,
+          gender,
+          ageRange,
+          images,
+          video
+        })
+
         return res.status(201).json({
           _id:           product._id.toString(),
           name:          product.name,
           description:   product.description,
           price:         product.price,
+          quantity:      product.quantity,
+          gender:        product.gender,
+          ageRange:      product.ageRange,
           images:        product.images,
           video:         product.video,
           createdAt:     product.createdAt.toISOString(),
@@ -41,8 +71,10 @@ export default async function handler(req, res) {
           sold:          product.sold
         })
       } catch (err) {
+        console.error('Error creating product:', err)
         return res.status(400).json({ error: err.message })
       }
+    }
 
     default:
       res.setHeader('Allow', ['GET', 'POST'])
