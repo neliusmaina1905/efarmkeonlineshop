@@ -20,12 +20,13 @@ export default async function handler(req, res) {
         if (!order) {
           return res.status(404).json({ error: 'Order not found' })
         }
-        // return everything the tracking page needs
+        // return everything the tracking page needs,
+        // ensure balance is never undefined
         return res.status(200).json({
           status:       order.status,
           failedReason: order.failedReason || null,
           phone:        order.phone,
-          balance:      order.balance,
+          balance:      order.balance ?? 0,      // <-- never undefined
           customerName: order.customerName,
         })
       } catch (error) {
