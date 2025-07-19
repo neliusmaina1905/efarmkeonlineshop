@@ -5,30 +5,77 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 
 export default function Cart() {
-  const [cart, setCartState]             = useState([])
+  const [cart, setCart]                 = useState([])
   const [transportCost, setTransportCost] = useState(0)
-  const [county, setCounty]               = useState('')
-  const router                            = useRouter()
-  const CART_KEY                          = 'efarmerke_cart'
+  const [county, setCounty]             = useState('')
+  const router                          = useRouter()
+  const CART_KEY                        = 'efarmerke_cart'
 
-  // Load cart + transport info
+  // Load cart + transport + county
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const stored = localStorage.getItem(CART_KEY)
-    setCartState(stored ? JSON.parse(stored) : [])
-
-    const t = parseInt(localStorage.getItem('efarmerke_transport') || '0', 10)
-    setTransportCost(isNaN(t) ? 0 : t)
-
+    const storedCart = localStorage.getItem(CART_KEY)
+    setCart(storedCart ? JSON.parse(storedCart) : [])
+    const storedFee = parseInt(localStorage.getItem('efarmerke_transport') || '0', 10)
+    setTransportCost(isNaN(storedFee) ? 0 : storedFee)
     setCounty(localStorage.getItem('efarmerke_county') || '')
   }, [])
 
-  const changeQty = (id, delta) => { /* …unchanged… */ }
-  const removeItem = async id => { /* …unchanged… */ }
-  const updateCart = () => { /* …unchanged… */ }
-  useEffect(() => { updateCart(); const iv = setInterval(updateCart,1000); return ()=>clearInterval(iv) }, [])
+  // Persist cart to localStorage
+  const persistCart = newCart => {
+    setCart(newCart)
+    localStorage.setItem(CART_KEY, JSON.stringify(newCart))
+  }
 
-  const handleCheckout = () => router.push('/checkout')
+  // Release expired & sync
+  const updateCart = () => {
+    const now = Date.now()
+    const valid = []
+    cart.forEach(item => {
+      if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
+        valid.push(item)
+      } else {
+        fetch('/api/products/release', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ id: item.id })
+        }).catch(console.error)
+      }
+    })
+    if (valid.length !== cart.length) {
+      persistCart(valid)
+    }
+  }
+
+  useEffect(() => {
+    updateCart()
+    const iv = setInterval(updateCart, 1000)
+    return () => clearInterval(iv)
+  }, [cart])
+
+  const changeQty = (id, delta) => {
+    const updated = cart.map(item => {
+      if (item.id !== id) return item
+      const newQty = Math.max(1, item.quantity + delta)
+      return { ...item, quantity: newQty }
+    })
+    persistCart(updated)
+  }
+
+  const removeItem = id => {
+    // release reservation
+    fetch('/api/products/release', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ id })
+    }).catch(console.error)
+    const updated = cart.filter(item => item.id !== id)
+    persistCart(updated)
+  }
+
+  const handleCheckout = () => {
+    router.push('/checkout')
+  }
 
   const itemsTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
   const grandTotal = itemsTotal + transportCost
@@ -43,21 +90,26 @@ export default function Cart() {
 
       <div className="container py-4">
         <h2>Your Cart ({cartCount})</h2>
+
+        {county && (
+          <p className="text-muted">
+            Shipping from <strong>{county}</strong>
+          </p>
+        )}
+
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Optional: show selected county */}
-            {county && (
-              <p className="text-muted">
-                Shipping from <strong>{county}</strong>
-              </p>
-            )}
-
             <table className="table">
               <thead>
                 <tr>
-                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th><th></th>
+                  <th></th>
+                  <th>Item</th>
+                  <th>Unit Price</th>
+                  <th>Qty</th>
+                  <th>Subtotal</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -67,36 +119,48 @@ export default function Cart() {
                       <img
                         src={item.image}
                         alt={item.name}
-                        width={60} height={60}
-                        style={{ objectFit:'cover', borderRadius:4 }}
+                        width={60}
+                        height={60}
+                        style={{ objectFit: 'cover', borderRadius: 4 }}
                       />
                     </td>
                     <td>{item.name}</td>
                     <td>KSH {item.price.toLocaleString()}</td>
                     <td>
                       <div className="d-flex align-items-center">
-                        <button className="btn btn-light btn-sm" onClick={()=>changeQty(item.id,-1)}>–</button>
+                        <button
+                          className="btn btn-light btn-sm"
+                          onClick={() => changeQty(item.id, -1)}
+                        >–</button>
                         <span className="mx-2">{item.quantity}</span>
-                        <button className="btn btn-light btn-sm" onClick={()=>changeQty(item.id,1)}>+</button>
+                        <button
+                          className="btn btn-light btn-sm"
+                          onClick={() => changeQty(item.id, +1)}
+                        >+</button>
                       </div>
                     </td>
-                    <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
                     <td>
-                      <button className="btn btn-sm btn-outline-danger" onClick={()=>removeItem(item.id)}>✕</button>
+                      KSH {(item.price * item.quantity).toLocaleString()}
+                    </td>
+                    <td>
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => removeItem(item.id)}
+                      >✕</button>
                     </td>
                   </tr>
                 ))}
-
-                {/* transport fee row */}
                 <tr>
                   <td colSpan={4} className="text-end fw-bold">Transport:</td>
-                  <td colSpan={2} className="fw-bold">KSH {transportCost.toLocaleString()}</td>
+                  <td colSpan={2} className="fw-bold">
+                    KSH {transportCost.toLocaleString()}
+                  </td>
                 </tr>
-
-                {/* grand total row */}
                 <tr>
                   <td colSpan={4} className="text-end fs-5 fw-bold">Grand Total:</td>
-                  <td colSpan={2} className="fs-5 fw-bold">KSH {grandTotal.toLocaleString()}</td>
+                  <td colSpan={2} className="fs-5 fw-bold">
+                    KSH {grandTotal.toLocaleString()}
+                  </td>
                 </tr>
               </tbody>
             </table>
