@@ -8,7 +8,7 @@ import getNearestHub from '../lib/getNearestHub'
 import dbConnect from '../lib/mongodb'
 import Product from '../models/Product'
 
-// List of all counties supported in your transport schedule
+// List of all counties supported
 const COUNTIES = [
   "Samburu","Marsabit","Turkana","Isiolo","Garissa","Wajir","Mandera",
   "Baringo","West Pokot","Elgeyo Marakwet","Laikipia","Nakuru","Trans-Nzoia","Uasin Gishu",
@@ -22,16 +22,16 @@ export default function Products({ initialProducts }) {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // Buyer‑selected county & derived values
-  const [county, setCounty]         = useState('')
-  const [hops, setHops]             = useState(Infinity)
-  const [minGoats, setMinGoats]     = useState(1)
+  // county-based logistics
+  const [county, setCounty]             = useState('')
+  const [hops, setHops]                 = useState(Infinity)
+  const [minGoats, setMinGoats]         = useState(1)
   const [transportCost, setTransportCost] = useState(0)
 
-  // Track desired quantities per product
+  // user-selected quantities
   const [quantities, setQuantities] = useState({})
 
-  // When county changes, look up hops/minGoats/cost
+  // when county changes, recalc
   useEffect(() => {
     if (!county) {
       setHops(Infinity)
@@ -45,7 +45,7 @@ export default function Products({ initialProducts }) {
     setTransportCost(info.cost)
   }, [county])
 
-  // Refresh product list every 10s
+  // refresh products every 10s
   useEffect(() => {
     const refresh = async () => {
       try {
@@ -63,7 +63,7 @@ export default function Products({ initialProducts }) {
     return () => clearInterval(iv)
   }, [])
 
-  // Initialize quantities whenever products or minGoats change
+  // init quantities when products or minGoats change
   useEffect(() => {
     const init = {}
     products.forEach(p => {
@@ -72,9 +72,7 @@ export default function Products({ initialProducts }) {
     setQuantities(init)
   }, [products, minGoats])
 
-  const showAlert = msg => {
-    alert(msg)
-  }
+  const showAlert = msg => alert(msg)
 
   const handleAddToCart = (prod, qty) => {
     if (!user) {
@@ -108,20 +106,22 @@ export default function Products({ initialProducts }) {
       })
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
-    // reserve on server
+
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
-    // analytics
+
     fetch('/api/analytics/addToCart', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({ productId: prod._id, quantity: qty })
     }).catch(console.error)
 
-    showAlert(`Added ${qty} goat(s) to cart! Transport fee: KSh ${transportCost.toLocaleString()}`)
+    showAlert(
+      `Added ${qty} goat(s) to cart! Transport fee: KSh ${transportCost.toLocaleString()}`
+    )
   }
 
   const now = Date.now()
@@ -161,10 +161,12 @@ export default function Products({ initialProducts }) {
           </select>
         </div>
 
-        {/* Display hops/min and transport */}
+        {/* logistics info */}
         {county && (
           <p className="text-center text-muted mb-4">
-            Hops: <strong>{hops}</strong> | Min goats: <strong>{minGoats}</strong> | Transport: <strong>KSh {transportCost.toLocaleString()}</strong>
+            Hops: <strong>{hops}</strong> | 
+            Min goats: <strong>{minGoats}</strong> | 
+            Transport: <strong>KSh {transportCost.toLocaleString()}</strong>
           </p>
         )}
 
@@ -184,6 +186,8 @@ export default function Products({ initialProducts }) {
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
+                  <p className="mb-2"><strong>Gender:</strong> {prod.gender}</p>
+                  <p className="mb-3"><strong>Age:</strong> {prod.age} months</p>
 
                   <div className="mb-3">
                     <label htmlFor={`qty-${prod._id}`} className="form-label small">
@@ -208,13 +212,18 @@ export default function Products({ initialProducts }) {
 
                   <div className="mt-auto">
                     <Link href={`/products/${prod._id}`} legacyBehavior>
-                      <a className="btn text-white w-100 mb-2" style={{ backgroundColor: '#001f3f' }}>
+                      <a
+                        className="btn text-white w-100 mb-2"
+                        style={{ backgroundColor: '#001f3f' }}
+                      >
                         View Details
                       </a>
                     </Link>
                     <button
                       className="btn btn-primary w-100"
-                      onClick={() => handleAddToCart(prod, quantities[prod._id] ?? minGoats)}
+                      onClick={() =>
+                        handleAddToCart(prod, quantities[prod._id] ?? minGoats)
+                      }
                     >
                       Add to Cart
                     </button>
@@ -246,6 +255,7 @@ export async function getStaticProps() {
     price:         p.price,
     quantity:      p.quantity ?? 0,
     gender:        p.gender || null,
+    age:           p.age ?? 0,           // include age
     images:        p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          Boolean(p.sold),
