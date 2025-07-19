@@ -5,7 +5,7 @@ import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
   const { method } = req
-  const { id } = req.query
+  const { id }     = req.query
 
   // Validate ID
   if (!mongoose.isValidObjectId(id)) {
@@ -26,7 +26,8 @@ export default async function handler(req, res) {
           description:   doc.description,
           price:         doc.price,
           quantity:      doc.quantity ?? 0,
-          gender:        doc.gender ?? null,
+          gender:        doc.gender || null,
+          ageRange:      doc.ageRange || null,
           images:        doc.images || [],
           video:         doc.video || null,
           createdAt:     doc.createdAt.toISOString(),
@@ -34,7 +35,7 @@ export default async function handler(req, res) {
           sold:          Boolean(doc.sold),
         })
       } catch (err) {
-        console.error(err)
+        console.error('GET /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
       }
     }
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
           price,
           quantity,
           gender,
+          ageRange,
           images,
           video
         } = req.body
@@ -58,9 +60,9 @@ export default async function handler(req, res) {
           price,
           quantity,
           gender,
+          ageRange,
           images,
         }
-        // only set video if provided
         if (video !== undefined) update.video = video
 
         const updated = await Product.findByIdAndUpdate(
@@ -78,6 +80,7 @@ export default async function handler(req, res) {
           price:         updated.price,
           quantity:      updated.quantity,
           gender:        updated.gender,
+          ageRange:      updated.ageRange,
           images:        updated.images,
           video:         updated.video || null,
           createdAt:     updated.createdAt.toISOString(),
@@ -85,7 +88,7 @@ export default async function handler(req, res) {
           sold:          Boolean(updated.sold),
         })
       } catch (err) {
-        console.error(err)
+        console.error('PUT /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
       }
     }
@@ -96,15 +99,13 @@ export default async function handler(req, res) {
         if (!deleted) return res.status(404).json({ error: 'Product not found' })
         return res.status(204).end()
       } catch (err) {
-        console.error(err)
+        console.error('DELETE /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
       }
     }
 
     default:
       res.setHeader('Allow', ['GET', 'PUT', 'DELETE'])
-      return res
-        .status(405)
-        .json({ error: `Method ${method} Not Allowed` })
+      return res.status(405).json({ error: `Method ${method} Not Allowed` })
   }
 }
