@@ -1,10 +1,9 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
-import Order from '../../../models/Order'
+import Order      from '../../../models/Order'
 
 export default async function handler(req, res) {
   const { method, body } = req
-
   await dbConnect()
 
   switch (method) {
@@ -23,8 +22,9 @@ export default async function handler(req, res) {
 
     case 'POST': {
       try {
-        // Destructure expected fields (drop the user requirement)
+        // Destructure everything we need from the body
         const {
+          user,
           customerName,
           phone,
           address,
@@ -32,10 +32,20 @@ export default async function handler(req, res) {
           tracking,
           status,
           placedAt,
-          user // we’ll accept it if it’s sent, but not require it
+          total,
+          paid,
+          balance,
         } = body
 
-        // Build payload, only include user if present
+        // Validate required payment fields
+        if (!phone || typeof paid !== 'number') {
+          return res.status(400).json({ error: 'Missing phone or paid amount' })
+        }
+        if (typeof total !== 'number' || typeof balance !== 'number') {
+          return res.status(400).json({ error: 'Missing total or balance' })
+        }
+
+        // Build order document
         const orderData = {
           customerName,
           phone,
@@ -43,13 +53,17 @@ export default async function handler(req, res) {
           cart,
           tracking,
           status,
-          placedAt: new Date(placedAt)
+          placedAt: placedAt ? new Date(placedAt) : new Date(),
+          total,
+          paid,
+          balance,
         }
-        if (user) orderData.user = user
+        if (user) {
+          orderData.user = user
+        }
 
+        // Persist to Mongo
         const order = await Order.create(orderData)
-
-        // Return the created order
         return res.status(201).json(order)
       } catch (err) {
         console.error('Error creating order:', err)
