@@ -5,12 +5,22 @@ import { useContext, useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 
+// 1. Import Stripe Elements and loader
+import { Elements } from '@stripe/react-stripe-js'
+import { loadStripe } from '@stripe/stripe-js'
+
+// 2. Initialize Stripe promise with your publishable key
+const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
+
 function MyApp({ Component, pageProps }) {
   return (
     <AuthProvider>
-      <Layout>
-        <Component {...pageProps} />
-      </Layout>
+      {/* 3. Wrap your app in <Elements> */}
+      <Elements stripe={stripePromise}>
+        <Layout>
+          <Component {...pageProps} />
+        </Layout>
+      </Elements>
     </AuthProvider>
   )
 }
