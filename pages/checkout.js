@@ -259,8 +259,6 @@ export default function Checkout() {
                   type="tel"
                   className="form-control"
                   required
-                  maxLength="13"
-                  pattern="^(07\\d{8}|2547\\d{9})$"
                   placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                   value={formData.phone}
                   onChange={handleChange}
