@@ -37,6 +37,7 @@ export default function Checkout() {
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
+  const depositAmount = Math.round(total * 0.5)
 
   const handleChange = e =>
     setFormData(f => ({ ...f, [e.target.name]: e.target.value }))
@@ -62,11 +63,11 @@ export default function Checkout() {
     }
 
     setProcessing(true)
-    showToast('Initiating M‑Pesa payment…')
+    showToast('Initiating 50% deposit M‑Pesa payment…')
 
     try {
-      // 1) kick off STK Push
-      const resp = await initiateMpesaPayment(formData.phone, total)
+      // 1) kick off STK Push for 50% deposit
+      const resp = await initiateMpesaPayment(formData.phone, depositAmount)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
@@ -79,7 +80,10 @@ export default function Checkout() {
           tracking:  CheckoutRequestID,
           cart,
           placedAt:  new Date().toISOString(),
-          status:    'pending'
+          status:    'pending',
+          total,
+          paid: depositAmount,
+          balance: total - depositAmount
         }
 
         // 2) persist locally
@@ -116,7 +120,6 @@ export default function Checkout() {
 
     const start = Date.now()
     const iv = setInterval(async () => {
-      // timeout after 30 seconds
       if (Date.now() - start > 30_000) {
         clearInterval(iv)
         setStatus('failed')
@@ -125,6 +128,7 @@ export default function Checkout() {
       }
 
       try {
+        // ← Correct URL construction with back‑ticks
         const res = await fetch(`/api/orders/${tracking}`, {
           cache: 'no-store'
         })
@@ -163,8 +167,11 @@ export default function Checkout() {
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {formData.customerName}!</h2>
-        <p>Your payment was successful.</p>
+        <p>Your 50% deposit was successful.</p>
         <p><strong>Tracking Code:</strong> {tracking}</p>
+        <p className="text-success">
+          Remaining balance of KSH {(total - depositAmount).toLocaleString()} will be paid on delivery.
+        </p>
         <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
@@ -205,7 +212,10 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Order Summary Table */}
+            <p className="alert alert-info">
+              You’re paying a <strong>50% deposit</strong> now. Remaining KSH {(total - depositAmount).toLocaleString()} due on delivery.
+            </p>
+
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
@@ -236,7 +246,6 @@ export default function Checkout() {
               </tbody>
             </table>
 
-            {/* Checkout Form */}
             <form onSubmit={handleSubmit} className="mb-4">
               <div className="mb-3">
                 <label htmlFor="customerName" className="form-label">Full Name</label>
@@ -281,14 +290,13 @@ export default function Checkout() {
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
-                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
+                  : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`}
               </button>
             </form>
           </>
         )}
       </div>
 
-      {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
           <div className="toast show text-white bg-dark border-0 align-items-center">
