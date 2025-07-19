@@ -43,7 +43,10 @@ export default function Products({ initialProducts }) {
       setMinGoats(info.minGoats)
       setTransportCost(info.cost)
     }
-    if (savedTrans) setTransportCost(Number(savedTrans))
+    if (savedTrans) {
+      const t = Number(savedTrans)
+      if (!isNaN(t)) setTransportCost(t)
+    }
   }, [])
 
   // — When county changes, recalc & persist —
@@ -60,7 +63,6 @@ export default function Products({ initialProducts }) {
     setHops(info.hops)
     setMinGoats(info.minGoats)
     setTransportCost(info.cost)
-
     if (typeof window !== 'undefined') {
       localStorage.setItem('efarmerke_county', county)
       localStorage.setItem('efarmerke_transport', info.cost.toString())
@@ -125,6 +127,10 @@ export default function Products({ initialProducts }) {
       })
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
+
+    // re‑persist county & transport in case it changed since mount
+    localStorage.setItem('efarmerke_county', county)
+    localStorage.setItem('efarmerke_transport', transportCost.toString())
 
     // reserve on server
     fetch('/api/products/reserve', {
@@ -208,7 +214,7 @@ export default function Products({ initialProducts }) {
                     KSH {prod.price.toLocaleString()}
                   </p>
                   <p><strong>Gender:</strong> {prod.gender || '—'}</p>
-                  <p><strong>Age:</strong>    {prod.ageRange || '—'}</p>
+                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || '—'}</p>
 
                   <div className="mb-3">
                     <label htmlFor={`qty-${prod._id}`} className="form-label small">
