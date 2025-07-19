@@ -1,40 +1,29 @@
-// models/Order.js
-
+// models/User.js
 import mongoose from 'mongoose'
 
-const OrderSchema = new mongoose.Schema({
-  user: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  },
-  tracking: {
-    type: String,
-    required: true,
-    unique: true
-  },
-  customerName: String,
-  phone:        String,
-  address:      String,
-  cart: [
-    {
-      id:       String,
-      name:     String,
-      price:    Number,
-      image:    String,
-      quantity: Number
+const UserSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true
+    },
+    passwordHash: {
+      type: String,
+      required: true
     }
-  ],
-  placedAt: {
-    type: Date,
-    default: Date.now
   },
-  paidAt: Date,
-  status: {
-    type: String,
-    enum: ['pending', 'paid'],
-    default: 'pending'
+  {
+    timestamps: true
   }
-})
+)
 
-export default mongoose.models.Order || mongoose.model('Order', OrderSchema)
+export default mongoose.models.User ||
+  mongoose.model('User', UserSchema)
