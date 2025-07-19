@@ -4,29 +4,29 @@ import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
 import { AuthContext } from '../context/AuthContext'
-import getNearestHub, { MAX_BY_HUB } from '../lib/getNearestHub'
+import getNearestHub, { minGoatsByHops } from '../lib/getNearestHub'
 import dbConnect from '../lib/mongodb'
 import Product from '../models/Product'
 
 export default function Products({ initialProducts }) {
-  const [products, setProducts] = useState(initialProducts)
-  const { user } = useContext(AuthContext)
-  const router = useRouter()
+  const [products, setProducts]     = useState(initialProducts)
+  const { user }                    = useContext(AuthContext)
+  const router                      = useRouter()
 
-  const [hub, setHub] = useState(null)
-  const [minGoats, setMinGoats] = useState(1)
+  const [hub, setHub]               = useState(null)
+  const [minGoats, setMinGoats]     = useState(1)
   const [quantities, setQuantities] = useState({})
 
   // pagination
   const perPage = 9
   const [page, setPage] = useState(1)
 
-  // determine min purchase from hub
+  // determine min purchase from hub **using hops**
   useEffect(() => {
     getNearestHub()
-      .then(({ hub: nearest }) => {
+      .then(({ hub: nearest, hops }) => {
         setHub(nearest)
-        setMinGoats(MAX_BY_HUB[nearest] ?? 1)
+        setMinGoats(minGoatsByHops(hops))
       })
       .catch(() => {
         setHub(null)
@@ -49,7 +49,7 @@ export default function Products({ initialProducts }) {
     return () => clearInterval(iv)
   }, [])
 
-  // initialize quantities
+  // initialize quantities whenever products or minGoats changes
   useEffect(() => {
     const init = {}
     products.forEach(p => {
@@ -74,8 +74,8 @@ export default function Products({ initialProducts }) {
     }
 
     const CART_KEY = 'efarmerke_cart'
-    const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
-    const idx = cart.findIndex(i => i.id === prod._id)
+    const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+    const idx      = cart.findIndex(i => i.id === prod._id)
 
     if (idx > -1) {
       cart[idx].quantity = qty
@@ -97,7 +97,7 @@ export default function Products({ initialProducts }) {
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 }),
     }).catch(console.error)
 
-    // ── NEW: record analytics event ──
+    // ── record analytics event ──
     fetch('/api/analytics/addToCart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -108,7 +108,7 @@ export default function Products({ initialProducts }) {
   }
 
   // filter out sold or reserved
-  const now = Date.now()
+  const now       = Date.now()
   const available = products.filter(p =>
     !p.sold && (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
   )
@@ -167,7 +167,7 @@ export default function Products({ initialProducts }) {
                       style={{ maxWidth: '100px' }}
                       min={minGoats}
                       max={prod.quantity}
-                      value={quantities[prod._id]}
+                      value={quantities[prod._id] || minGoats}
                       onChange={e =>
                         setQuantities(qs => ({
                           ...qs,
