@@ -13,28 +13,38 @@ export default function ProductDetail({ product }) {
   const router = useRouter()
   const CART_KEY = 'efarmerke_cart'
 
-  // store only primitives:
-  const [hubName,    setHubName]    = useState('') // string
-  const [distanceKm, setDistanceKm] = useState(0)  // number
-  const [maxGoats,   setMaxGoats]   = useState(1)
+  // nearest‑hub info
+  const [hubName, setHubName] = useState('')
+  const [distanceKm, setDistanceKm] = useState(0)
+  const [maxGoats, setMaxGoats] = useState(1)
 
   const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
-  const [quantity,      setQuantity]      = useState(1)
+  const [quantity, setQuantity] = useState(1)
 
-  // on mount, fetch and unpack nearest‐hub info
+  // on mount: load county from localStorage and compute hub info
   useEffect(() => {
-    getNearestHub()
-      .then(({ hub, distKm }) => {
-        setHubName(hub)
-        setDistanceKm(distKm)
-        setMaxGoats(MAX_BY_HUB[hub] ?? 1)
-      })
-      .catch(() => {
-        // fallback
-        setHubName('')
-        setDistanceKm(0)
-        setMaxGoats(1)
-      })
+    if (typeof window === 'undefined') return
+
+    const county = localStorage.getItem('efarmerke_county')
+    if (!county) {
+      // no county selected → fallback values
+      setHubName('')
+      setDistanceKm(0)
+      setMaxGoats(1)
+      return
+    }
+
+    try {
+      const info = getNearestHub(county)
+      setHubName(info.hub)
+      setDistanceKm(info.distKm)
+      setMaxGoats(MAX_BY_HUB[info.hub] ?? 1)
+    } catch (err) {
+      console.error('getNearestHub failed', err)
+      setHubName('')
+      setDistanceKm(0)
+      setMaxGoats(1)
+    }
   }, [])
 
   const isReserved =
@@ -43,21 +53,19 @@ export default function ProductDetail({ product }) {
   async function addToCart() {
     if (typeof window === 'undefined') return
 
-    // require signin
     if (!user) {
       const next = encodeURIComponent(`/products/${product._id}`)
       return router.push(`/signin?next=${next}`)
     }
 
-    // enforce per-hub limit
     if (quantity > maxGoats) {
       return alert(`Max ${maxGoats} goats allowed (nearest hub: ${hubName}).`)
     }
 
     // update local cart
-    const raw  = localStorage.getItem(CART_KEY) || '[]'
+    const raw = localStorage.getItem(CART_KEY) || '[]'
     const cart = JSON.parse(raw)
-    const idx  = cart.findIndex(i => i.id === product._id)
+    const idx = cart.findIndex(i => i.id === product._id)
 
     if (idx > -1) {
       cart[idx].quantity = Math.min(maxGoats, cart[idx].quantity + quantity)
@@ -73,7 +81,7 @@ export default function ProductDetail({ product }) {
 
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve server‐side
+    // reserve on server
     try {
       const res = await fetch('/api/products/reserve', {
         method:  'POST',
@@ -103,7 +111,6 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* only render once we have strings/numbers */}
         {hubName && (
           <p className="text-muted mb-3">
             Nearest hub: <strong>{hubName}</strong> —{' '}
