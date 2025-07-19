@@ -65,7 +65,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
       >
         {busy
           ? 'Processing…'
-          : Pay 50% Deposit (KSH ${(amount / 100).toLocaleString()}) with Card}
+          : `Pay 50% Deposit (KSH ${(amount / 100).toLocaleString()}) with Card`}
       </button>
     </form>
   )
@@ -164,7 +164,7 @@ export default function Checkout() {
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
-      const res = await fetch(/api/orders/${tracking}, { cache: 'no-store' })
+      const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
       if (res.ok) {
         const { status: s, failedReason } = await res.json()
         if (s === 'paid' || s === 'failed') {
@@ -220,7 +220,7 @@ export default function Checkout() {
         <p className="text-success">
           Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
-        <button className="btn btn-success" onClick={()=>router.push('/products')}>
+        <button className="btn btn-success" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
       </div>
@@ -255,18 +255,18 @@ export default function Checkout() {
                   <input
                     type="radio"
                     checked={method==='mpesa'}
-                    onChange={()=>setMethod('mpesa')} /> M‑Pesa
+                    onChange={() => setMethod('mpesa')} /> M‑Pesa
                 </label>
                 <label>
                   <input
                     type="radio"
                     checked={method==='card'}
-                    onChange={()=>setMethod('card')} /> Credit/Debit Card
+                    onChange={() => setMethod('card')} /> Credit/Debit Card
                 </label>
               </div>
 
               {/* always show form */}
-              <form className="mb-4" onSubmit={method==='mpesa'?handleMpesa:e=>e.preventDefault()}>
+              <form className="mb-4" onSubmit={method==='mpesa' ? handleMpesa : e => e.preventDefault()}>
                 <div className="mb-3">
                   <label>Full Name</label>
                   <input
@@ -308,12 +308,12 @@ export default function Checkout() {
                 )}
               </form>
 
-              {method==='card' && (
+              {method === 'card' && (
                 <Elements stripe={stripePromise}>
                   <StripeCardForm
                     amount={depositAmount * 100}
                     onSuccess={onCardSuccess}
-                    onError={msg=>showToast(msg)}
+                    onError={msg => showToast(msg)}
                   />
                 </Elements>
               )}
@@ -322,10 +322,10 @@ export default function Checkout() {
       </div>
 
       {toast && (
-        <div className="position-fixed bottom-0 end-0 p-3" style={{zIndex:2000}}>
+        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
           <div className="toast show">{toast}</div>
         </div>
       )}
     </>
   )
-} 
+}
