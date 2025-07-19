@@ -31,18 +31,40 @@ export default function Products({ initialProducts }) {
   // user‑selected quantities
   const [quantities, setQuantities]       = useState({})
 
-  // when county changes, recalc logistics
+  // — On mount: load any saved county/transport —
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const savedCounty = localStorage.getItem('efarmerke_county')
+    const savedTrans  = localStorage.getItem('efarmerke_transport')
+    if (savedCounty) {
+      setCounty(savedCounty)
+      const info = getNearestHub(savedCounty)
+      setHops(info.hops)
+      setMinGoats(info.minGoats)
+      setTransportCost(info.cost)
+    }
+    if (savedTrans) setTransportCost(Number(savedTrans))
+  }, [])
+
+  // — When county changes, recalc & persist —
   useEffect(() => {
     if (!county) {
       setHops(Infinity)
       setMinGoats(1)
       setTransportCost(0)
+      localStorage.removeItem('efarmerke_county')
+      localStorage.removeItem('efarmerke_transport')
       return
     }
     const info = getNearestHub(county)
     setHops(info.hops)
     setMinGoats(info.minGoats)
     setTransportCost(info.cost)
+
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('efarmerke_county', county)
+      localStorage.setItem('efarmerke_transport', info.cost.toString())
+    }
   }, [county])
 
   // refresh products every 10s
@@ -50,9 +72,7 @@ export default function Products({ initialProducts }) {
     const refresh = async () => {
       try {
         const res = await fetch('/api/products')
-        if (res.ok) {
-          setProducts(await res.json())
-        }
+        if (res.ok) setProducts(await res.json())
       } catch (err) {
         console.error('Failed to refresh products:', err)
       }
@@ -109,7 +129,7 @@ export default function Products({ initialProducts }) {
     // reserve on server
     fetch('/api/products/reserve', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
 
@@ -180,15 +200,13 @@ export default function Products({ initialProducts }) {
                   alt={prod.name}
                   loading="lazy"
                   className="card-img-top"
-                  style={{ objectFit: 'cover', height: '220px' }}
+                  style={{ objectFit:'cover',height:'220px' }}
                 />
                 <div className="card-body d-flex flex-column">
                   <h5 className="card-title">{prod.name}</h5>
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
-
-                  {/* ← new lines */}
                   <p><strong>Gender:</strong> {prod.gender || '—'}</p>
                   <p><strong>Age:</strong>    {prod.ageRange || '—'}</p>
 
@@ -200,33 +218,26 @@ export default function Products({ initialProducts }) {
                       id={`qty-${prod._id}`}
                       type="number"
                       className="form-control"
-                      style={{ maxWidth: '100px' }}
+                      style={{ maxWidth:'100px' }}
                       min={minGoats}
                       max={prod.quantity}
                       value={quantities[prod._id] ?? minGoats}
-                      onChange={e =>
-                        setQuantities(qs => ({
-                          ...qs,
-                          [prod._id]: Number(e.target.value)
-                        }))
-                      }
+                      onChange={e => setQuantities(qs => ({
+                        ...qs,
+                        [prod._id]: Number(e.target.value)
+                      }))}
                     />
                   </div>
 
                   <div className="mt-auto">
                     <Link href={`/products/${prod._id}`} legacyBehavior>
-                      <a
-                        className="btn text-white w-100 mb-2"
-                        style={{ backgroundColor: '#001f3f' }}
-                      >
+                      <a className="btn text-white w-100 mb-2" style={{ backgroundColor:'#001f3f' }}>
                         View Details
                       </a>
                     </Link>
                     <button
                       className="btn btn-primary w-100"
-                      onClick={() =>
-                        handleAddToCart(prod, quantities[prod._id] ?? minGoats)
-                      }
+                      onClick={() => handleAddToCart(prod, quantities[prod._id] ?? minGoats)}
                     >
                       Add to Cart
                     </button>
@@ -258,7 +269,7 @@ export async function getStaticProps() {
     price:         p.price,
     quantity:      p.quantity  ?? 0,
     gender:        p.gender    || null,
-    ageRange:      p.ageRange  || null,   // ← include ageRange here
+    ageRange:      p.ageRange  || null,
     images:        p.images    || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold:          Boolean(p.sold),
