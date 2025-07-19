@@ -1,93 +1,89 @@
 // pages/tracking.js
+
 import { useRouter } from 'next/router'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import Head from 'next/head'
 
+const STATUS_STEPS = [
+  { key: 'pending',         label: 'Payment initiated'     },
+  { key: 'paid',            label: 'Payment confirmed'     },
+  { key: 'packed',          label: 'Order packed'          },
+  { key: 'out_for_delivery',label: 'Out for delivery'      },
+  { key: 'delivered',       label: 'Delivered'             },
+]
+
 export default function Tracking() {
   const router = useRouter()
   const { code } = router.query
+
   const [order, setOrder] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError]     = useState('')
 
   useEffect(() => {
     if (!code) return
-    const orders = JSON.parse(localStorage.getItem('efarmerke_orders') || '[]')
-    const found = orders.find(o => o.tracking === code)
-    setOrder(found || false)
+    setLoading(true)
+    setError('')
+    fetch(`/api/orders/${code}`, { cache: 'no-store' })
+      .then(res => {
+        if (!res.ok) {
+          if (res.status === 404) throw new Error('Order not found')
+          throw new Error('Lookup failed')
+        }
+        return res.json()
+      })
+      .then(data => setOrder({ tracking: code, ...data }))
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
   }, [code])
 
   return (
     <>
-      <Head>
-        <title>Track Order | EfarmerKE</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </Head>
-
-      <nav className="nav">
-        <div className="brand">EfarmerKE</div>
-        <div className="links">
-          <Link href="/" className="link">Home</Link>
-          <Link href="/products" className="link">Browse Goats</Link>
-          <Link href="/cart" className="link">Cart</Link>
-        </div>
+      <Head><title>Track Order • EfarmerKE</title></Head>
+      <nav className="nav px-3 py-2" style={{ background: '#001f3f' }}>
+        <Link href="/" className="text-white me-3">Home</Link>
+        <Link href="/products" className="text-white">Browse Goats</Link>
       </nav>
 
-      <div className="container">
-        <h2>Track Your Order</h2>
+      <div className="container py-4">
+        <h2 className="mb-4">Track Your Order</h2>
 
-        {!code && <p>Invalid link. No tracking code provided.</p>}
+        {!code && (
+          <p>Invalid link. No tracking code provided.</p>
+        )}
 
-        {code && order === null && <p>Loading…</p>}
+        {code && loading && <p>Loading…</p>}
 
-        {code && order === false && (
-          <p>No order found with code <strong>{code}</strong>.</p>
+        {code && error && (
+          <div className="alert alert-danger">{error}</div>
         )}
 
         {order && (
           <>
-            <p><strong>Tracking Code:</strong> {order.tracking}</p>
-            <p><strong>Name:</strong> {order.customerName}</p>
-            <p><strong>Phone:</strong> {order.phone}</p>
-            <p><strong>Address:</strong> {order.address}</p>
-
-            <h3>Items:</h3>
-            <ul>
-              {order.cart.map(item => (
-                <li key={item.id}>
-                  {item.quantity} × {item.name} @ KSH {item.price.toLocaleString()}
-                </li>
-              ))}
+            <h5>
+              Tracking Code: <strong>{order.tracking}</strong>
+            </h5>
+            <ul className="list-group mb-3">
+              {STATUS_STEPS.map((step, idx) => {
+                const active = idx <= STATUS_STEPS.findIndex(s => s.key === order.status)
+                return (
+                  <li
+                    key={step.key}
+                    className={`list-group-item d-flex justify-content-between align-items-center ${active ? 'active' : ''}`}
+                  >
+                    {step.label}
+                    {active && <span className="badge bg-light text-dark">✓</span>}
+                  </li>
+                )
+              })}
             </ul>
-
-            <p className="total">
-              <strong>Total:</strong> KSH {order.cart
-                .reduce((s,i) => s + i.price * i.quantity, 0)
-                .toLocaleString()}
-            </p>
-
-            <p><strong>Status:</strong> Pending payment confirmation…</p>
-            {/* You can later replace this with real status from your database */}
+            <Link href="/orders" legacyBehavior>
+              <a className="btn btn-link">← Back to My Orders</a>
+            </Link>
           </>
         )}
       </div>
-
-      <style jsx global>{`
-        * { margin:0; padding:0; box-sizing:border-box; }
-        html,body { font-family:'Poppins',sans-serif; background:#f5f5f5; }
-        .nav {
-          background:#001f3f; padding:1rem 2rem;
-          display:flex; justify-content:space-between; align-items:center;
-        }
-        .brand { color:#fff; font-size:1.25rem; font-weight:600; }
-        .links .link { color:#fff; margin-left:1rem; text-decoration:none; }
-        .container {
-          max-width:800px; margin:2rem auto; padding:1rem;
-          background:#fff; border-radius:.5rem; box-shadow:0 4px 12px rgba(0,0,0,0.1);
-        }
-        h2 { margin-bottom:1rem; font-weight:600; }
-        ul { list-style: disc; margin-left:1.5rem; margin-bottom:1rem; }
-        .total { font-size:1.1rem; margin-top:1rem; }
-      `}</style>
     </>
   )
 }
