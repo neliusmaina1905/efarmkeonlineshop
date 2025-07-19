@@ -31,25 +31,24 @@ export default function Products({ initialProducts }) {
   // user‑selected quantities
   const [quantities, setQuantities]       = useState({})
 
-  // — On mount: load any saved county/transport —
+  // — On mount: restore saved county & fee —
   useEffect(() => {
     if (typeof window === 'undefined') return
     const savedCounty = localStorage.getItem('efarmerke_county')
-    const savedTrans  = localStorage.getItem('efarmerke_transport')
+    const savedFee    = localStorage.getItem('efarmerke_transport')
     if (savedCounty) {
       setCounty(savedCounty)
       const info = getNearestHub(savedCounty)
       setHops(info.hops)
       setMinGoats(info.minGoats)
-      setTransportCost(info.cost)
     }
-    if (savedTrans) {
-      const t = Number(savedTrans)
+    if (savedFee) {
+      const t = Number(savedFee)
       if (!isNaN(t)) setTransportCost(t)
     }
   }, [])
 
-  // — When county changes, recalc & persist —
+  // — When county changes: recalc & persist defaults —
   useEffect(() => {
     if (!county) {
       setHops(Infinity)
@@ -62,11 +61,13 @@ export default function Products({ initialProducts }) {
     const info = getNearestHub(county)
     setHops(info.hops)
     setMinGoats(info.minGoats)
-    setTransportCost(info.cost)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('efarmerke_county', county)
-      localStorage.setItem('efarmerke_transport', info.cost.toString())
-    }
+    // initial fee = flat or per-head-minimum
+    const baseFee = info.hops > 3
+      ? info.cost      // flat 40,000
+      : 300 * info.minGoats
+    setTransportCost(baseFee)
+    localStorage.setItem('efarmerke_county', county)
+    localStorage.setItem('efarmerke_transport', baseFee.toString())
   }, [county])
 
   // refresh products every 10s
@@ -84,7 +85,7 @@ export default function Products({ initialProducts }) {
     return () => clearInterval(iv)
   }, [])
 
-  // init quantities when products or minGoats change
+  // initialize quantities when products or minGoats change
   useEffect(() => {
     const init = {}
     products.forEach(p => {
@@ -112,6 +113,8 @@ export default function Products({ initialProducts }) {
       showAlert(`Only ${prod.quantity} goats available in stock.`)
       return
     }
+
+    // build cart
     const CART_KEY = 'efarmerke_cart'
     const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const idx      = cart.findIndex(i => i.id === prod._id)
@@ -128,9 +131,14 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // re‑persist county & transport in case it changed since mount
+    // compute actual transport fee
+    const fee = hops > 3
+      ? transportCost      // flat rate
+      : 300 * qty          // per head
+
+    // persist county & actual fee
     localStorage.setItem('efarmerke_county', county)
-    localStorage.setItem('efarmerke_transport', transportCost.toString())
+    localStorage.setItem('efarmerke_transport', fee.toString())
 
     // reserve on server
     fetch('/api/products/reserve', {
@@ -139,7 +147,7 @@ export default function Products({ initialProducts }) {
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
 
-    // analytics
+    // analytics event
     fetch('/api/analytics/addToCart', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
@@ -147,7 +155,7 @@ export default function Products({ initialProducts }) {
     }).catch(console.error)
 
     showAlert(
-      `Added ${qty} goat(s) to cart! Transport fee: KSh ${transportCost.toLocaleString()}`
+      `Added ${qty} goat(s) to cart! Transport fee: KSh ${fee.toLocaleString()}`
     )
   }
 
