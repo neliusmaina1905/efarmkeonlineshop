@@ -1,3 +1,4 @@
+// pages/admin/products.js
 import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
@@ -8,19 +9,26 @@ export default function AdminProducts() {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
 
-  // Now includes `age`
+  // Form state now includes ageRange
   const [form, setForm] = useState({
     name: '',
     description: '',
     price: '',
     quantity: '',
     gender: 'Buck',
-    age: ''
+    ageRange: ''
   })
   const [imageFiles, setImageFiles] = useState([])
   const [videoFile, setVideoFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+
+  const AGE_RANGES = [
+    '1-6 months',
+    '7-12 months',
+    '13-24 months',
+    '25+ months'
+  ]
 
   const fetchProducts = async () => {
     setLoading(true)
@@ -54,7 +62,7 @@ export default function AdminProducts() {
       price:       prod.price.toString(),
       quantity:    (prod.quantity || 0).toString(),
       gender:      prod.gender || 'Buck',
-      age:         prod.age?.toString() || ''
+      ageRange:    prod.ageRange || ''
     })
     setImageFiles([])
     setVideoFile(null)
@@ -92,7 +100,7 @@ export default function AdminProducts() {
         price:       Number(form.price),
         quantity:    Number(form.quantity),
         gender:      form.gender,
-        age:         Number(form.age),      // include age
+        ageRange:    form.ageRange,
         images,
         ...(video && { video })
       }
@@ -109,7 +117,8 @@ export default function AdminProducts() {
 
       setMessage(editingId ? 'Product updated!' : 'Product added!')
       setForm({
-        name: '', description: '', price: '', quantity: '', gender: 'Buck', age: ''
+        name: '', description: '', price: '',
+        quantity: '', gender: 'Buck', ageRange: ''
       })
       setImageFiles([])
       setVideoFile(null)
@@ -152,7 +161,7 @@ export default function AdminProducts() {
                 setEditingId(null)
                 setForm({
                   name: '', description: '', price: '',
-                  quantity: '', gender: 'Buck', age: ''
+                  quantity: '', gender: 'Buck', ageRange: ''
                 })
                 setMessage('')
               }
@@ -163,7 +172,11 @@ export default function AdminProducts() {
         </div>
 
         {showForm && (
-          <form onSubmit={handleSubmit} className="border p-4 rounded mb-5 shadow-sm">
+          <form
+            onSubmit={handleSubmit}
+            encType="multipart/form-data"
+            className="border p-4 rounded mb-5 shadow-sm"
+          >
             {message && <div className="alert alert-info">{message}</div>}
 
             <div className="mb-3">
@@ -214,19 +227,26 @@ export default function AdminProducts() {
             </div>
 
             <div className="mb-3">
-              <label className="form-label">Age (months)</label>
-              <input
-                type="number" name="age" value={form.age}
-                onChange={handleChange} min="0" required
-                className="form-control"
-              />
+              <label className="form-label">Age Range</label>
+              <select
+                name="ageRange"
+                value={form.ageRange}
+                onChange={handleChange}
+                required
+                className="form-select"
+              >
+                <option value="">-- Select Age Range --</option>
+                {AGE_RANGES.map(r => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
             </div>
 
             <div className="mb-3">
               <label className="form-label">Images</label>
               <input
                 type="file" accept="image/*" multiple
-                onChange={e => setImageFiles([...e.target.files])}
+                onChange={handleImageSelect}
                 className="form-control"
               />
             </div>
@@ -235,7 +255,7 @@ export default function AdminProducts() {
               <label className="form-label">Video (optional)</label>
               <input
                 type="file" accept="video/*"
-                onChange={e => setVideoFile(e.target.files[0] || null)}
+                onChange={handleVideoSelect}
                 className="form-control"
               />
             </div>
@@ -260,7 +280,7 @@ export default function AdminProducts() {
                     <th>Price</th>
                     <th>Qty</th>
                     <th>Gender</th>
-                    <th>Age</th> {/* show age */}
+                    <th>Age</th>
                     <th>Created At</th>
                     <th></th>
                   </tr>
@@ -283,7 +303,7 @@ export default function AdminProducts() {
                       <td>KSH {p.price.toLocaleString()}</td>
                       <td>{p.quantity}</td>
                       <td>{p.gender}</td>
-                      <td>{p.age} mo</td> {/* display age */}
+                      <td>{p.ageRange}</td>
                       <td>{new Date(p.createdAt).toLocaleDateString()}</td>
                       <td>
                         <button
