@@ -62,13 +62,11 @@ export default function Checkout() {
     }
 
     setProcessing(true)
-    showToast('Initiating 50% deposit M‑Pesa payment…')
-
-    const deposit = Math.round(total * 0.5)
+    showToast('Initiating M‑Pesa payment…')
 
     try {
-      // 1) kick off STK Push for 50% deposit
-      const resp = await initiateMpesaPayment(formData.phone, deposit)
+      // 1) kick off STK Push
+      const resp = await initiateMpesaPayment(formData.phone, total)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
@@ -283,7 +281,7 @@ export default function Checkout() {
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
-                  : `Pay 50% Deposit (KSH ${Math.round(total * 0.5).toLocaleString()})`}
+                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
               </button>
             </form>
           </>
