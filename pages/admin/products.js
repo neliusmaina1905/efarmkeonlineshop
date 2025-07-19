@@ -9,7 +9,7 @@ export default function AdminProducts() {
   const [showForm, setShowForm]       = useState(false)
   const [editingId, setEditingId]     = useState(null)
 
-  // Form state now includes ageRange
+  // Form now includes ageRange
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -45,7 +45,7 @@ export default function AdminProducts() {
   }
   useEffect(fetchProducts, [])
 
-  // Delete
+  // Delete product
   const handleDelete = async id => {
     if (!confirm('Delete this product?')) return
     try {
@@ -57,7 +57,7 @@ export default function AdminProducts() {
     }
   }
 
-  // Edit → load into form
+  // Load product into form for editing
   const handleEdit = prod => {
     setForm({
       name:        prod.name || '',
@@ -67,14 +67,14 @@ export default function AdminProducts() {
       gender:      prod.gender || 'Buck',
       ageRange:    prod.ageRange || ''
     })
-    setImageFiles([])
+    setImageFiles([])   // clear any new selections
     setVideoFile(null)
     setEditingId(prod._id)
     setShowForm(true)
     setMessage('')
   }
 
-  // file upload helper
+  // Upload helper
   const uploadFile = async file => {
     const fd = new FormData()
     fd.append('file', file)
@@ -83,29 +83,28 @@ export default function AdminProducts() {
     return (await res.json()).url
   }
 
-  // form handlers
+  // Form handlers
   const handleChange = e =>
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
-  // *** TWEAKED: explicit handlers + React keying ***
-  function handleImageSelect(e) {
+  const handleImageSelect = e =>
     setImageFiles(Array.from(e.target.files))
-  }
 
-  function handleVideoSelect(e) {
+  const handleVideoSelect = e =>
     setVideoFile(e.target.files[0] || null)
-  }
 
-  // Add or Update
+  // Add or update product
   const handleSubmit = async e => {
     e.preventDefault()
     setSaving(true)
     setMessage('')
 
     try {
+      // upload any new media
       const images = await Promise.all(imageFiles.map(uploadFile))
       const video  = videoFile ? await uploadFile(videoFile) : undefined
 
+      // payload includes ageRange
       const payload = {
         name:        form.name,
         description: form.description,
@@ -128,6 +127,7 @@ export default function AdminProducts() {
       if (!res.ok) throw new Error(await res.text())
 
       setMessage(editingId ? 'Product updated!' : 'Product added!')
+      // reset form state & file inputs
       setForm({
         name: '', description: '', price: '',
         quantity: '', gender: 'Buck', ageRange: ''
@@ -136,7 +136,7 @@ export default function AdminProducts() {
       setVideoFile(null)
       setEditingId(null)
       fetchProducts()
-      e.target.reset()
+      e.target.reset()  // this clears the <input type="file"> fields
     } catch (err) {
       console.error(err)
       setMessage(`Error: ${err.message}`)
@@ -275,11 +275,10 @@ export default function AdminProducts() {
               </select>
             </div>
 
-            {/* Images (with key) */}
+            {/* Images */}
             <div className="mb-3">
               <label className="form-label">Images</label>
               <input
-                key={`img-${editingId || 'new'}`}
                 type="file"
                 accept="image/*"
                 multiple
@@ -288,11 +287,10 @@ export default function AdminProducts() {
               />
             </div>
 
-            {/* Video (with key) */}
+            {/* Video */}
             <div className="mb-3">
               <label className="form-label">Video (optional)</label>
               <input
-                key={`vid-${editingId || 'new'}`}
                 type="file"
                 accept="video/*"
                 onChange={handleVideoSelect}
