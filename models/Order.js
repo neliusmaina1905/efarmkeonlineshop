@@ -4,8 +4,8 @@ import mongoose from 'mongoose'
 const OrderSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-    // no `required: true` anymore
+    ref: 'User',
+    required: true
   },
   tracking: {
     type: String,
@@ -28,15 +28,28 @@ const OrderSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   },
-  paidAt: Date,
+
+  // PAYMENT METADATA
+  total:      { type: Number, required: true },   // full order value
+  paid:       { type: Number, required: true },   // amount paid so far (deposit or full)
+  balance:    { type: Number, required: true },   // remaining KSH
+
+  paidAt:     Date,           // timestamp of last payment
+  receipt:    String,         // MpesaReceiptNumber
+
   status: {
     type: String,
-    enum: ['pending', 'paid', 'failed'],  // now allow “failed”
+    enum: [
+      'pending',        // deposit STK pushed but not yet confirmed
+      'paid',           // deposit (or full) confirmed
+      'packed',         // packed for delivery
+      'out_for_delivery',
+      'delivered',
+      'failed'
+    ],
     default: 'pending'
   },
-  failedReason: String,   // store why it failed
-  receipt:      String,   // the MpesaReceiptNumber
-  paidAmount:   Number    // metadata.Amount
+  failedReason: String
 })
 
 export default mongoose.models.Order || mongoose.model('Order', OrderSchema)
