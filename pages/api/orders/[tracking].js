@@ -15,18 +15,15 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // use .lean() so we get a plain JS object
         const order = await Order.findOne({ tracking }).lean()
         if (!order) {
           return res.status(404).json({ error: 'Order not found' })
         }
-        // return everything the tracking page needs,
-        // ensure balance is never undefined
         return res.status(200).json({
           status:       order.status,
           failedReason: order.failedReason || null,
           phone:        order.phone,
-          balance:      order.balance ?? 0,      // <-- never undefined
+          balance:      order.balance ?? 0,
           customerName: order.customerName,
         })
       } catch (error) {
@@ -37,14 +34,14 @@ export default async function handler(req, res) {
 
     case 'PATCH': {
       try {
-        const allowed = ['packed', 'out_for_delivery', 'delivered']
-        const { status } = body || {}
-        if (!allowed.includes(status)) {
-          return res.status(400).json({ error: 'Invalid status' })
-        }
+        const { status, newTracking } = body || {}
+        const update = {}
+        if (newTracking) update.tracking = newTracking
+        if (status)     update.status   = status
+
         const order = await Order.findOneAndUpdate(
           { tracking },
-          { status },
+          update,
           { new: true }
         )
         if (!order) {
@@ -52,7 +49,7 @@ export default async function handler(req, res) {
         }
         return res.status(200).json(order)
       } catch (error) {
-        console.error('Error updating order status:', error)
+        console.error('Error updating order:', error)
         return res.status(500).json({ error: 'Internal server error' })
       }
     }
