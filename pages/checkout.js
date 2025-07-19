@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useContext } from 'react'
 import { useRouter } from 'next/router'
-import { AuthContext } from '../context/AuthContext'
+import { AuthContext } from '../context/AuthContext' // adjust path if needed
 
 export default function Checkout() {
   const { user } = useContext(AuthContext)
@@ -16,10 +16,10 @@ export default function Checkout() {
   })
 
   const [processing, setProcessing] = useState(false)
-  const [tracking,   setTracking]   = useState(null)
-  const [orderStatus, setStatus]    = useState(null)    // 'pending' | 'paid' | 'failed'
-  const [failReason,  setFailReason] = useState('')
-  const [toast,       setToast]      = useState('')
+  const [tracking, setTracking] = useState(null)
+  const [orderStatus, setStatus] = useState(null)    // 'pending' | 'paid' | 'failed'
+  const [failReason, setFailReason] = useState('')
+  const [toast, setToast] = useState('')
 
   const CART_KEY   = 'efarmerke_cart'
   const ORDERS_KEY = 'efarmerke_orders'
@@ -36,9 +36,7 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  const total   = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
-  const deposit = Math.ceil(total * 0.5)
-  const balance = total - deposit
+  const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
 
   const handleChange = e =>
     setFormData(f => ({ ...f, [e.target.name]: e.target.value }))
@@ -64,44 +62,41 @@ export default function Checkout() {
     }
 
     setProcessing(true)
-    showToast(`Initiating 50% deposit of KSH ${deposit.toLocaleString()}…`)
+    showToast('Initiating M‑Pesa payment…')
 
     try {
-      // 1) kick off STK Push for deposit only
-      const resp = await initiateMpesaPayment(formData.phone, deposit)
+      // 1) kick off STK Push
+      const resp = await initiateMpesaPayment(formData.phone, total)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
         showToast('Approve payment on your phone…')
 
-        // 2) build our order object
+        // build our order object
         const order = {
-          user:         user.id,
+          user:      user.id,
           ...formData,
-          tracking:     CheckoutRequestID,
+          tracking:  CheckoutRequestID,
           cart,
-          placedAt:     new Date().toISOString(),
-          totalAmount:  total,
-          depositPaid:  deposit,
-          balanceDue:   balance,
-          status:       'pending'      // deposit pending
+          placedAt:  new Date().toISOString(),
+          status:    'pending'
         }
 
-        // 3a) persist locally
+        // 2) persist locally
         const updated = [...orders, order]
         localStorage.setItem(ORDERS_KEY, JSON.stringify(updated))
         localStorage.setItem(CART_KEY, JSON.stringify([]))
         setOrders(updated)
         setCart([])
 
-        // 3b) persist in Mongo before polling
+        // 3) persist in Mongo **before** we start polling
         await fetch('/api/orders', {
-          method:  'POST',
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify(order)
+          body: JSON.stringify(order)
         })
 
-        // 4) now start polling for callback
+        // 4) now start polling
         setTracking(CheckoutRequestID)
         setStatus('pending')
       } else {
@@ -115,12 +110,13 @@ export default function Checkout() {
     }
   }
 
-  // — Poll for status updates every 2s, with 30‑second timeout —
+  // — Poll for status updates every 2s, with 30‑second timeout fallback —
   useEffect(() => {
     if (!tracking) return
 
     const start = Date.now()
     const iv = setInterval(async () => {
+      // timeout after 30 seconds
       if (Date.now() - start > 30_000) {
         clearInterval(iv)
         setStatus('failed')
@@ -152,8 +148,8 @@ export default function Checkout() {
   if (tracking && orderStatus === 'pending') {
     return (
       <div className="container py-4">
-        <Head><title>Waiting for Deposit… • EfarmerKE</title></Head>
-        <h2>Waiting for deposit…</h2>
+        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
+        <h2>Waiting for payment…</h2>
         <p>Please approve the STK prompt on your phone.</p>
         <p>Your tracking code: <strong>{tracking}</strong></p>
         <p><em>Checking status…</em></p>
@@ -167,8 +163,8 @@ export default function Checkout() {
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {formData.customerName}!</h2>
-        <p>Your 50% deposit of KSH {deposit.toLocaleString()} has been received.</p>
-        <p><strong>Balance due on delivery:</strong> KSH {balance.toLocaleString()}</p>
+        <p>Your payment was successful.</p>
+        <p><strong>Tracking Code:</strong> {tracking}</p>
         <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
@@ -180,8 +176,8 @@ export default function Checkout() {
   if (orderStatus === 'failed') {
     return (
       <div className="container py-4">
-        <Head><title>Deposit Failed • EfarmerKE</title></Head>
-        <h2>Deposit Failed</h2>
+        <Head><title>Payment Failed • EfarmerKE</title></Head>
+        <h2>Payment Failed</h2>
         <p>Reason: {failReason}</p>
         <button className="btn btn-primary" onClick={() => setStatus(null)}>
           Try Again
@@ -209,12 +205,11 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Order Summary */}
+            {/* Order Summary Table */}
             <table className="table mb-4">
               <thead className="table-light">
                 <tr>
-                  <th></th><th>Item</th><th>Unit Price</th>
-                  <th>Qty</th><th>Subtotal</th>
+                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th>
                 </tr>
               </thead>
               <tbody>
@@ -237,10 +232,6 @@ export default function Checkout() {
                 <tr>
                   <td colSpan={4} className="text-end fw-bold">Total:</td>
                   <td className="fw-bold">KSH {total.toLocaleString()}</td>
-                </tr>
-                <tr>
-                  <td colSpan={4} className="text-end text-muted">Deposit (50%):</td>
-                  <td className="text-muted">KSH {deposit.toLocaleString()}</td>
                 </tr>
               </tbody>
             </table>
@@ -290,7 +281,7 @@ export default function Checkout() {
               <button type="submit" className="btn btn-success" disabled={processing}>
                 {processing
                   ? 'Processing…'
-                  : `Pay Deposit KSH ${deposit.toLocaleString()} & Place Order`}
+                  : `Pay KSH ${total.toLocaleString()} & Place Order`}
               </button>
             </form>
           </>
@@ -300,7 +291,7 @@ export default function Checkout() {
       {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
-          <div className="toast show text-white bg-dark border-0">
+          <div className="toast show text-white bg-dark border-0 align-items-center">
             <div className="d-flex">
               <div className="toast-body">{toast}</div>
               <button
