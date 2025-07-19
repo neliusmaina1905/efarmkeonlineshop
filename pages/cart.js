@@ -3,31 +3,31 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
+import getNearestHub from '../lib/getNearestHub'
 
 export default function Cart() {
-  const [cart, setCart]                 = useState([])
+  const [cart, setCart]     = useState([])
+  const [county, setCounty] = useState('')
   const [transportCost, setTransportCost] = useState(0)
-  const [county, setCounty]             = useState('')
-  const router                          = useRouter()
-  const CART_KEY                        = 'efarmerke_cart'
+  const router = useRouter()
+  const CART_KEY = 'efarmerke_cart'
+  const COUNTY_KEY = 'efarmerke_county'
 
-  // Load cart + transport + county
+  // Load cart & county on mount
   useEffect(() => {
     if (typeof window === 'undefined') return
     const storedCart = localStorage.getItem(CART_KEY)
     setCart(storedCart ? JSON.parse(storedCart) : [])
-    const storedFee = parseInt(localStorage.getItem('efarmerke_transport') || '0', 10)
-    setTransportCost(isNaN(storedFee) ? 0 : storedFee)
-    setCounty(localStorage.getItem('efarmerke_county') || '')
+    setCounty(localStorage.getItem(COUNTY_KEY) || '')
   }, [])
 
-  // Persist cart to localStorage
+  // Persist cart
   const persistCart = newCart => {
     setCart(newCart)
     localStorage.setItem(CART_KEY, JSON.stringify(newCart))
   }
 
-  // Release expired & sync
+  // Release expired reservations & cleanup
   const updateCart = () => {
     const now = Date.now()
     const valid = []
@@ -37,7 +37,7 @@ export default function Cart() {
       } else {
         fetch('/api/products/release', {
           method: 'POST',
-          headers: {'Content-Type':'application/json'},
+          headers: { 'Content-Type':'application/json' },
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
@@ -53,12 +53,29 @@ export default function Cart() {
     return () => clearInterval(iv)
   }, [cart])
 
+  // Recalculate transport cost whenever cart or county changes
+  useEffect(() => {
+    if (!county) {
+      setTransportCost(0)
+      return
+    }
+    const totalGoats = cart.reduce((sum, i) => sum + i.quantity, 0)
+    const info = getNearestHub(county)
+    // flat fee for >3 hops
+    if (info.hops > 3) {
+      setTransportCost(40000)
+    } else {
+      // per-head rate 300
+      setTransportCost(300 * totalGoats)
+    }
+  }, [cart, county])
+
   const changeQty = (id, delta) => {
-    const updated = cart.map(item => {
-      if (item.id !== id) return item
-      const newQty = Math.max(1, item.quantity + delta)
-      return { ...item, quantity: newQty }
-    })
+    const updated = cart.map(item =>
+      item.id === id
+        ? { ...item, quantity: Math.max(1, item.quantity + delta) }
+        : item
+    )
     persistCart(updated)
   }
 
@@ -66,16 +83,14 @@ export default function Cart() {
     // release reservation
     fetch('/api/products/release', {
       method: 'POST',
-      headers: {'Content-Type':'application/json'},
+      headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({ id })
     }).catch(console.error)
     const updated = cart.filter(item => item.id !== id)
     persistCart(updated)
   }
 
-  const handleCheckout = () => {
-    router.push('/checkout')
-  }
+  const handleCheckout = () => router.push('/checkout')
 
   const itemsTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
   const grandTotal = itemsTotal + transportCost
@@ -104,12 +119,7 @@ export default function Cart() {
             <table className="table">
               <thead>
                 <tr>
-                  <th></th>
-                  <th>Item</th>
-                  <th>Unit Price</th>
-                  <th>Qty</th>
-                  <th>Subtotal</th>
-                  <th></th>
+                  <th></th><th>Item</th><th>Unit Price</th><th>Qty</th><th>Subtotal</th><th></th>
                 </tr>
               </thead>
               <tbody>
@@ -119,9 +129,8 @@ export default function Cart() {
                       <img
                         src={item.image}
                         alt={item.name}
-                        width={60}
-                        height={60}
-                        style={{ objectFit: 'cover', borderRadius: 4 }}
+                        width={60} height={60}
+                        style={{ objectFit:'cover', borderRadius:4 }}
                       />
                     </td>
                     <td>{item.name}</td>
@@ -139,9 +148,7 @@ export default function Cart() {
                         >+</button>
                       </div>
                     </td>
-                    <td>
-                      KSH {(item.price * item.quantity).toLocaleString()}
-                    </td>
+                    <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
                     <td>
                       <button
                         className="btn btn-sm btn-outline-danger"
@@ -150,6 +157,7 @@ export default function Cart() {
                     </td>
                   </tr>
                 ))}
+
                 <tr>
                   <td colSpan={4} className="text-end fw-bold">Transport:</td>
                   <td colSpan={2} className="fw-bold">
