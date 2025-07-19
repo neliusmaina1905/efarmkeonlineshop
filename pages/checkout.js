@@ -21,6 +21,10 @@ export default function Checkout() {
   const [failReason, setFailReason] = useState('')
   const [toast, setToast] = useState('')
 
+  // New state to preserve totals after cart is cleared
+  const [orderTotal,   setOrderTotal]   = useState(0)
+  const [orderDeposit, setOrderDeposit] = useState(0)
+
   const CART_KEY   = 'efarmerke_cart'
   const ORDERS_KEY = 'efarmerke_orders'
   const router     = useRouter()
@@ -65,9 +69,15 @@ export default function Checkout() {
     setProcessing(true)
     showToast('Initiating 50% deposit M‑Pesa payment…')
 
+    const deposit = depositAmount
+
+    // capture totals before cart is cleared
+    setOrderTotal(total)
+    setOrderDeposit(deposit)
+
     try {
       // 1) kick off STK Push for 50% deposit
-      const resp = await initiateMpesaPayment(formData.phone, depositAmount)
+      const resp = await initiateMpesaPayment(formData.phone, deposit)
       const { CheckoutRequestID, ResponseCode } = resp
 
       if (ResponseCode === '0') {
@@ -82,8 +92,8 @@ export default function Checkout() {
           placedAt:  new Date().toISOString(),
           status:    'pending',
           total,
-          paid: depositAmount,
-          balance: total - depositAmount
+          paid: deposit,
+          balance: total - deposit
         }
 
         // 2) persist locally
@@ -128,7 +138,7 @@ export default function Checkout() {
       }
 
       try {
-        // ← Correct URL construction with back‑ticks
+        // Correct URL construction with back‑ticks
         const res = await fetch(`/api/orders/${tracking}`, {
           cache: 'no-store'
         })
@@ -163,14 +173,16 @@ export default function Checkout() {
 
   // — Success Screen —
   if (orderStatus === 'paid') {
+    const balance = orderTotal - orderDeposit
+
     return (
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {formData.customerName}!</h2>
-        <p>Your 50% deposit was successful.</p>
+        <p>Your 50% deposit of KSH {orderDeposit.toLocaleString()} was successful.</p>
         <p><strong>Tracking Code:</strong> {tracking}</p>
         <p className="text-success">
-          Remaining balance of KSH {(total - depositAmount).toLocaleString()} will be paid on delivery.
+          Remaining balance of KSH {balance.toLocaleString()} will be paid on delivery.
         </p>
         <button className="btn btn-success mt-3" onClick={() => router.push('/products')}>
           Back to Goats
@@ -213,7 +225,7 @@ export default function Checkout() {
         ) : (
           <>
             <p className="alert alert-info">
-              You’re paying a <strong>50% deposit</strong> now. Remaining KSH {(total - depositAmount).toLocaleString()} due on delivery.
+              You’re paying a <strong>50% deposit</strong> now. Remaining KSH {(orderTotal - orderDeposit).toLocaleString() || (total - depositAmount).toLocaleString()} due on delivery.
             </p>
 
             <table className="table mb-4">
@@ -297,6 +309,7 @@ export default function Checkout() {
         )}
       </div>
 
+      {/* Toast */}
       {toast && (
         <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
           <div className="toast show text-white bg-dark border-0 align-items-center">
