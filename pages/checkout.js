@@ -72,17 +72,27 @@ function StripeCardForm({ amount, onSuccess, onError }) {
 }
 
 export default function Checkout() {
-  const { user }           = useContext(AuthContext)
-  const router             = useRouter()
+  const { user }   = useContext(AuthContext)
+  const router     = useRouter()
 
-  // load cart
-  const [cart, setCart]    = useState([])
+  // load cart + logistics from localStorage
+  const [cart, setCart]             = useState([])
+  const [county, setCounty]         = useState('')
+  const [transportCost, setTransportCost] = useState(0)
+
   useEffect(() => {
+    if (typeof window === 'undefined') return
     setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
+    setCounty(localStorage.getItem('efarmerke_county') || '')
+    setTransportCost(
+      Number(localStorage.getItem('efarmerke_transport') || '0')
+    )
   }, [])
 
-  const total             = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
-  const depositAmount     = Math.round(total * 0.5)
+  // compute totals
+  const itemsTotal   = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
+  const grandTotal   = itemsTotal + transportCost
+  const depositAmount = Math.round(grandTotal * 0.5)
 
   // common form data
   const [formData, setForm] = useState({
@@ -93,7 +103,7 @@ export default function Checkout() {
   const handleChange = e =>
     setForm(fd => ({ ...fd, [e.target.name]: e.target.value }))
 
-  // which method?
+  // payment method toggle
   const [method, setMethod] = useState('mpesa')
 
   // MPESA state
@@ -135,17 +145,23 @@ export default function Checkout() {
         ...formData,
         tracking:    CheckoutRequestID,
         cart,
+        county,
+        transport:   transportCost,
         placedAt:    new Date().toISOString(),
         status:      'pending',
-        total,
+        total:       grandTotal,
         paid:        depositAmount,
-        balance:     total - depositAmount
+        balance:     grandTotal - depositAmount
       }
+      // persist locally & server
       localStorage.setItem(
         'efarmerke_orders',
-        JSON.stringify([...(JSON.parse(localStorage.getItem('efarmerke_orders')||'[]')), order])
+        JSON.stringify([
+          ...JSON.parse(localStorage.getItem('efarmerke_orders')||'[]'),
+          order
+        ])
       )
-      localStorage.setItem('efarmerke_cart', '[]')
+      localStorage.removeItem('efarmerke_cart')
       await fetch('/api/orders', {
         method: 'POST',
         headers:{ 'Content-Type':'application/json' },
@@ -180,17 +196,18 @@ export default function Checkout() {
   // card success handler
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
-    // same order shape:
     const order = {
       user:        user.id,
       ...formData,
       tracking:    pi.id,
       cart,
+      county,
+      transport:   transportCost,
       placedAt:    new Date().toISOString(),
       status:      'paid',
-      total,
+      total:       grandTotal,
       paid:        depositAmount,
-      balance:     total - depositAmount
+      balance:     grandTotal - depositAmount
     }
     await fetch('/api/orders', {
       method: 'POST',
@@ -220,7 +237,7 @@ export default function Checkout() {
         <p className="text-success">
           Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
-        <button className="btn btn-success" onClick={() => router.push('/products')}>
+        <button className="btn btn-success" onClick={()=>router.push('/products')}>
           Back to Goats
         </button>
       </div>
@@ -243,30 +260,40 @@ export default function Checkout() {
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
       <div className="container py-4">
-        <Link href="/products"><a className="btn btn-success mb-4">← Browse Goats</a></Link>
+        <Link href="/products">
+          <a className="btn btn-success mb-4">← Browse Goats</a>
+        </Link>
         <h2>Checkout</h2>
         {cart.length === 0
           ? <p>Your cart is empty.</p>
           : (
             <>
-              {/* method picker */}
+              <p className="mb-3">
+                <strong>County:</strong> {county} | 
+                <strong>Transport:</strong> KSH {transportCost.toLocaleString()}
+              </p>
+
+              {/* payment method picker */}
               <div className="mb-4">
                 <label className="me-3">
                   <input
                     type="radio"
                     checked={method==='mpesa'}
-                    onChange={() => setMethod('mpesa')} /> M‑Pesa
+                    onChange={()=>setMethod('mpesa')} /> M‑Pesa
                 </label>
                 <label>
                   <input
                     type="radio"
                     checked={method==='card'}
-                    onChange={() => setMethod('card')} /> Credit/Debit Card
+                    onChange={()=>setMethod('card')} /> Credit/Debit Card
                 </label>
               </div>
 
-              {/* always show form */}
-              <form className="mb-4" onSubmit={method==='mpesa' ? handleMpesa : e => e.preventDefault()}>
+              {/* contact & address form */}
+              <form
+                className="mb-4"
+                onSubmit={method==='mpesa' ? handleMpesa : e=>e.preventDefault()}
+              >
                 <div className="mb-3">
                   <label>Full Name</label>
                   <input
@@ -299,10 +326,7 @@ export default function Checkout() {
                 </div>
 
                 {method === 'mpesa' && (
-                  <button
-                    type="submit"
-                    className="btn btn-success"
-                  >
+                  <button type="submit" className="btn btn-success">
                     Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
                   </button>
                 )}
@@ -313,7 +337,7 @@ export default function Checkout() {
                   <StripeCardForm
                     amount={depositAmount * 100}
                     onSuccess={onCardSuccess}
-                    onError={msg => showToast(msg)}
+                    onError={msg=>showToast(msg)}
                   />
                 </Elements>
               )}
@@ -322,7 +346,7 @@ export default function Checkout() {
       </div>
 
       {toast && (
-        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
+        <div className="position-fixed bottom-0 end-0 p-3" style={{zIndex:2000}}>
           <div className="toast show">{toast}</div>
         </div>
       )}
