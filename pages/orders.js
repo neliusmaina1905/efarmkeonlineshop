@@ -35,7 +35,9 @@ export default function MyOrdersPage() {
 
   return (
     <>
-      <Head><title>My Orders • EfarmerKE</title></Head>
+      <Head>
+        <title>My Orders • EfarmerKE</title>
+      </Head>
       <div className="container py-4">
         <h2 className="mb-4">Your Orders</h2>
         {orders.length === 0 ? (
@@ -45,12 +47,21 @@ export default function MyOrdersPage() {
         ) : (
           <ul className="list-group">
             {orders.map(o => (
-              <li key={o.tracking} className="list-group-item d-flex justify-content-between align-items-center">
+              <li
+                key={o.tracking}
+                className="list-group-item d-flex justify-content-between align-items-center"
+              >
                 <div>
                   <strong>{o.tracking}</strong> — {o.status}{' '}
                   <em>({new Date(o.placedAt).toLocaleString()})</em>
                 </div>
-                <Link href="/orders" legacyBehavior>
+                <Link
+                  href={{
+                    pathname: '/orders',
+                    query: { tracking: o.tracking }
+                  }}
+                  legacyBehavior
+                >
                   <a className="btn btn-sm btn-outline-primary">Track »</a>
                 </Link>
               </li>
