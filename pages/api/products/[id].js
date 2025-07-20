@@ -104,8 +104,34 @@ export default async function handler(req, res) {
       }
     }
 
+    case 'PATCH': {
+      try {
+        const { decrementBy } = req.body
+        if (typeof decrementBy !== 'number' || decrementBy < 0) {
+          return res.status(400).json({ error: 'decrementBy must be a non-negative number' })
+        }
+
+        const product = await Product.findById(id)
+        if (!product) {
+          return res.status(404).json({ error: 'Product not found' })
+        }
+
+        // Subtract, never below zero
+        product.quantity = Math.max(0, (product.quantity || 0) - decrementBy)
+        await product.save()
+
+        return res.status(200).json({
+          _id:      product._id.toString(),
+          quantity: product.quantity
+        })
+      } catch (err) {
+        console.error('PATCH /api/products/[id] error:', err)
+        return res.status(500).json({ error: 'Server error' })
+      }
+    }
+
     default:
-      res.setHeader('Allow', ['GET', 'PUT', 'DELETE'])
+      res.setHeader('Allow', ['GET', 'PUT', 'DELETE', 'PATCH'])
       return res.status(405).json({ error: `Method ${method} Not Allowed` })
   }
 }
