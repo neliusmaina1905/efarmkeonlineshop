@@ -1,5 +1,6 @@
 // pages/_app.js
 import 'bootstrap/dist/css/bootstrap.min.css'
+import 'bootstrap/dist/js/bootstrap.bundle.min'    // ← include Bootstrap’s JS bundle
 import { AuthProvider, AuthContext } from '../context/AuthContext'
 import { useContext, useState, useEffect } from 'react'
 import Link from 'next/link'
