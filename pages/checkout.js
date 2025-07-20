@@ -15,7 +15,7 @@ import {
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
 
 function StripeCardForm({ amount, onSuccess, onError }) {
-  const stripe   = useStripe()
+  const stripe = useStripe()
   const elements = useElements()
   const [busy, setBusy] = useState(false)
 
@@ -23,6 +23,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     e.preventDefault()
     if (!stripe || !elements) return
     setBusy(true)
+
     try {
       // 1) Create a PaymentIntent on your backend
       const { clientSecret } = await fetch(
@@ -71,11 +72,10 @@ function StripeCardForm({ amount, onSuccess, onError }) {
 }
 
 export default function Checkout() {
-  const { user }       = useContext(AuthContext)
-  const router         = useRouter()
+  const { user } = useContext(AuthContext)
+  const router = useRouter()
 
-  // our cart + persisted grand total
-  const [cart, setCart]   = useState([])
+  const [cart, setCart] = useState([])
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
@@ -85,10 +85,8 @@ export default function Checkout() {
     setTotal(isNaN(stored) ? 0 : stored)
   }, [])
 
-  // 50% deposit
   const depositAmount = Math.round(total * 0.5)
 
-  // checkout form state
   const [formData, setForm] = useState({
     customerName: '',
     phone: '',
@@ -97,22 +95,19 @@ export default function Checkout() {
   const handleChange = e =>
     setForm(fd => ({ ...fd, [e.target.name]: e.target.value }))
 
-  // payment method
   const [method, setMethod] = useState('mpesa')
-
-  // MPESA flow state
-  const [tracking, setTracking]   = useState(null)
-  const [status, setStatus]       = useState(null)  // 'pending' | 'paid' | 'failed'
-  const [failReason, setFail]     = useState('')
+  const [tracking, setTracking] = useState(null)
+  const [status, setStatus] = useState(null)  // 'pending' | 'paid' | 'failed'
+  const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
-  const [toast, setToast]         = useState('')
+  const [toast, setToast] = useState('')
 
   const showToast = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // Kick off MPESA STK Push
+  // Kick off M‑Pesa STK Push
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -133,7 +128,7 @@ export default function Checkout() {
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
       showToast('Approve on phone…')
-      // Build the order object
+
       const order = {
         user:     user.id,
         ...formData,
@@ -145,7 +140,8 @@ export default function Checkout() {
         paid:     depositAmount,
         balance:  total - depositAmount
       }
-      // Persist locally & server‑side
+
+      // persist locally & clear cart
       localStorage.setItem(
         'efarmerke_orders',
         JSON.stringify([
@@ -154,11 +150,26 @@ export default function Checkout() {
         ])
       )
       localStorage.removeItem('efarmerke_cart')
+
+      // record order server‑side
       await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(order)
       })
+
+      // decrement inventory
+      for (const item of cart) {
+        await fetch('/api/products/update-quantity', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id:          item.id,
+            decrementBy: item.quantity
+          })
+        })
+      }
+
       setDone(order)
       setTracking(CheckoutRequestID)
     } catch (err) {
@@ -168,7 +179,7 @@ export default function Checkout() {
     }
   }
 
-  // Poll for MPESA result
+  // Poll for M‑Pesa result
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -185,7 +196,7 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // Card success handler
+  // Card payment success
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     const order = {
@@ -199,16 +210,32 @@ export default function Checkout() {
       paid:     depositAmount,
       balance:  total - depositAmount
     }
+
+    // record order
     await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(order)
     })
+
+    // decrement inventory
+    for (const item of cart) {
+      await fetch('/api/products/update-quantity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id:          item.id,
+          decrementBy: item.quantity
+        })
+      })
+    }
+
+    localStorage.removeItem('efarmerke_cart')
     setDone(order)
     setStatus('paid')
   }
 
-  // Render loading / success / failure states
+  // render pending, success, failure states...
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
@@ -246,7 +273,7 @@ export default function Checkout() {
     )
   }
 
-  // Main checkout form
+  // main checkout form
   return (
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
@@ -260,25 +287,23 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Payment method selector */}
             <div className="mb-4">
               <label className="me-3">
                 <input
                   type="radio"
                   checked={method === 'mpesa'}
                   onChange={() => setMethod('mpesa')}
-                /> M‑Pesa
+                /> M‑Pesa
               </label>
               <label>
                 <input
                   type="radio"
                   checked={method === 'card'}
                   onChange={() => setMethod('card')}
-                /> Credit/Debit Card
+                /> Credit/Debit Card
               </label>
             </div>
 
-            {/* Customer form */}
             <form
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
@@ -319,7 +344,7 @@ export default function Checkout() {
 
               {method === 'mpesa' && (
                 <button type="submit" className="btn btn-success">
-                  Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
+                  Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
                 </button>
               )}
             </form>
