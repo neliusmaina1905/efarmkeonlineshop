@@ -9,10 +9,9 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // Fetch all orders, most recent first
+        // Fetch all orders, most recent first, and include the full cart
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
-          .select('tracking customerName phone status placedAt user')
         return res.status(200).json(orders)
       } catch (err) {
         console.error('Error fetching orders:', err)
@@ -50,10 +49,12 @@ export default async function handler(req, res) {
           customerName,
           phone,
           address,
-          cart,
+          cart,                 // ← this now matches your schema
           tracking,
           status,
-          placedAt: placedAt ? new Date(placedAt) : new Date(),
+          placedAt: placedAt
+            ? new Date(placedAt)
+            : new Date(),
           total,
           paid,
           balance,
