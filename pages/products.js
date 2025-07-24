@@ -28,13 +28,13 @@ export default function Products({ initialProducts }) {
   const { user }                          = useContext(AuthContext)
   const router                            = useRouter()
 
-  // county‑based logistics
+  // county-based logistics
   const [county, setCounty]               = useState('')
   const [hops, setHops]                   = useState(Infinity)
   const [minGoats, setMinGoats]           = useState(1)
   const [transportCost, setTransportCost] = useState(0)
 
-  // user‑selected quantities
+  // user-selected quantities
   const [quantities, setQuantities]       = useState({})
 
   // — On mount: restore saved county & fee —
@@ -64,13 +64,16 @@ export default function Products({ initialProducts }) {
       localStorage.removeItem('efarmerke_transport')
       return
     }
+
     const info = HUB_OVERRIDES[county] || getNearestHub(county)
     setHops(info.hops)
     setMinGoats(info.minGoats)
+
     const baseFee = info.hops > 3
-      ? info.cost
+      ? info.cost    // flat rate for 5+ hops
       : 300 * info.minGoats
     setTransportCost(baseFee)
+
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', baseFee.toString())
   }, [county])
@@ -122,29 +125,22 @@ export default function Products({ initialProducts }) {
     const CART_KEY = 'efarmerke_cart'
     const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const idx      = cart.findIndex(i => i.id === prod._id)
-
-    // include gender & ageRange
-    const item = {
-      id:        prod._id,
-      name:      prod.name,
-      gender:    prod.gender || '',
-      ageRange:  prod.ageRange || '',
-      price:     prod.price,
-      image:     prod.images?.[0] || '',
-      quantity:  qty
-    }
-
     if (idx > -1) {
-      cart[idx] = item
+      cart[idx].quantity = qty
     } else {
-      cart.push(item)
+      cart.push({
+        id:       prod._id,
+        name:     prod.name,
+        price:    prod.price,
+        image:    prod.images?.[0] || '',
+        quantity: qty
+      })
     }
-
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
     const fee = hops > 3
-      ? transportCost
-      : 300 * qty
+      ? transportCost   // flat 40,000 for Narok
+      : 300 * qty       // per-head otherwise
 
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', fee.toString())
@@ -179,12 +175,14 @@ export default function Products({ initialProducts }) {
         <title>EfarmerKE | Goats for Sale</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
+
       <div className="container py-4">
         <div className="mb-3 text-end">
           <Link href="/" legacyBehavior>
             <a className="btn btn-success">← Home</a>
           </Link>
         </div>
+
         <h2 className="text-center text-primary mb-4">Available Goats</h2>
 
         {/* County selector */}
@@ -239,7 +237,7 @@ export default function Products({ initialProducts }) {
                       id={`qty-${prod._id}`}
                       type="number"
                       className="form-control"
-                      style={{ maxWidth:'100px' }}
+                    style={{ maxWidth:'100px' }}
                       min={minGoats}
                       max={prod.quantity}
                       value={quantities[prod._id] ?? minGoats}
@@ -252,10 +250,7 @@ export default function Products({ initialProducts }) {
 
                   <div className="mt-auto">
                     <Link href={`/products/${prod._id}`} legacyBehavior>
-                      <a
-                        className="btn text-white w-100 mb-2"
-                        style={{ backgroundColor:'#001f3f' }}
-                      >
+                      <a className="btn text-white w-100 mb-2" style={{ backgroundColor:'#001f3f' }}>
                         View Details
                       </a>
                     </Link>
@@ -270,6 +265,7 @@ export default function Products({ initialProducts }) {
               </div>
             </div>
           ))}
+
           {available.length === 0 && (
             <p className="text-center">No goats available right now.</p>
           )}
