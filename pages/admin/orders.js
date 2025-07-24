@@ -35,11 +35,14 @@ export default function AdminOrders() {
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
-      const res = await fetch(/api/orders/${tracking}, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus })
-      })
+      const res = await fetch(
+        `/api/orders/${tracking}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus })
+        }
+      )
       if (!res.ok) throw new Error('Failed to update status')
       const updatedList = await fetch('/api/orders').then(r => r.json())
       setOrders(updatedList)
