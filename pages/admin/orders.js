@@ -13,9 +13,10 @@ const STEPS = [
 ]
 
 export default function AdminOrders() {
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [updating, setUpdating] = useState(false)
+  const [orders, setOrders]       = useState([])
+  const [loading, setLoading]     = useState(true)
+  const [updating, setUpdating]   = useState(false)
+  const [expanded, setExpanded]   = useState(null) // tracking of expanded order
 
   // fetch all orders on mount
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function AdminOrders() {
       })
   }, [])
 
-  // send PATCH to advance order status
+  // advance order status
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
@@ -51,6 +52,11 @@ export default function AdminOrders() {
     } finally {
       setUpdating(false)
     }
+  }
+
+  // toggle detail view
+  const toggleDetails = tracking => {
+    setExpanded(prev => (prev === tracking ? null : tracking))
   }
 
   return (
@@ -103,41 +109,86 @@ export default function AdminOrders() {
                   <th>Status</th>
                   <th>Placed At</th>
                   <th>Next Action</th>
+                  <th>Details</th>
                 </tr>
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx = STEPS.indexOf(o.status)
+                  const idx  = STEPS.indexOf(o.status)
                   const next = STEPS[idx + 1]
+                  const isExpanded = expanded === o.tracking
                   return (
-                    <tr key={o._id}>
-                      <td>{o.tracking}</td>
-                      <td>{o.customerName}</td>
-                      <td>{o.phone}</td>
-                      <td>
-                        <span className={
-                          o.status === 'paid'
-                            ? 'badge bg-success'
-                            : 'badge bg-warning text-dark'
-                        }>
-                          {o.status.replace('_',' ')}
-                        </span>
-                      </td>
-                      <td>{new Date(o.placedAt).toLocaleString()}</td>
-                      <td>
-                        {next ? (
+                    <>
+                      <tr key={o._id}>
+                        <td>{o.tracking}</td>
+                        <td>{o.customerName}</td>
+                        <td>{o.phone}</td>
+                        <td>
+                          <span className={
+                            o.status === 'paid'
+                              ? 'badge bg-success'
+                              : 'badge bg-warning text-dark'
+                          }>
+                            {o.status.replace('_',' ')}
+                          </span>
+                        </td>
+                        <td>{new Date(o.placedAt).toLocaleString()}</td>
+                        <td>
+                          {next ? (
+                            <button
+                              className="btn btn-sm btn-primary"
+                              disabled={updating}
+                              onClick={() => updateStatus(o.tracking, next)}
+                            >
+                              Mark “{next.replace(/_/g, ' ')}”
+                            </button>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                        <td>
                           <button
-                            className="btn btn-sm btn-primary"
-                            disabled={updating}
-                            onClick={() => updateStatus(o.tracking, next)}
+                            className="btn btn-sm btn-secondary"
+                            onClick={() => toggleDetails(o.tracking)}
                           >
-                            Mark “{next.replace(/_/g, ' ')}”
+                            {isExpanded ? 'Hide Details' : 'View Details'}
                           </button>
-                        ) : (
-                          <span>—</span>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={7} className="bg-light">
+                            <h6>Order Items</h6>
+                            <table className="table table-bordered">
+                              <thead>
+                                <tr>
+                                  <th>Name</th>
+                                  <th>Gender</th>
+                                  <th>Age</th>
+                                  <th>Qty</th>
+                                  <th>Price</th>
+                                  <th>Subtotal</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {o.items.map((item, i) => (
+                                  <tr key={i}>
+                                    <td>{item.name}</td>
+                                    <td>{item.gender}</td>
+                                    <td>{item.ageRange}</td>
+                                    <td>{item.quantity}</td>
+                                    <td>KSH {item.price.toLocaleString()}</td>
+                                    <td>
+                                      KSH {(item.price * item.quantity).toLocaleString()}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )
                 })}
               </tbody>
