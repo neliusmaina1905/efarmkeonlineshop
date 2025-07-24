@@ -6,12 +6,12 @@ import { useRouter } from 'next/router'
 import getNearestHub from '../lib/getNearestHub'
 
 export default function Cart() {
-  const [cart, setCart]                 = useState([])
-  const [county, setCounty]             = useState('')
+  const [cart, setCart]                   = useState([])
+  const [county, setCounty]               = useState('')
   const [transportCost, setTransportCost] = useState(0)
-  const router                          = useRouter()
-  const CART_KEY                        = 'efarmerke_cart'
-  const COUNTY_KEY                      = 'efarmerke_county'
+  const router                            = useRouter()
+  const CART_KEY                          = 'efarmerke_cart'
+  const COUNTY_KEY                        = 'efarmerke_county'
 
   // Load cart & county on mount
   useEffect(() => {
@@ -61,11 +61,9 @@ export default function Cart() {
     }
     const totalGoats = cart.reduce((sum, i) => sum + i.quantity, 0)
     const info = getNearestHub(county)
-    // flat fee if hops > 3
     if (info.hops > 3) {
       setTransportCost(40000)
     } else {
-      // per-head rate: 300
       setTransportCost(300 * totalGoats)
     }
   }, [cart, county])
@@ -90,10 +88,8 @@ export default function Cart() {
   }
 
   const handleCheckout = () => {
-    // compute final totals
     const itemsTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
     const grandTotal = itemsTotal + transportCost
-    // persist grand total for checkout
     localStorage.setItem('efarmerke_grandTotal', grandTotal.toString())
     router.push('/checkout')
   }
@@ -127,6 +123,8 @@ export default function Cart() {
                 <tr>
                   <th></th>
                   <th>Item</th>
+                  <th>Gender</th>
+                  <th>Age</th>
                   <th>Unit Price</th>
                   <th>Qty</th>
                   <th>Subtotal</th>
@@ -146,6 +144,8 @@ export default function Cart() {
                       />
                     </td>
                     <td>{item.name}</td>
+                    <td>{item.gender || '—'}</td>
+                    <td>{item.ageRange || '—'}</td>
                     <td>KSH {item.price.toLocaleString()}</td>
                     <td>
                       <div className="d-flex align-items-center">
@@ -171,13 +171,13 @@ export default function Cart() {
                 ))}
 
                 <tr>
-                  <td colSpan={4} className="text-end fw-bold">Transport:</td>
+                  <td colSpan={6} className="text-end fw-bold">Transport:</td>
                   <td colSpan={2} className="fw-bold">
                     KSH {transportCost.toLocaleString()}
                   </td>
                 </tr>
                 <tr>
-                  <td colSpan={4} className="text-end fs-5 fw-bold">Grand Total:</td>
+                  <td colSpan={6} className="text-end fs-5 fw-bold">Grand Total:</td>
                   <td colSpan={2} className="fs-5 fw-bold">
                     KSH {grandTotal.toLocaleString()}
                   </td>
