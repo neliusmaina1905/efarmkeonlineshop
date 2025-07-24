@@ -89,13 +89,11 @@ export default function Checkout() {
     ward: '',
     town: ''
   })
-  const handleChange = e =>
-    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
   // CASCADE LISTS
-  const [counties, setCounties]         = useState([])
+  const [counties, setCounties]             = useState([])
   const [constituencies, setConstituencies] = useState([])
-  const [wards, setWards]               = useState([])
+  const [wards, setWards]                   = useState([])
 
   // PAYMENT / FLOW STATE
   const [method, setMethod]     = useState('mpesa')
@@ -142,6 +140,9 @@ export default function Checkout() {
       setWards([])
     }
   }, [form.constituency])
+
+  const handleChange = e =>
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
   // M‑PESA FLOW: initiate & create pending
   async function handleMpesa(e) {
@@ -213,25 +214,20 @@ export default function Checkout() {
             await fetch(`/api/orders/${tracking}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                status: 'paid',
-                paid:   data.paid
-              })
+              body: JSON.stringify({ status: 'paid', paid: data.paid })
             })
 
-            // 3️⃣ decrement inventory & clear cart
+            // 3️⃣ decrement inventory by PATCHing each product
             await Promise.all(
               cart.map(item =>
-                fetch('/api/products/update-quantity', {
-                  method: 'POST',
+                fetch(`/api/products/${item.id}`, {
+                  method: 'PATCH',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    id:          item.id,
-                    decrementBy: item.quantity
-                  })
+                  body: JSON.stringify({ decrementBy: item.quantity })
                 })
               )
             )
+
             localStorage.removeItem('efarmerke_cart')
 
             // show thank you
@@ -249,10 +245,10 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // CARD FLOW → reuse StripeCardForm + no pending needed
+  // CARD FLOW → create & decrement
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
-    // create fully‑paid order in one go
+
     const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
     const payload = {
       user:         user.id,
@@ -267,6 +263,7 @@ export default function Checkout() {
       status:   'paid',
       placedAt: new Date().toISOString()
     }
+
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -277,19 +274,18 @@ export default function Checkout() {
       setStatus('failed')
       return
     }
-    // decrement & clear
+
+    // decrement inventory correctly
     await Promise.all(
       cart.map(item =>
-        fetch('/api/products/update-quantity', {
-          method: 'POST',
+        fetch(`/api/products/${item.id}`, {
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id:          item.id,
-            decrementBy: item.quantity
-          })
+          body: JSON.stringify({ decrementBy: item.quantity })
         })
       )
     )
+
     localStorage.removeItem('efarmerke_cart')
     setDone(payload)
     setStatus('paid')
@@ -299,9 +295,7 @@ export default function Checkout() {
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
-        <Head>
-          <title>Waiting for Payment… • EfarmerKE</title>
-        </Head>
+        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
         <h2>Waiting for payment…</h2>
         <p>Please approve the prompt on your phone.</p>
       </div>
@@ -311,22 +305,13 @@ export default function Checkout() {
   if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
-        <Head>
-          <title>Thank You • EfarmerKE</title>
-        </Head>
+        <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>
-          Your 50% deposit of KSH{' '}
-          {completedOrder.paid.toLocaleString()} was successful.
-        </p>
+        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
         <p className="text-success">
-          Remaining KSH {completedOrder.balance.toLocaleString()} due on
-          delivery.
+          Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
-        <button
-          className="btn btn-success"
-          onClick={() => router.push('/products')}
-        >
+        <button className="btn btn-success" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
       </div>
@@ -336,9 +321,7 @@ export default function Checkout() {
   if (status === 'failed') {
     return (
       <div className="container py-4">
-        <Head>
-          <title>Payment Failed • EfarmerKE</title>
-        </Head>
+        <Head><title>Payment Failed • EfarmerKE</title></Head>
         <h2>Payment Failed</h2>
         <p>{failReason}</p>
         <button className="btn btn-primary" onClick={() => setStatus(null)}>
@@ -351,40 +334,34 @@ export default function Checkout() {
   // === MAIN FORM ===
   return (
     <>
-      <Head>
-        <title>Checkout • EfarmerKE</title>
-      </Head>
+      <Head><title>Checkout • EfarmerKE</title></Head>
       <div className="container py-4">
-        <Link href="/products">
-          <a className="btn btn-success mb-4">← Browse Goats</a>
-        </Link>
+        <Link href="/products"><a className="btn btn-success mb-4">← Browse Goats</a></Link>
         <h2>Checkout</h2>
 
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Payment Method */}
+            {/* Payment Method Toggle */}
             <div className="mb-4">
               <label className="me-3">
                 <input
                   type="radio"
                   checked={method === 'mpesa'}
                   onChange={() => setMethod('mpesa')}
-                />{' '}
-                M‑Pesa
+                /> M‑Pesa
               </label>
-              <label>
+              <label className="ms-3">
                 <input
                   type="radio"
                   checked={method === 'card'}
                   onChange={() => setMethod('card')}
-                />{' '}
-                Credit/Debit Card
+                /> Credit/Debit Card
               </label>
             </div>
 
-            {/* Form */}
+            {/* Customer & Address Form */}
             <form
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
@@ -414,11 +391,8 @@ export default function Checkout() {
                 </div>
               </div>
 
-              {/* Delivery Address */}
               <fieldset className="border p-3 my-3">
-                <legend className="float-none w-auto px-2">
-                  Delivery Address
-                </legend>
+                <legend className="float-none w-auto px-2">Delivery Address</legend>
                 <div className="row g-3">
                   <div className="col-md-3">
                     <label className="form-label">County</label>
@@ -430,11 +404,7 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select County --</option>
-                      {counties.map(c => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
+                      {counties.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div className="col-md-3">
@@ -448,11 +418,7 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Constituency --</option>
-                      {constituencies.map(c => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
+                      {constituencies.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div className="col-md-3">
@@ -466,11 +432,7 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Ward --</option>
-                      {wards.map(w => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
+                      {wards.map(w => <option key={w} value={w}>{w}</option>)}
                     </select>
                   </div>
                   <div className="col-md-3">
