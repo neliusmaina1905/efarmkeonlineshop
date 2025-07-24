@@ -152,7 +152,7 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // helper: post order and decrement inventory
+  // helper: post the _finalized_ order and decrement inventory
   const postOrder = async paidAmount => {
     const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
     const payload = {
@@ -212,8 +212,31 @@ export default function Checkout() {
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
+      // **1) create a pending order record** so our first GET will find it
+      {
+        const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
+        await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type':'application/json' },
+          body: JSON.stringify({
+            user:         user.id,
+            customerName: form.customerName,
+            phone:        form.phone,
+            address,
+            cart,
+            total,
+            paid:    0,               // not yet paid
+            balance: total,
+            tracking: CheckoutRequestID,
+            status:   'pending',
+            placedAt: new Date().toISOString()
+          })
+        })
+      }
+
       showToast('Approve on phone…')
       setTracking(CheckoutRequestID)
+
     } catch (err) {
       showToast('Error: ' + err.message)
       setStatus('failed')
@@ -221,7 +244,7 @@ export default function Checkout() {
     }
   }
 
-  // poll M‑Pesa result, then post order
+  // poll M‑Pesa result, then mark paid + decrement inventory
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -231,7 +254,15 @@ export default function Checkout() {
         if (data.status === 'paid' || data.status === 'failed') {
           clearInterval(iv)
           setStatus(data.status)
+
           if (data.status === 'paid') {
+            // **2) PATCH that pending order** to mark it paid
+            await fetch(`/api/orders/${tracking}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type':'application/json' },
+              body: JSON.stringify({ status: 'paid', paid: data.paid })
+            })
+
             try {
               const payload = await postOrder(data.paid)
               setDone({ ...payload, tracking })
@@ -361,7 +392,6 @@ export default function Checkout() {
               <fieldset className="border p-3 mb-3">
                 <legend className="float-none w-auto px-2">Delivery Address</legend>
                 <div className="row g-3">
-                  {/* County */}
                   <div className="col-md-3">
                     <label htmlFor="county" className="form-label">County</label>
                     <select
@@ -378,7 +408,6 @@ export default function Checkout() {
                       ))}
                     </select>
                   </div>
-                  {/* Constituency */}
                   <div className="col-md-3">
                     <label htmlFor="constituency" className="form-label">Constituency</label>
                     <select
@@ -396,9 +425,8 @@ export default function Checkout() {
                       ))}
                     </select>
                   </div>
-                  {/* Ward */}
                   <div className="col-md-3">
-                    <label htmlFor="ward" className="form‑label">Ward</label>
+                    <label htmlFor="ward" className="form-label">Ward</label>
                     <select
                       id="ward"
                       name="ward"
@@ -414,7 +442,6 @@ export default function Checkout() {
                       ))}
                     </select>
                   </div>
-                  {/* Town / Center */}
                   <div className="col-md-3">
                     <label htmlFor="town" className="form-label">Town / Center</label>
                     <input
