@@ -13,10 +13,10 @@ const STEPS = [
 ]
 
 export default function AdminOrders() {
-  const [orders, setOrders]     = useState([])
-  const [loading, setLoading]   = useState(true)
-  const [updating, setUpdating] = useState(false)
-  const [expanded, setExpanded] = useState(null) // tracking of expanded order
+  const [orders, setOrders]       = useState([])
+  const [loading, setLoading]     = useState(true)
+  const [updating, setUpdating]   = useState(false)
+  const [expanded, setExpanded]   = useState(null) // tracking of expanded order
 
   // fetch all orders on mount
   useEffect(() => {
@@ -36,11 +36,14 @@ export default function AdminOrders() {
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
-      const res = await fetch(`/api/orders/${tracking}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus })
-      })
+      const res = await fetch(
+        `/api/orders/${tracking}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus })
+        }
+      )
       if (!res.ok) throw new Error('Failed to update status')
       const updatedList = await fetch('/api/orders').then(r => r.json())
       setOrders(updatedList)
@@ -103,7 +106,7 @@ export default function AdminOrders() {
                   <th>Tracking</th>
                   <th>Name</th>
                   <th>Phone</th>
-                  <th>Delivery Address</th>
+                  <th>Delivery Address</th> {/* new */}
                   <th>Status</th>
                   <th>Placed At</th>
                   <th>Next Action</th>
@@ -112,32 +115,30 @@ export default function AdminOrders() {
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx        = STEPS.indexOf(o.status)
-                  const next       = STEPS[idx + 1]
+                  const idx  = STEPS.indexOf(o.status)
+                  const next = STEPS[idx + 1]
                   const isExpanded = expanded === o.tracking
 
                   return (
-                    <>
-                      {/* key goes on the first <tr> */}
-                      <tr key={o._id}>
+                    <React.Fragment key={o.tracking}>
+                      <tr>
                         <td>{o.tracking}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
+
+                        {/* Option B: two‑line address without duplication */}
                         <td>
-                          {o.address}<br/>
-                          <small>
-                            {o.town}, {o.ward}<br/>
-                            {o.constituency}, {o.county}
-                          </small>
+                          {o.county}, {o.constituency}
+                          <br/>
+                          {o.ward}, {o.town}
                         </td>
+
                         <td>
-                          <span
-                            className={
-                              o.status === 'paid'
-                                ? 'badge bg-success'
-                                : 'badge bg-warning text-dark'
-                            }
-                          >
+                          <span className={
+                            o.status === 'paid'
+                              ? 'badge bg-success'
+                              : 'badge bg-warning text-dark'
+                          }>
                             {o.status.replace(/_/g, ' ')}
                           </span>
                         </td>
@@ -198,7 +199,7 @@ export default function AdminOrders() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </React.Fragment>
                   )
                 })}
               </tbody>
