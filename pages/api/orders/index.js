@@ -3,77 +3,81 @@ import dbConnect from '../../../lib/mongodb'
 import Order      from '../../../models/Order'
 
 export default async function handler(req, res) {
-  const { method, body } = req
   await dbConnect()
+  const { method, body } = req
 
   switch (method) {
     case 'GET': {
       try {
-        // Fetch all orders, most recent first, and include the full cart
-        const orders = await Order.find({})
-          .sort({ placedAt: -1 })
+        const orders = await Order.find({}).sort({ placedAt: -1 })
         return res.status(200).json(orders)
       } catch (err) {
-        console.error('Error fetching orders:', err)
+        console.error(err)
         return res.status(500).json({ error: 'Internal server error' })
       }
     }
 
     case 'POST': {
       try {
-        // Destructure everything we need from the body
         const {
           user,
           customerName,
           phone,
-          address,
+          county,
+          constituency,
+          ward,
+          town,
           cart,
           tracking,
           status,
           placedAt,
           total,
           paid,
-          balance,
+          balance
         } = body
 
-        // Validate required payment fields
+        // basic validations
         if (!phone || typeof paid !== 'number') {
           return res.status(400).json({ error: 'Missing phone or paid amount' })
         }
         if (typeof total !== 'number' || typeof balance !== 'number') {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
+        if (!county || !constituency || !ward || !town) {
+          return res.status(400).json({ error: 'Missing address parts' })
+        }
 
-        // Build order document
+        // compose a single address string
+        const address = `${town}, ${ward}, ${constituency}, ${county}`
+
         const orderData = {
           customerName,
           phone,
           address,
-          cart,                 // your array of items
+          county,
+          constituency,
+          ward,
+          town,
+          cart,
           tracking,
           status,
-          placedAt: placedAt
-            ? new Date(placedAt)
-            : new Date(),
+          placedAt: placedAt ? new Date(placedAt) : new Date(),
           total,
           paid,
-          balance,
+          balance
         }
-        if (user) {
-          orderData.user = user
-        }
+        if (user) orderData.user = user
 
-        // Persist to Mongo
         const order = await Order.create(orderData)
         return res.status(201).json(order)
       } catch (err) {
-        console.error('Error creating order:', err)
+        console.error(err)
         return res.status(400).json({ error: err.message })
       }
     }
 
     default:
-      res.setHeader('Allow', ['GET', 'POST'])
+      res.setHeader('Allow', ['GET','POST'])
       return res.status(405).end(`Method ${method} Not Allowed`)
   }
 }
