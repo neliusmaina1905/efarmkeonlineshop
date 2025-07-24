@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // Fetch all orders, most recent first, and include the full cart
+        // Fetch all orders, most recent first, including full cart and address parts
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
         return res.status(200).json(orders)
@@ -26,7 +26,10 @@ export default async function handler(req, res) {
           user,
           customerName,
           phone,
-          address,
+          county,
+          constituency,
+          ward,
+          town,
           cart,
           tracking,
           status,
@@ -36,25 +39,35 @@ export default async function handler(req, res) {
           balance,
         } = body
 
-        // Validate required payment fields
+        // Validate required fields
         if (!phone || typeof paid !== 'number') {
           return res.status(400).json({ error: 'Missing phone or paid amount' })
         }
         if (typeof total !== 'number' || typeof balance !== 'number') {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
+        if (
+          !county ||
+          !constituency ||
+          !ward ||
+          !town
+        ) {
+          return res.status(400).json({ error: 'Missing delivery address parts' })
+        }
 
         // Build order document
         const orderData = {
           customerName,
           phone,
-          address,
-          cart,                 // ← this now matches your schema
+          // now storing structured address
+          county,
+          constituency,
+          ward,
+          town,
+          cart,       // your array of items (with name, gender, ageRange, price, quantity…)
           tracking,
           status,
-          placedAt: placedAt
-            ? new Date(placedAt)
-            : new Date(),
+          placedAt: placedAt ? new Date(placedAt) : new Date(),
           total,
           paid,
           balance,
