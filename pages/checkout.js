@@ -24,7 +24,6 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     e.preventDefault()
     if (!stripe || !elements) return
     setBusy(true)
-
     try {
       // 1) Create PaymentIntent
       const { clientSecret } = await fetch(
@@ -153,13 +152,12 @@ export default function Checkout() {
     }
     setStatus('pending')
     showToast('Initiating M‑Pesa payment…')
-
     try {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          phone: form.phone,
+          phone:  form.phone,
           amount: depositAmount
         })
       })
@@ -204,20 +202,21 @@ export default function Checkout() {
     const iv = setInterval(async () => {
       const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
       if (res.ok) {
-        const data = await res.json()
-        if (data.status === 'paid' || data.status === 'failed') {
+        // 👇 destructure paid & failedReason here
+        const { status: s, paid, failedReason } = await res.json()
+        if (s === 'paid' || s === 'failed') {
           clearInterval(iv)
-          setStatus(data.status)
+          setStatus(s)
 
-          if (data.status === 'paid') {
+          if (s === 'paid') {
             // 2️⃣ mark record paid
             await fetch(`/api/orders/${tracking}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'paid', paid: data.paid })
+              body: JSON.stringify({ status: 'paid', paid })
             })
 
-            // 3️⃣ decrement inventory by PATCHing each product
+            // 3️⃣ decrement inventory
             await Promise.all(
               cart.map(item =>
                 fetch(`/api/products/${item.id}`, {
@@ -233,11 +232,11 @@ export default function Checkout() {
             // show thank you
             setDone({
               customerName: form.customerName,
-              paid:         data.paid,
-              balance:      total - data.paid
+              paid,
+              balance: total - paid
             })
           } else {
-            setFail(data.failedReason)
+            setFail(failedReason)
           }
         }
       }
@@ -245,7 +244,7 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // CARD FLOW → create & decrement
+  // CARD FLOW → create & decrement in one go
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
 
@@ -275,7 +274,6 @@ export default function Checkout() {
       return
     }
 
-    // decrement inventory correctly
     await Promise.all(
       cart.map(item =>
         fetch(`/api/products/${item.id}`, {
@@ -285,7 +283,6 @@ export default function Checkout() {
         })
       )
     )
-
     localStorage.removeItem('efarmerke_cart')
     setDone(payload)
     setStatus('paid')
@@ -307,7 +304,10 @@ export default function Checkout() {
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
+        <p>
+          Your 50% deposit of KSH{' '}
+          {completedOrder.paid.toLocaleString()} was successful.
+        </p>
         <p className="text-success">
           Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
@@ -391,6 +391,7 @@ export default function Checkout() {
                 </div>
               </div>
 
+              {/* Delivery Address */}
               <fieldset className="border p-3 my-3">
                 <legend className="float-none w-auto px-2">Delivery Address</legend>
                 <div className="row g-3">
