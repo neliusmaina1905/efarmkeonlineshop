@@ -1,7 +1,7 @@
 // pages/admin/orders.js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, Fragment } from 'react'
 
 // define order status sequence
 const STEPS = [
@@ -13,9 +13,10 @@ const STEPS = [
 ]
 
 export default function AdminOrders() {
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [orders, setOrders]     = useState([])
+  const [loading, setLoading]   = useState(true)
   const [updating, setUpdating] = useState(false)
+  const [expanded, setExpanded] = useState({})
 
   // fetch all orders on mount
   useEffect(() => {
@@ -30,6 +31,11 @@ export default function AdminOrders() {
         setLoading(false)
       })
   }, [])
+
+  // toggle details for a given tracking
+  const toggleDetails = tracking => {
+    setExpanded(e => ({ ...e, [tracking]: !e[tracking] }))
+  }
 
   // send PATCH to advance order status
   const updateStatus = async (tracking, nextStatus) => {
@@ -99,42 +105,97 @@ export default function AdminOrders() {
                   <th>Phone</th>
                   <th>Status</th>
                   <th>Placed At</th>
+                  <th>Details</th>
                   <th>Next Action</th>
                 </tr>
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx = STEPS.indexOf(o.status)
+                  const idx  = STEPS.indexOf(o.status)
                   const next = STEPS[idx + 1]
                   return (
-                    <tr key={o._id}>
-                      <td>{o.tracking}</td>
-                      <td>{o.customerName}</td>
-                      <td>{o.phone}</td>
-                      <td>
-                        <span className={
-                          o.status === 'paid'
-                            ? 'badge bg-success'
-                            : 'badge bg-warning text-dark'
-                        }>
-                          {o.status.replace('_',' ')}
-                        </span>
-                      </td>
-                      <td>{new Date(o.placedAt).toLocaleString()}</td>
-                      <td>
-                        {next ? (
+                    <Fragment key={o._id}>
+                      <tr>
+                        <td>{o.tracking}</td>
+                        <td>{o.customerName}</td>
+                        <td>{o.phone}</td>
+                        <td>
+                          <span className={
+                            o.status === 'paid'
+                              ? 'badge bg-success'
+                              : 'badge bg-warning text-dark'
+                          }>
+                            {o.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td>{new Date(o.placedAt).toLocaleString()}</td>
+                        <td>
                           <button
-                            className="btn btn-sm btn-primary"
-                            disabled={updating}
-                            onClick={() => updateStatus(o.tracking, next)}
+                            className="btn btn-sm btn-info"
+                            onClick={() => toggleDetails(o.tracking)}
                           >
-                            Mark “{next.replace(/_/g, ' ')}”
+                            {expanded[o.tracking] ? 'Hide' : 'View'} Details
                           </button>
-                        ) : (
-                          <span>—</span>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+                        <td>
+                          {next ? (
+                            <button
+                              className="btn btn-sm btn-primary"
+                              disabled={updating}
+                              onClick={() => updateStatus(o.tracking, next)}
+                            >
+                              Mark “{next.replace(/_/g, ' ')}”
+                            </button>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                      </tr>
+
+                      {expanded[o.tracking] && (
+                        <tr>
+                          <td colSpan={7} className="p-0">
+                            <table className="table mb-4 mb-0">
+                              <thead className="table-light">
+                                <tr>
+                                  <th>Item</th>
+                                  <th>Gender</th>
+                                  <th>Age</th>
+                                  <th>Unit Price</th>
+                                  <th>Qty</th>
+                                  <th>Subtotal</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {o.items.map(i => (
+                                  <tr key={i.id}>
+                                    <td>{i.name}</td>
+                                    <td>{i.gender || '—'}</td>
+                                    <td>{i.ageRange || '—'}</td>
+                                    <td>KSH {i.price.toLocaleString()}</td>
+                                    <td>{i.quantity}</td>
+                                    <td>
+                                      KSH {(i.price * i.quantity).toLocaleString()}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                              <tfoot>
+                                <tr>
+                                  <td colSpan={5} className="text-end fw-bold">Total:</td>
+                                  <td className="fw-bold">
+                                    KSH {o.items
+                                      .reduce((sum, i) => sum + i.price * i.quantity, 0)
+                                      .toLocaleString()
+                                    }
+                                  </td>
+                                </tr>
+                              </tfoot>
+                            </table>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   )
                 })}
               </tbody>
