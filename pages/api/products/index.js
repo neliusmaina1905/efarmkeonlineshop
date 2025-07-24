@@ -33,7 +33,7 @@ export default async function handler(req, res) {
           name,
           description = '',
           price,
-          quantity = 0,
+          quantity = 1,      // default to 1 instead of 0
           gender,
           ageRange,
           images = [],
@@ -41,10 +41,20 @@ export default async function handler(req, res) {
         } = body
 
         // Validate required fields
-        if (!name || typeof price !== 'number' || !gender || !ageRange) {
-          return res.status(400).json({ error: 'Missing required fields' })
+        if (
+          !name ||
+          typeof price !== 'number' ||
+          typeof quantity !== 'number' ||
+          quantity < 0 ||
+          !gender ||
+          !ageRange
+        ) {
+          return res
+            .status(400)
+            .json({ error: 'Missing or invalid required fields (name, price, quantity, gender, ageRange)' })
         }
 
+        // Create the product
         const product = await Product.create({
           name,
           description,
@@ -56,6 +66,7 @@ export default async function handler(req, res) {
           video
         })
 
+        // Return the created product
         return res.status(201).json({
           _id:           product._id.toString(),
           name:          product.name,
