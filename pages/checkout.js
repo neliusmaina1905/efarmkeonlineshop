@@ -26,6 +26,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     setBusy(true)
 
     try {
+      // 1) Create PaymentIntent
       const { clientSecret } = await fetch(
         '/api/pay/stripe/create-payment-intent',
         {
@@ -35,6 +36,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
         }
       ).then(r => r.json())
 
+      // 2) Confirm with Stripe.js
       const { error, paymentIntent } = await stripe.confirmCardPayment(
         clientSecret,
         { payment_method: { card: elements.getElement(CardElement) } }
@@ -177,8 +179,8 @@ export default function Checkout() {
           town:         form.town,
           cart,
           total,
-          paid:         depositAmount,             // <-- 50% paid
-          balance:      total - depositAmount,     // <-- remaining due
+          paid:         depositAmount,            // <-- half paid
+          balance:      total - depositAmount,    // <-- half remaining
           tracking:     CheckoutRequestID,
           status:       'pending',
           placedAt:     new Date().toISOString()
@@ -206,7 +208,7 @@ export default function Checkout() {
         setStatus(s)
 
         if (s === 'paid') {
-          // update only the status on the existing order
+          // only update status on the existing order
           await fetch(`/api/orders/${tracking}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -224,7 +226,6 @@ export default function Checkout() {
 
           localStorage.removeItem('efarmerke_cart')
 
-          // reflect the 50% deposit & remaining balance
           setDone({
             customerName: form.customerName,
             paid:         depositAmount,
@@ -238,7 +239,7 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // CARD: single‑step create & clear (unchanged)
+  // CARD: single‑step create & clear
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
@@ -287,6 +288,7 @@ export default function Checkout() {
       </div>
     )
   }
+
   if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
@@ -302,6 +304,7 @@ export default function Checkout() {
       </div>
     )
   }
+
   if (status === 'failed') {
     return (
       <div className="container py-4">
@@ -350,7 +353,89 @@ export default function Checkout() {
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
             >
-              {/* form fields… same as above */}
+              <div className="row g-3">
+                <div className="col-md-6">
+                  <label className="form-label">Full Name</label>
+                  <input
+                    name="customerName"
+                    className="form-control"
+                    required
+                    value={form.customerName}
+                    onChange={handleChange}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label">Phone Number</label>
+                  <input
+                    name="phone"
+                    type="tel"
+                    className="form-control"
+                    required
+                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                    value={form.phone}
+                    onChange={handleChange}
+                  />
+                </div>
+              </div>
+
+              <fieldset className="border p-3 my-3">
+                <legend className="float-none w-auto px-2">Delivery Address</legend>
+                <div className="row g-3">
+                  <div className="col-md-3">
+                    <label className="form-label">County</label>
+                    <select
+                      name="county"
+                      className="form-select"
+                      required
+                      value={form.county}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select County --</option>
+                      {counties.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-md-3">
+                    <label className="form-label">Constituency</label>
+                    <select
+                      name="constituency"
+                      className="form-select"
+                      required
+                      disabled={!constituencies.length}
+                      value={form.constituency}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select Constituency --</option>
+                      {constituencies.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-md-3">
+                    <label className="form-label">Ward</label>
+                    <select
+                      name="ward"
+                      className="form-select"
+                      required
+                      disabled={!wards.length}
+                      value={form.ward}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select Ward --</option>
+                      {wards.map(w => <option key={w} value={w}>{w}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-md-3">
+                    <label className="form-label">Town / Center</label>
+                    <input
+                      name="town"
+                      className="form-control"
+                      required
+                      placeholder="e.g. Nyahururu"
+                      value={form.town}
+                      onChange={handleChange}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
               {method === 'mpesa' && (
                 <button type="submit" className="btn btn-success">
                   Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
