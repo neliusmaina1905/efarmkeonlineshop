@@ -106,6 +106,7 @@ export default function AdminOrders() {
                   <th>Tracking</th>
                   <th>Name</th>
                   <th>Phone</th>
+                  <th>Delivery Address</th>    {/* ← added */}
                   <th>Status</th>
                   <th>Placed At</th>
                   <th>Next Action</th>
@@ -114,21 +115,31 @@ export default function AdminOrders() {
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx  = STEPS.indexOf(o.status)
-                  const next = STEPS[idx + 1]
+                  const idx        = STEPS.indexOf(o.status)
+                  const next       = STEPS[idx + 1]
                   const isExpanded = expanded === o.tracking
                   return (
-                    <>
-                      <tr key={o._id}>
+                    <tbody key={o._id}>
+                      <tr>
                         <td>{o.tracking}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
                         <td>
-                          <span className={
-                            o.status === 'paid'
-                              ? 'badge bg-success'
-                              : 'badge bg-warning text-dark'
-                          }>
+                          {o.address}
+                          <br/>
+                          <small>
+                            {o.town}, {o.ward}<br/>
+                            {o.constituency}, {o.county}
+                          </small>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              o.status === 'paid'
+                                ? 'badge bg-success'
+                                : 'badge bg-warning text-dark'
+                            }
+                          >
                             {o.status.replace('_',' ')}
                           </span>
                         </td>
@@ -157,7 +168,7 @@ export default function AdminOrders() {
                       </tr>
                       {isExpanded && (
                         <tr>
-                          <td colSpan={7} className="bg-light">
+                          <td colSpan={8} className="bg-light">
                             <h6>Order Items</h6>
                             <table className="table table-bordered">
                               <thead>
@@ -188,7 +199,7 @@ export default function AdminOrders() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </tbody>
                   )
                 })}
               </tbody>
