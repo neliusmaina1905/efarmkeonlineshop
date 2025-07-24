@@ -1,6 +1,7 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
 import Order      from '../../../models/Order'
+import { nanoid } from 'nanoid'
 
 export default async function handler(req, res) {
   const { method, body } = req
@@ -9,7 +10,6 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // Fetch all orders, most recent first, and include the full cart
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
         return res.status(200).json(orders)
@@ -21,49 +21,50 @@ export default async function handler(req, res) {
 
     case 'POST': {
       try {
-        // Destructure everything we need from the body
         const {
           user,
           customerName,
           phone,
           address,
           cart,
-          tracking,
-          status,
-          placedAt,
           total,
           paid,
           balance,
+          tracking: clientTracking,
+          status:   clientStatus
         } = body
 
-        // Validate required payment fields
-        if (!phone || typeof paid !== 'number') {
-          return res.status(400).json({ error: 'Missing phone or paid amount' })
+        if (!customerName || !phone) {
+          return res.status(400).json({ error: 'Missing customerName or phone' })
         }
-        if (typeof total !== 'number' || typeof balance !== 'number') {
-          return res.status(400).json({ error: 'Missing total or balance' })
+        if (!address || typeof address !== 'string') {
+          return res.status(400).json({ error: 'Missing or invalid address' })
+        }
+        if (!Array.isArray(cart) || cart.length === 0) {
+          return res.status(400).json({ error: 'Cart must be a non‑empty array' })
+        }
+        if (
+          typeof total   !== 'number' ||
+          typeof paid    !== 'number' ||
+          typeof balance !== 'number'
+        ) {
+          return res.status(400).json({ error: 'total, paid, and balance must be numbers' })
         }
 
-        // Build order document
+        const tracking = clientTracking || `CO_${nanoid(8)}`
         const orderData = {
           customerName,
           phone,
           address,
-          cart,                 // ← this now matches your schema
-          tracking,
-          status,
-          placedAt: placedAt
-            ? new Date(placedAt)
-            : new Date(),
+          cart,
           total,
           paid,
           balance,
+          tracking,
+          ...(clientStatus ? { status: clientStatus } : {})
         }
-        if (user) {
-          orderData.user = user
-        }
+        if (user) orderData.user = user
 
-        // Persist to Mongo
         const order = await Order.create(orderData)
         return res.status(201).json(order)
       } catch (err) {
@@ -74,6 +75,7 @@ export default async function handler(req, res) {
 
     default:
       res.setHeader('Allow', ['GET', 'POST'])
-      return res.status(405).end(Method ${method} Not Allowed)
+      // <-- use backticks here!
+      return res.status(405).end(`Method ${method} Not Allowed`)
   }
 }
