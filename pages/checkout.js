@@ -12,7 +12,7 @@ import {
   useElements
 } from '@stripe/react-stripe-js'
 
-// import your location hierarchy
+// import your raw JSON as an object: { CountyName: { ConstituencyName: [ wards... ] } }
 import LOCATIONS from '../data/locations.json'
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
@@ -27,6 +27,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     if (!stripe || !elements) return
     setBusy(true)
     try {
+      // 1) Create a PaymentIntent on your backend
       const { clientSecret } = await fetch(
         '/api/pay/stripe/create-payment-intent',
         {
@@ -35,12 +36,11 @@ function StripeCardForm({ amount, onSuccess, onError }) {
           body: JSON.stringify({ amount })
         }
       ).then(r => r.json())
-
+      // 2) Confirm with the card data
       const { error, paymentIntent } = await stripe.confirmCardPayment(
         clientSecret,
         { payment_method: { card: elements.getElement(CardElement) } }
       )
-
       if (error) onError(error.message)
       else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent)
     } catch (err) {
@@ -72,30 +72,64 @@ export default function Checkout() {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  const [cart, setCart]     = useState([])
-  const [total, setTotal]   = useState(0)
-  const depositAmount       = Math.round(total * 0.5)
+  // load cart & total
+  const [cart, setCart]   = useState([])
+  const [total, setTotal] = useState(0)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
+    const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
+    setTotal(isNaN(stored) ? 0 : stored)
+  }, [])
+  const depositAmount = Math.round(total * 0.5)
 
   // form fields
-  const [formData, setForm] = useState({
-    customerName:  '',
-    phone:         '',
-    county:        '',
-    constituency:  '',
-    ward:          '',
-    town:          ''
+  const [form, setForm] = useState({
+    customerName: '',
+    phone:        '',
+    county:       '',
+    constituency: '',
+    ward:         '',
+    town:         ''
   })
   const handleChange = e =>
-    setForm(fd => ({ ...fd, [e.target.name]: e.target.value }))
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
-  // for dropdowns
+  // derive dropdown lists
+  const counties       = Object.keys(LOCATIONS)
   const [constituencies, setConstituencies] = useState([])
   const [wards, setWards]                   = useState([])
 
-  // payment state
+  // when county changes
+  useEffect(() => {
+    if (form.county) {
+      setConstituencies(Object.keys(LOCATIONS[form.county]))
+    } else {
+      setConstituencies([])
+    }
+    // reset downstream
+    setForm(f => ({ ...f, constituency: '', ward: '' }))
+    setWards([])
+  }, [form.county])
+
+  // when constituency changes
+  useEffect(() => {
+    if (form.county && form.constituency) {
+      setWards(LOCATIONS[form.county][form.constituency] || [])
+    } else {
+      setWards([])
+    }
+    setForm(f => ({ ...f, ward: '' }))
+  }, [form.constituency])
+
+  // build single address string
+  const getAddressString = () =>
+    `${form.county}, ${form.constituency}, ${form.ward}, ${form.town}`
+
+  // payment states
   const [method, setMethod]       = useState('mpesa')
   const [tracking, setTracking]   = useState(null)
-  const [status, setStatus]       = useState(null)  // 'pending' | 'paid' | 'failed'
+  const [status, setStatus]       = useState(null)
   const [failReason, setFail]     = useState('')
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast]         = useState('')
@@ -105,50 +139,13 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // load cart & total
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
-    const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
-    setTotal(isNaN(stored) ? 0 : stored)
-  }, [])
-
-  // when county changes → populate constituencies
-  useEffect(() => {
-    const countyObj = LOCATIONS.find(c => c.name === formData.county)
-    if (countyObj) {
-      setConstituencies(countyObj.constituencies)
-    } else {
-      setConstituencies([])
-    }
-    // reset downstream fields
-    setForm(fd => ({ ...fd, constituency: '', ward: '' }))
-    setWards([])
-  }, [formData.county])
-
-  // when constituency changes → populate wards
-  useEffect(() => {
-    const consObj = constituencies.find(c => c.name === formData.constituency)
-    if (consObj) {
-      setWards(consObj.wards)
-    } else {
-      setWards([])
-    }
-    setForm(fd => ({ ...fd, ward: '' }))
-  }, [formData.constituency, constituencies])
-
-  // build the address string
-  const getAddressString = () =>
-    `${formData.county}, ${formData.constituency}, ${formData.ward}, ${formData.town}`
-
-  // helper to POST order + decrement inventory
+  // helper to post order & decrement stock
   const postOrder = async paidAmount => {
-    const addressString = getAddressString()
     const payload = {
       user:         user.id,
-      customerName: formData.customerName,
-      phone:        formData.phone,
-      address:      addressString,
+      customerName: form.customerName,
+      phone:        form.phone,
+      address:      getAddressString(),
       cart,
       tracking,
       status:       'paid',
@@ -160,24 +157,25 @@ export default function Checkout() {
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body:   JSON.stringify(payload)
     })
     if (!res.ok) throw new Error('Order creation failed')
 
-    // decrement stock
-    await Promise.all(cart.map(item =>
-      fetch('/api/products/update-quantity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
-      })
-    ))
+    await Promise.all(
+      cart.map(item =>
+        fetch('/api/products/update-quantity', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
+        })
+      )
+    )
 
     localStorage.removeItem('efarmerke_cart')
     return payload
   }
 
-  // M‑Pesa STK push
+  // M‑Pesa STK Push
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) return showToast('Please sign in to place an order.')
@@ -187,7 +185,7 @@ export default function Checkout() {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: formData.phone, amount: depositAmount })
+        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
@@ -201,25 +199,25 @@ export default function Checkout() {
     }
   }
 
-  // poll M‑Pesa result, then post order
+  // poll for STK result → post order
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
       const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
       if (res.ok) {
-        const data = await res.json()
-        if (data.status === 'paid' || data.status === 'failed') {
+        const { status: s, failedReason } = await res.json()
+        if (s === 'paid' || s === 'failed') {
           clearInterval(iv)
-          setStatus(data.status)
-          if (data.status === 'paid') {
+          setStatus(s)
+          if (s === 'paid') {
             try {
-              const payload = await postOrder(data.paid)
+              const payload = await postOrder(depositAmount)
               setDone({ ...payload, tracking })
             } catch (e) {
               showToast(e.message)
             }
           } else {
-            setFail(data.failedReason)
+            setFail(failedReason)
           }
         }
       }
@@ -227,10 +225,11 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // card success
+  // card flow success
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     try {
+      setTracking(pi.id)
       const payload = await postOrder(depositAmount)
       setDone({ ...payload, tracking: pi.id })
       setStatus('paid')
@@ -241,13 +240,13 @@ export default function Checkout() {
     }
   }
 
-  // render states…
+  // UI states...
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
         <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
         <h2>Waiting for payment…</h2>
-        <p>Please approve the prompt on your phone.</p>
+        <p>Please approve on your phone.</p>
       </div>
     )
   }
@@ -279,7 +278,7 @@ export default function Checkout() {
     )
   }
 
-  // main form
+  // Main checkout form
   return (
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
@@ -291,6 +290,7 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
+            {/* Payment method toggle */}
             <div className="mb-4">
               <label className="me-3">
                 <input
@@ -313,13 +313,14 @@ export default function Checkout() {
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
             >
               <div className="row g-3">
+                {/* Name & Phone */}
                 <div className="col-md-6">
                   <label>Full Name</label>
                   <input
                     name="customerName"
                     className="form-control"
                     required
-                    value={formData.customerName}
+                    value={form.customerName}
                     onChange={handleChange}
                   />
                 </div>
@@ -331,22 +332,23 @@ export default function Checkout() {
                     className="form-control"
                     required
                     placeholder="07xxxxxxxx or 2547xxxxxxxxx"
-                    value={formData.phone}
+                    value={form.phone}
                     onChange={handleChange}
                   />
                 </div>
+                {/* County → Constituency → Ward → Town */}
                 <div className="col-md-3">
                   <label>County</label>
                   <select
                     name="county"
                     className="form-select"
                     required
-                    value={formData.county}
+                    value={form.county}
                     onChange={handleChange}
                   >
                     <option value="">-- Select County --</option>
-                    {LOCATIONS.map(c => (
-                      <option key={c.name} value={c.name}>{c.name}</option>
+                    {counties.map(cn => (
+                      <option key={cn} value={cn}>{cn}</option>
                     ))}
                   </select>
                 </div>
@@ -357,12 +359,12 @@ export default function Checkout() {
                     className="form-select"
                     required
                     disabled={!constituencies.length}
-                    value={formData.constituency}
+                    value={form.constituency}
                     onChange={handleChange}
                   >
                     <option value="">-- Select Constituency --</option>
-                    {constituencies.map(c => (
-                      <option key={c.name} value={c.name}>{c.name}</option>
+                    {constituencies.map(cs => (
+                      <option key={cs} value={cs}>{cs}</option>
                     ))}
                   </select>
                 </div>
@@ -373,12 +375,12 @@ export default function Checkout() {
                     className="form-select"
                     required
                     disabled={!wards.length}
-                    value={formData.ward}
+                    value={form.ward}
                     onChange={handleChange}
                   >
                     <option value="">-- Select Ward --</option>
-                    {wards.map(w => (
-                      <option key={w} value={w}>{w}</option>
+                    {wards.map(wd => (
+                      <option key={wd} value={wd}>{wd}</option>
                     ))}
                   </select>
                 </div>
@@ -389,7 +391,7 @@ export default function Checkout() {
                     className="form-control"
                     required
                     placeholder="e.g. Nyahururu"
-                    value={formData.town}
+                    value={form.town}
                     onChange={handleChange}
                   />
                 </div>
