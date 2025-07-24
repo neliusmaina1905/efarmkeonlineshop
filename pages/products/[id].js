@@ -14,12 +14,12 @@ export default function ProductDetail({ product }) {
   const CART_KEY = 'efarmerke_cart'
 
   // nearest‑hub info
-  const [hubName, setHubName] = useState('')
+  const [hubName, setHubName]       = useState('')
   const [distanceKm, setDistanceKm] = useState(0)
-  const [maxGoats, setMaxGoats] = useState(1)
+  const [maxGoats, setMaxGoats]     = useState(1)
 
   const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
-  const [quantity, setQuantity] = useState(1)
+  const [quantity, setQuantity]           = useState(1)
 
   // on mount: load county from localStorage and compute hub info
   useEffect(() => {
@@ -27,7 +27,6 @@ export default function ProductDetail({ product }) {
 
     const county = localStorage.getItem('efarmerke_county')
     if (!county) {
-      // no county selected → fallback values
       setHubName('')
       setDistanceKm(0)
       setMaxGoats(1)
@@ -65,18 +64,23 @@ export default function ProductDetail({ product }) {
     // update local cart
     const raw = localStorage.getItem(CART_KEY) || '[]'
     const cart = JSON.parse(raw)
-    const idx = cart.findIndex(i => i.id === product._id)
+    const idx  = cart.findIndex(i => i.id === product._id)
+
+    // include gender & ageRange in cart item
+    const item = {
+      id:        product._id,
+      name:      product.name,
+      gender:    product.gender || '',
+      ageRange:  product.ageRange || '',
+      price:     product.price,
+      image:     product.images?.[0] || '',
+      quantity,
+    }
 
     if (idx > -1) {
-      cart[idx].quantity = Math.min(maxGoats, cart[idx].quantity + quantity)
+      cart[idx] = item
     } else {
-      cart.push({
-        id:       product._id,
-        name:     product.name,
-        price:    product.price,
-        image:    product.images?.[0] || '',
-        quantity,
-      })
+      cart.push(item)
     }
 
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
