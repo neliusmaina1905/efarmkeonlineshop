@@ -1,61 +1,48 @@
 // models/Order.js
 import mongoose from 'mongoose'
 
-// Sub-schema for cart items, including gender and ageRange
+// Cart item sub‐schema
 const CartItemSchema = new mongoose.Schema({
   id:        { type: String, required: true },
   name:      { type: String, required: true },
-  gender:    { type: String, default: null },    // 'buck' or 'doe'
-  ageRange:  { type: String, default: null },    // e.g. '6-12 months'
+  gender:    { type: String, default: null },
+  ageRange:  { type: String, default: null },
   price:     { type: Number, required: true },
   image:     { type: String, default: '' },
   quantity:  { type: Number, required: true }
 }, { _id: false })
 
 const OrderSchema = new mongoose.Schema({
-  user: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  },
-  tracking: {
-    type: String,
-    required: true,
-    unique: true
-  },
+  user:         { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  tracking:     { type: String, required: true, unique: true },
   customerName: { type: String, required: true },
   phone:        { type: String, required: true },
+
+  // structured address
+  county:       { type: String, required: true },
+  constituency: { type: String, required: true },
+  ward:         { type: String, required: true },
+  town:         { type: String, required: true },
+
+  // full text for convenience / legacy
   address:      { type: String, required: true },
 
-  // Cart with detailed items
-  cart: { type: [CartItemSchema], default: [] },
+  cart:         { type: [CartItemSchema], default: [] },
+  placedAt:     { type: Date, default: Date.now },
 
-  placedAt: {
-    type: Date,
-    default: Date.now
-  },
+  total:        { type: Number, required: true },
+  paid:         { type: Number, required: true },
+  balance:      { type: Number, required: true },
 
-  // PAYMENT METADATA
-  total:      { type: Number, required: true },   // full order value
-  paid:       { type: Number, required: true },   // amount paid so far
-  balance:    { type: Number, required: true },   // remaining KSH
-
-  paidAt:     Date,                               // timestamp of last payment
-  receipt:    String,                             // MpesaReceiptNumber
+  paidAt:       Date,
+  receipt:      String,
 
   status: {
     type: String,
-    enum: [
-      'pending',        // STK push sent but not confirmed
-      'paid',           // deposit or full confirmed
-      'packed',         // packed for delivery
-      'out_for_delivery',
-      'delivered',
-      'failed'
-    ],
+    enum: ['pending','paid','packed','out_for_delivery','delivered','failed'],
     default: 'pending'
   },
-  failedReason: { type: String, default: null }
+  failedReason: { type: String }
 })
 
 export default mongoose.models.Order || mongoose.model('Order', OrderSchema)
