@@ -76,8 +76,8 @@ export default function Checkout() {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // cart & totals
-  const [cart, setCart]   = useState([])
+  // cart & total
+  const [cart, setCart] = useState([])
   const [total, setTotal] = useState(0)
 
   // form fields
@@ -90,37 +90,32 @@ export default function Checkout() {
     town: ''
   })
 
-  // progressive location lists
+  // cascading location lists
   const [counties, setCounties] = useState([])
   const [constituencies, setConstituencies] = useState([])
-  const [wards, setWards]       = useState([])
+  const [wards, setWards] = useState([])
 
   // payment & order state
-  const [method, setMethod]     = useState('mpesa')
+  const [method, setMethod] = useState('mpesa')
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus]     = useState(null) // 'pending' | 'paid' | 'failed'
-  const [failReason, setFail]   = useState('')
+  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
+  const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
-  const [toast, setToast]       = useState('')
+  const [toast, setToast] = useState('')
 
-  // load cart + locations on mount
+  // on mount: load cart + counties
   useEffect(() => {
     if (typeof window === 'undefined') return
     setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
-    const stored = parseInt(
-      localStorage.getItem('efarmerke_grandTotal') || '0', 10
-    )
+    const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
     setTotal(isNaN(stored) ? 0 : stored)
-
-    // initialise counties
     setCounties(Object.keys(locations))
   }, [])
 
-  // when county changes, load constituencies
+  // when county changes → load constituencies
   useEffect(() => {
     if (form.county) {
       setConstituencies(Object.keys(locations[form.county]))
-      // reset downstream
       setForm(f => ({ ...f, constituency: '', ward: '', town: '' }))
       setWards([])
     } else {
@@ -129,7 +124,7 @@ export default function Checkout() {
     }
   }, [form.county])
 
-  // when constituency changes, load wards
+  // when constituency changes → load wards
   useEffect(() => {
     if (form.county && form.constituency) {
       setWards(locations[form.county][form.constituency])
@@ -139,7 +134,6 @@ export default function Checkout() {
     }
   }, [form.constituency])
 
-  // handle any input/select change
   const handleChange = e => {
     const { name, value } = e.target
     setForm(f => ({ ...f, [name]: value }))
@@ -152,23 +146,54 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // helper: post the _finalized_ order and decrement inventory
+  // 1) Create a pending order record so polling can find it
+  const createPendingOrder = async checkoutId => {
+    const { customerName, phone, county, constituency, ward, town } = form
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user:         user.id,
+        customerName,
+        phone,
+        county,
+        constituency,
+        ward,
+        town,
+        cart,
+        total,
+        paid:        0,
+        balance:     total,
+        tracking:    checkoutId,
+        status:      'pending',
+        placedAt:    new Date().toISOString()
+      })
+    })
+    if (!res.ok) throw new Error('Could not create pending order')
+  }
+
+  // 2) Finalize the order once payment is confirmed
   const postOrder = async paidAmount => {
-    const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
+    const { customerName, phone, county, constituency, ward, town } = form
+    const address = `${town}, ${ward}, ${constituency}, ${county}`
     const payload = {
       user:         user.id,
-      customerName: form.customerName,
-      phone:        form.phone,
+      customerName,
+      phone,
+      county,
+      constituency,
+      ward,
+      town,
       address,
       cart,
       total,
-      paid:   paidAmount,
+      paid:    paidAmount,
       balance: total - paidAmount
     }
 
     const res = await fetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type':'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     })
     if (!res.ok) throw new Error('Order creation failed')
@@ -177,11 +202,8 @@ export default function Checkout() {
     await Promise.all(cart.map(item =>
       fetch('/api/products/update-quantity', {
         method: 'POST',
-        headers: { 'Content-Type':'application/json' },
-        body: JSON.stringify({
-          id:          item.id,
-          decrementBy: item.quantity
-        })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
       })
     ))
 
@@ -189,7 +211,7 @@ export default function Checkout() {
     return payload
   }
 
-  // M‑Pesa flow
+  // M‑Pesa flow: initiate STK, create pending, then poll
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -202,41 +224,18 @@ export default function Checkout() {
     try {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
-        headers: { 'Content-Type':'application/json' },
-        body: JSON.stringify({
-          phone:  form.phone,
-          amount: depositAmount
-        })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      // **1) create a pending order record** so our first GET will find it
-      {
-        const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
-        await fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type':'application/json' },
-          body: JSON.stringify({
-            user:         user.id,
-            customerName: form.customerName,
-            phone:        form.phone,
-            address,
-            cart,
-            total,
-            paid:    0,               // not yet paid
-            balance: total,
-            tracking: CheckoutRequestID,
-            status:   'pending',
-            placedAt: new Date().toISOString()
-          })
-        })
-      }
+      // immediately record a pending order
+      await createPendingOrder(CheckoutRequestID)
 
       showToast('Approve on phone…')
       setTracking(CheckoutRequestID)
-
     } catch (err) {
       showToast('Error: ' + err.message)
       setStatus('failed')
@@ -244,7 +243,7 @@ export default function Checkout() {
     }
   }
 
-  // poll M‑Pesa result, then mark paid + decrement inventory
+  // Poll for M‑Pesa status, then PATCH + finalize
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -254,15 +253,13 @@ export default function Checkout() {
         if (data.status === 'paid' || data.status === 'failed') {
           clearInterval(iv)
           setStatus(data.status)
-
           if (data.status === 'paid') {
-            // **2) PATCH that pending order** to mark it paid
+            // mark existing order record as paid
             await fetch(`/api/orders/${tracking}`, {
               method: 'PATCH',
-              headers: { 'Content-Type':'application/json' },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: 'paid', paid: data.paid })
             })
-
             try {
               const payload = await postOrder(data.paid)
               setDone({ ...payload, tracking })
@@ -278,7 +275,7 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // card flow
+  // Card‐flow success handler
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     try {
@@ -292,7 +289,7 @@ export default function Checkout() {
     }
   }
 
-  // --- UI states ---
+  // UI states: waiting, success, failure...
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
@@ -307,10 +304,7 @@ export default function Checkout() {
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
-        <p className="text-success">
-          Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
-        </p>
+        <p>Your payment of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
         <button className="btn btn-success" onClick={() => router.push('/products')}>
           Back to Goats
         </button>
@@ -330,33 +324,37 @@ export default function Checkout() {
     )
   }
 
-  // --- main checkout form ---
+  // Main checkout form
   return (
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
       <div className="container py-4">
-        <Link href="/products"><a className="btn btn-success mb-4">← Browse Goats</a></Link>
+        <Link href="/products">
+          <a className="btn btn-success mb-4">← Browse Goats</a>
+        </Link>
         <h2>Checkout</h2>
 
         {cart.length === 0 ? (
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* payment method toggle */}
+            {/* Payment method toggle */}
             <div className="mb-4">
               <label className="me-3">
                 <input
                   type="radio"
                   checked={method === 'mpesa'}
                   onChange={() => setMethod('mpesa')}
-                /> M‑Pesa
+                />{' '}
+                M‑Pesa
               </label>
-              <label>
+              <label className="ms-3">
                 <input
                   type="radio"
                   checked={method === 'card'}
                   onChange={() => setMethod('card')}
-                /> Credit/Debit Card
+                />{' '}
+                Credit/Debit Card
               </label>
             </div>
 
@@ -364,7 +362,7 @@ export default function Checkout() {
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
             >
-              {/* Customer Info */}
+              {/* Customer info */}
               <div className="mb-3">
                 <label className="form-label">Full Name</label>
                 <input
