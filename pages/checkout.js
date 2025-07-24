@@ -107,45 +107,7 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // helper to post order and decrement inventory
-  const postOrder = async paidAmount => {
-    const county       = localStorage.getItem('efarmerke_county') || ''
-    const transportFee = Number(localStorage.getItem('efarmerke_transport') || '0')
-    const balance      = total - paidAmount
-
-    const payload = {
-      user:         user.id,
-      customerName: formData.customerName,
-      phone:        formData.phone,
-      county,
-      transportFee,
-      items:        cart,
-      total,
-      paid:   paidAmount,
-      balance
-    }
-
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:   JSON.stringify(payload)
-    })
-    if (!res.ok) throw new Error('Order creation failed')
-
-    // decrement inventory
-    await Promise.all(cart.map(item =>
-      fetch('/api/products/update-quantity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
-      })
-    ))
-
-    localStorage.removeItem('efarmerke_cart')
-    return payload
-  }
-
-  // M‑Pesa STK Push
+  // Kick off M‑Pesa STK Push
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -166,6 +128,49 @@ export default function Checkout() {
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
       showToast('Approve on phone…')
+
+      const order = {
+        user:     user.id,
+        ...formData,
+        tracking: CheckoutRequestID,
+        cart,
+        placedAt: new Date().toISOString(),
+        status:   'pending',
+        total,
+        paid:     depositAmount,
+        balance:  total - depositAmount
+      }
+
+      // persist locally & clear cart
+      localStorage.setItem(
+        'efarmerke_orders',
+        JSON.stringify([
+          ...(JSON.parse(localStorage.getItem('efarmerke_orders') || '[]')),
+          order
+        ])
+      )
+      localStorage.removeItem('efarmerke_cart')
+
+      // record order server‑side
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(order)
+      })
+
+      // decrement inventory
+      for (const item of cart) {
+        await fetch('/api/products/update-quantity', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id:          item.id,
+            decrementBy: item.quantity
+          })
+        })
+      }
+
+      setDone(order)
       setTracking(CheckoutRequestID)
     } catch (err) {
       showToast('Error: ' + err.message)
@@ -174,55 +179,63 @@ export default function Checkout() {
     }
   }
 
-  // poll for result then post order
-useEffect(() => {
-  if (!tracking || method !== 'mpesa') return
-
-  const iv = setInterval(async () => {
-    // ← URL is now a proper template string
-    const res = await fetch(
-      `/api/orders/${tracking}`,
-      { cache: 'no-store' }
-    )
-
-    if (res.ok) {
-      const data = await res.json()
-      if (data.status === 'paid' || data.status === 'failed') {
-        clearInterval(iv)
-        setStatus(data.status)
-
-        if (data.status === 'paid') {
-          try {
-            const payload = await postOrder(data.paid)
-            setDone({ ...payload, tracking })
-          } catch (e) {
-            showToast(e.message)
-          }
-        } else {
-          setFail(data.failedReason)
+  // Poll for M‑Pesa result
+  useEffect(() => {
+    if (!tracking || method !== 'mpesa') return
+    const iv = setInterval(async () => {
+      const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
+      if (res.ok) {
+        const { status: s, failedReason } = await res.json()
+        if (s === 'paid' || s === 'failed') {
+          clearInterval(iv)
+          setStatus(s)
+          if (s === 'failed') setFail(failedReason)
         }
       }
-    }
-  }, 2000)
+    }, 2000)
+    return () => clearInterval(iv)
+  }, [tracking, method])
 
-  return () => clearInterval(iv)
-}, [tracking, method])
-
-  // card payment success
+  // Card payment success
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
-    try {
-      const payload = await postOrder(depositAmount)
-      setDone({ ...payload, tracking: pi.id })
-      setStatus('paid')
-    } catch (err) {
-      showToast(err.message)
-      setStatus('failed')
-      setFail(err.message)
+    const order = {
+      user:     user.id,
+      ...formData,
+      tracking: pi.id,
+      cart,
+      placedAt: new Date().toISOString(),
+      status:   'paid',
+      total,
+      paid:     depositAmount,
+      balance:  total - depositAmount
     }
+
+    // record order
+    await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(order)
+    })
+
+    // decrement inventory
+    for (const item of cart) {
+      await fetch('/api/products/update-quantity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id:          item.id,
+          decrementBy: item.quantity
+        })
+      })
+    }
+
+    localStorage.removeItem('efarmerke_cart')
+    setDone(order)
+    setStatus('paid')
   }
 
-  // UI states
+  // render pending, success, failure states...
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
@@ -265,7 +278,9 @@ useEffect(() => {
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
       <div className="container py-4">
-        <Link href="/products"><a className="btn btn-success mb-4">← Browse Goats</a></Link>
+        <Link href="/products">
+          <a className="btn btn-success mb-4">← Browse Goats</a>
+        </Link>
         <h2>Checkout</h2>
 
         {cart.length === 0 ? (
