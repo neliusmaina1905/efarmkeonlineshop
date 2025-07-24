@@ -26,7 +26,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     setBusy(true)
 
     try {
-      // 1) Create a PaymentIntent on your backend
+      // 1) Create PaymentIntent
       const { clientSecret } = await fetch(
         '/api/pay/stripe/create-payment-intent',
         {
@@ -36,7 +36,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
         }
       ).then(r => r.json())
 
-      // 2) Confirm with the card data
+      // 2) Confirm
       const { error, paymentIntent } = await stripe.confirmCardPayment(
         clientSecret,
         { payment_method: { card: elements.getElement(CardElement) } }
@@ -76,11 +76,11 @@ export default function Checkout() {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // cart & total
-  const [cart, setCart] = useState([])
+  // CART + TOTAL
+  const [cart, setCart]   = useState([])
   const [total, setTotal] = useState(0)
 
-  // form fields
+  // ADDRESS FIELDS
   const [form, setForm] = useState({
     customerName: '',
     phone: '',
@@ -89,21 +89,30 @@ export default function Checkout() {
     ward: '',
     town: ''
   })
+  const handleChange = e =>
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
-  // cascading location lists
-  const [counties, setCounties] = useState([])
+  // CASCADE LISTS
+  const [counties, setCounties]         = useState([])
   const [constituencies, setConstituencies] = useState([])
-  const [wards, setWards] = useState([])
+  const [wards, setWards]               = useState([])
 
-  // payment & order state
-  const [method, setMethod] = useState('mpesa')
+  // PAYMENT / FLOW STATE
+  const [method, setMethod]     = useState('mpesa')
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
-  const [failReason, setFail] = useState('')
+  const [status, setStatus]     = useState(null)  // 'pending' | 'paid' | 'failed'
+  const [failReason, setFail]   = useState('')
   const [completedOrder, setDone] = useState(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast]       = useState('')
 
-  // on mount: load cart + counties
+  const depositAmount = Math.round(total * 0.5)
+
+  const showToast = msg => {
+    setToast(msg)
+    setTimeout(() => setToast(''), 3000)
+  }
+
+  // INITIAL LOAD: cart, total, counties
   useEffect(() => {
     if (typeof window === 'undefined') return
     setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
@@ -112,7 +121,7 @@ export default function Checkout() {
     setCounties(Object.keys(locations))
   }, [])
 
-  // when county changes → load constituencies
+  // COUNTY → load constituencies
   useEffect(() => {
     if (form.county) {
       setConstituencies(Object.keys(locations[form.county]))
@@ -124,7 +133,7 @@ export default function Checkout() {
     }
   }, [form.county])
 
-  // when constituency changes → load wards
+  // CONSTITUENCY → load wards
   useEffect(() => {
     if (form.county && form.constituency) {
       setWards(locations[form.county][form.constituency])
@@ -134,84 +143,7 @@ export default function Checkout() {
     }
   }, [form.constituency])
 
-  const handleChange = e => {
-    const { name, value } = e.target
-    setForm(f => ({ ...f, [name]: value }))
-  }
-
-  const depositAmount = Math.round(total * 0.5)
-
-  const showToast = msg => {
-    setToast(msg)
-    setTimeout(() => setToast(''), 3000)
-  }
-
-  // 1) Create a pending order record so polling can find it
-  const createPendingOrder = async checkoutId => {
-    const { customerName, phone, county, constituency, ward, town } = form
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        user:         user.id,
-        customerName,
-        phone,
-        county,
-        constituency,
-        ward,
-        town,
-        cart,
-        total,
-        paid:        0,
-        balance:     total,
-        tracking:    checkoutId,
-        status:      'pending',
-        placedAt:    new Date().toISOString()
-      })
-    })
-    if (!res.ok) throw new Error('Could not create pending order')
-  }
-
-  // 2) Finalize the order once payment is confirmed
-  const postOrder = async paidAmount => {
-    const { customerName, phone, county, constituency, ward, town } = form
-    const address = `${town}, ${ward}, ${constituency}, ${county}`
-    const payload = {
-      user:         user.id,
-      customerName,
-      phone,
-      county,
-      constituency,
-      ward,
-      town,
-      address,
-      cart,
-      total,
-      paid:    paidAmount,
-      balance: total - paidAmount
-    }
-
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    })
-    if (!res.ok) throw new Error('Order creation failed')
-
-    // decrement inventory
-    await Promise.all(cart.map(item =>
-      fetch('/api/products/update-quantity', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
-      })
-    ))
-
-    localStorage.removeItem('efarmerke_cart')
-    return payload
-  }
-
-  // M‑Pesa flow: initiate STK, create pending, then poll
+  // M‑PESA FLOW: initiate & create pending
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -225,14 +157,36 @@ export default function Checkout() {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
+        body: JSON.stringify({
+          phone: form.phone,
+          amount: depositAmount
+        })
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      // immediately record a pending order
-      await createPendingOrder(CheckoutRequestID)
+      // 1️⃣ create a pending order record
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user:         user.id,
+          customerName: form.customerName,
+          phone:        form.phone,
+          county:       form.county,
+          constituency: form.constituency,
+          ward:         form.ward,
+          town:         form.town,
+          cart,
+          total,
+          paid:    0,
+          balance: total,
+          tracking: CheckoutRequestID,
+          status:   'pending',
+          placedAt: new Date().toISOString()
+        })
+      })
 
       showToast('Approve on phone…')
       setTracking(CheckoutRequestID)
@@ -243,7 +197,7 @@ export default function Checkout() {
     }
   }
 
-  // Poll for M‑Pesa status, then PATCH + finalize
+  // POLL for STK result → PATCH to paid + decrement
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -253,19 +207,39 @@ export default function Checkout() {
         if (data.status === 'paid' || data.status === 'failed') {
           clearInterval(iv)
           setStatus(data.status)
+
           if (data.status === 'paid') {
-            // mark existing order record as paid
+            // 2️⃣ mark record paid
             await fetch(`/api/orders/${tracking}`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'paid', paid: data.paid })
+              body: JSON.stringify({
+                status: 'paid',
+                paid:   data.paid
+              })
             })
-            try {
-              const payload = await postOrder(data.paid)
-              setDone({ ...payload, tracking })
-            } catch (e) {
-              showToast(e.message)
-            }
+
+            // 3️⃣ decrement inventory & clear cart
+            await Promise.all(
+              cart.map(item =>
+                fetch('/api/products/update-quantity', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    id:          item.id,
+                    decrementBy: item.quantity
+                  })
+                })
+              )
+            )
+            localStorage.removeItem('efarmerke_cart')
+
+            // show thank you
+            setDone({
+              customerName: form.customerName,
+              paid:         data.paid,
+              balance:      total - data.paid
+            })
           } else {
             setFail(data.failedReason)
           }
@@ -275,46 +249,96 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // Card‐flow success handler
+  // CARD FLOW → reuse StripeCardForm + no pending needed
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
-    try {
-      const payload = await postOrder(depositAmount)
-      setDone({ ...payload, tracking: pi.id })
-      setStatus('paid')
-    } catch (err) {
-      showToast(err.message)
-      setStatus('failed')
-      setFail(err.message)
+    // create fully‑paid order in one go
+    const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
+    const payload = {
+      user:         user.id,
+      customerName: form.customerName,
+      phone:        form.phone,
+      address,
+      cart,
+      total,
+      paid:    depositAmount,
+      balance: total - depositAmount,
+      tracking: pi.id,
+      status:   'paid',
+      placedAt: new Date().toISOString()
     }
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    if (!res.ok) {
+      showToast('Order creation failed')
+      setStatus('failed')
+      return
+    }
+    // decrement & clear
+    await Promise.all(
+      cart.map(item =>
+        fetch('/api/products/update-quantity', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id:          item.id,
+            decrementBy: item.quantity
+          })
+        })
+      )
+    )
+    localStorage.removeItem('efarmerke_cart')
+    setDone(payload)
+    setStatus('paid')
   }
 
-  // UI states: waiting, success, failure...
+  // === RENDER STATES ===
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
-        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
+        <Head>
+          <title>Waiting for Payment… • EfarmerKE</title>
+        </Head>
         <h2>Waiting for payment…</h2>
         <p>Please approve the prompt on your phone.</p>
       </div>
     )
   }
+
   if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
-        <Head><title>Thank You • EfarmerKE</title></Head>
+        <Head>
+          <title>Thank You • EfarmerKE</title>
+        </Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>Your payment of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
-        <button className="btn btn-success" onClick={() => router.push('/products')}>
+        <p>
+          Your 50% deposit of KSH{' '}
+          {completedOrder.paid.toLocaleString()} was successful.
+        </p>
+        <p className="text-success">
+          Remaining KSH {completedOrder.balance.toLocaleString()} due on
+          delivery.
+        </p>
+        <button
+          className="btn btn-success"
+          onClick={() => router.push('/products')}
+        >
           Back to Goats
         </button>
       </div>
     )
   }
+
   if (status === 'failed') {
     return (
       <div className="container py-4">
-        <Head><title>Payment Failed • EfarmerKE</title></Head>
+        <Head>
+          <title>Payment Failed • EfarmerKE</title>
+        </Head>
         <h2>Payment Failed</h2>
         <p>{failReason}</p>
         <button className="btn btn-primary" onClick={() => setStatus(null)}>
@@ -324,10 +348,12 @@ export default function Checkout() {
     )
   }
 
-  // Main checkout form
+  // === MAIN FORM ===
   return (
     <>
-      <Head><title>Checkout • EfarmerKE</title></Head>
+      <Head>
+        <title>Checkout • EfarmerKE</title>
+      </Head>
       <div className="container py-4">
         <Link href="/products">
           <a className="btn btn-success mb-4">← Browse Goats</a>
@@ -338,7 +364,7 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Payment method toggle */}
+            {/* Payment Method */}
             <div className="mb-4">
               <label className="me-3">
                 <input
@@ -348,7 +374,7 @@ export default function Checkout() {
                 />{' '}
                 M‑Pesa
               </label>
-              <label className="ms-3">
+              <label>
                 <input
                   type="radio"
                   checked={method === 'card'}
@@ -358,42 +384,45 @@ export default function Checkout() {
               </label>
             </div>
 
+            {/* Form */}
             <form
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
             >
-              {/* Customer info */}
-              <div className="mb-3">
-                <label className="form-label">Full Name</label>
-                <input
-                  name="customerName"
-                  className="form-control"
-                  required
-                  value={form.customerName}
-                  onChange={handleChange}
-                />
-              </div>
-              <div className="mb-3">
-                <label className="form-label">Phone Number</label>
-                <input
-                  name="phone"
-                  type="tel"
-                  className="form-control"
-                  required
-                  placeholder="07xxxxxxxx or 2547xxxxxxxxx"
-                  value={form.phone}
-                  onChange={handleChange}
-                />
+              <div className="row g-3">
+                <div className="col-md-6">
+                  <label className="form-label">Full Name</label>
+                  <input
+                    name="customerName"
+                    className="form-control"
+                    required
+                    value={form.customerName}
+                    onChange={handleChange}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label">Phone Number</label>
+                  <input
+                    name="phone"
+                    type="tel"
+                    className="form-control"
+                    required
+                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                    value={form.phone}
+                    onChange={handleChange}
+                  />
+                </div>
               </div>
 
               {/* Delivery Address */}
-              <fieldset className="border p-3 mb-3">
-                <legend className="float-none w-auto px-2">Delivery Address</legend>
+              <fieldset className="border p-3 my-3">
+                <legend className="float-none w-auto px-2">
+                  Delivery Address
+                </legend>
                 <div className="row g-3">
                   <div className="col-md-3">
-                    <label htmlFor="county" className="form-label">County</label>
+                    <label className="form-label">County</label>
                     <select
-                      id="county"
                       name="county"
                       className="form-select"
                       required
@@ -401,15 +430,16 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select County --</option>
-                      {counties.map(cn => (
-                        <option key={cn} value={cn}>{cn}</option>
+                      {counties.map(c => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
                       ))}
                     </select>
                   </div>
                   <div className="col-md-3">
-                    <label htmlFor="constituency" className="form-label">Constituency</label>
+                    <label className="form-label">Constituency</label>
                     <select
-                      id="constituency"
                       name="constituency"
                       className="form-select"
                       required
@@ -418,15 +448,16 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Constituency --</option>
-                      {constituencies.map(cs => (
-                        <option key={cs} value={cs}>{cs}</option>
+                      {constituencies.map(c => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
                       ))}
                     </select>
                   </div>
                   <div className="col-md-3">
-                    <label htmlFor="ward" className="form-label">Ward</label>
+                    <label className="form-label">Ward</label>
                     <select
-                      id="ward"
                       name="ward"
                       className="form-select"
                       required
@@ -435,15 +466,16 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Ward --</option>
-                      {wards.map(wd => (
-                        <option key={wd} value={wd}>{wd}</option>
+                      {wards.map(w => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
                       ))}
                     </select>
                   </div>
                   <div className="col-md-3">
-                    <label htmlFor="town" className="form-label">Town / Center</label>
+                    <label className="form-label">Town / Center</label>
                     <input
-                      id="town"
                       name="town"
                       className="form-control"
                       required
