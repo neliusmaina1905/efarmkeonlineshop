@@ -72,8 +72,8 @@ export default async function handler(req, res) {
       }
     }
 
-    default:
-      res.setHeader('Allow', ['GET', 'POST'])
-      return res.status(405).end(`Method ${method} Not Allowed`)
-  }
+default:
+  res.setHeader('Allow', ['GET', 'POST'])
+  return res.status(405).end(`Method ${method} Not Allowed`)
 }
+
