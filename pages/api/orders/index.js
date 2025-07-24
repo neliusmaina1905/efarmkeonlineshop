@@ -1,75 +1,79 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
 import Order      from '../../../models/Order'
+import { nanoid } from 'nanoid'
 
 export default async function handler(req, res) {
-  const { method, body } = req
   await dbConnect()
+  const { method } = req
 
   switch (method) {
-    case 'GET': {
+    case 'GET':
       try {
-        // Fetch all orders, most recent first
+        // return all orders, most recent first, including items for admin view
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
-          .select('tracking customerName phone status placedAt user')
         return res.status(200).json(orders)
       } catch (err) {
         console.error('Error fetching orders:', err)
         return res.status(500).json({ error: 'Internal server error' })
       }
-    }
 
-    case 'POST': {
+    case 'POST':
       try {
-        // Destructure everything we need from the body
         const {
           user,
           customerName,
           phone,
-          address,
-          cart,
-          tracking,
-          status,
-          placedAt,
+          county,
+          transportFee,
+          items,
           total,
           paid,
-          balance,
-        } = body
+          balance
+        } = req.body
 
-        // Validate required payment fields
-        if (!phone || typeof paid !== 'number') {
-          return res.status(400).json({ error: 'Missing phone or paid amount' })
+        // required fields validation
+        if (
+          !customerName ||
+          !phone ||
+          !county ||
+          !Array.isArray(items) ||
+          items.length === 0
+        ) {
+          return res.status(400).json({ error: 'Missing required order data' })
         }
-        if (typeof total !== 'number' || typeof balance !== 'number') {
-          return res.status(400).json({ error: 'Missing total or balance' })
+        if (
+          typeof transportFee !== 'number' ||
+          typeof total        !== 'number' ||
+          typeof paid         !== 'number' ||
+          typeof balance      !== 'number'
+        ) {
+          return res.status(400).json({ error: 'Invalid numeric values' })
         }
 
-        // Build order document
+        // generate unique tracking code
+        const tracking = `ws_CO_${nanoid()}`
+
         const orderData = {
+          tracking,
+          user,
           customerName,
           phone,
-          address,
-          cart,
-          tracking,
-          status,
-          placedAt: placedAt ? new Date(placedAt) : new Date(),
+          county,
+          transportFee,
+          items,
           total,
           paid,
-          balance,
-        }
-        if (user) {
-          orderData.user = user
+          balance
         }
 
-        // Persist to Mongo
         const order = await Order.create(orderData)
         return res.status(201).json(order)
       } catch (err) {
         console.error('Error creating order:', err)
-        return res.status(400).json({ error: err.message })
+        return res.status(500).json({ error: 'Order creation failed' })
       }
-    }
 
     default:
       res.setHeader('Allow', ['GET', 'POST'])
