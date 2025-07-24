@@ -17,18 +17,24 @@ const COUNTIES = [
   "Embu","Meru","Kirinyaga","Kitui","Taita Taveta","Nyeri","Tana River","Kwale","Kilifi","Lamu"
 ]
 
+// Override logic for Laikipia & Narok
+const HUB_OVERRIDES = {
+  Laikipia: { hops: 0, minGoats: 1, cost: 40000 },
+  Narok:    { hops: 5, minGoats: 1, cost: 40000 }
+}
+
 export default function Products({ initialProducts }) {
   const [products, setProducts]           = useState(initialProducts)
   const { user }                          = useContext(AuthContext)
   const router                            = useRouter()
 
-  // county‑based logistics
+  // county-based logistics
   const [county, setCounty]               = useState('')
   const [hops, setHops]                   = useState(Infinity)
   const [minGoats, setMinGoats]           = useState(1)
   const [transportCost, setTransportCost] = useState(0)
 
-  // user‑selected quantities
+  // user-selected quantities
   const [quantities, setQuantities]       = useState({})
 
   // — On mount: restore saved county & fee —
@@ -38,13 +44,13 @@ export default function Products({ initialProducts }) {
     const savedFee    = localStorage.getItem('efarmerke_transport')
     if (savedCounty) {
       setCounty(savedCounty)
-      const info = getNearestHub(savedCounty)
+      const info = HUB_OVERRIDES[savedCounty] || getNearestHub(savedCounty)
       setHops(info.hops)
       setMinGoats(info.minGoats)
-    }
-    if (savedFee) {
-      const t = Number(savedFee)
-      if (!isNaN(t)) setTransportCost(t)
+      if (savedFee) {
+        const t = Number(savedFee)
+        if (!isNaN(t)) setTransportCost(t)
+      }
     }
   }, [])
 
@@ -58,14 +64,16 @@ export default function Products({ initialProducts }) {
       localStorage.removeItem('efarmerke_transport')
       return
     }
-    const info = getNearestHub(county)
+
+    const info = HUB_OVERRIDES[county] || getNearestHub(county)
     setHops(info.hops)
     setMinGoats(info.minGoats)
-    // initial fee = flat or per-head-minimum
+
     const baseFee = info.hops > 3
-      ? info.cost      // flat 40,000
+      ? info.cost    // flat rate for 5+ hops
       : 300 * info.minGoats
     setTransportCost(baseFee)
+
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', baseFee.toString())
   }, [county])
@@ -114,7 +122,6 @@ export default function Products({ initialProducts }) {
       return
     }
 
-    // build cart
     const CART_KEY = 'efarmerke_cart'
     const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const idx      = cart.findIndex(i => i.id === prod._id)
@@ -131,12 +138,10 @@ export default function Products({ initialProducts }) {
     }
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // compute actual transport fee
     const fee = hops > 3
-      ? transportCost      // flat rate
-      : 300 * qty          // per head
+      ? transportCost   // flat 40,000 for Narok
+      : 300 * qty       // per-head otherwise
 
-    // persist county & actual fee
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', fee.toString())
 
@@ -214,7 +219,7 @@ export default function Products({ initialProducts }) {
                   alt={prod.name}
                   loading="lazy"
                   className="card-img-top"
-                  style={{ objectFit:'cover',height:'220px' }}
+                  style={{ objectFit:'cover', height:'220px' }}
                 />
                 <div className="card-body d-flex flex-column">
                   <h5 className="card-title">{prod.name}</h5>
@@ -232,7 +237,7 @@ export default function Products({ initialProducts }) {
                       id={`qty-${prod._id}`}
                       type="number"
                       className="form-control"
-                      style={{ maxWidth:'100px' }}
+                    style={{ maxWidth:'100px' }}
                       min={minGoats}
                       max={prod.quantity}
                       value={quantities[prod._id] ?? minGoats}
@@ -270,9 +275,7 @@ export default function Products({ initialProducts }) {
   )
 }
 
-// ----------------------------------------------------------------
 // Static generation with ISR
-// ----------------------------------------------------------------
 export async function getStaticProps() {
   await dbConnect()
   const raw = await Product.find({}).lean()
