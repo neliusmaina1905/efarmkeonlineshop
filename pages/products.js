@@ -125,17 +125,22 @@ export default function Products({ initialProducts }) {
     const CART_KEY = 'efarmerke_cart'
     const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const idx      = cart.findIndex(i => i.id === prod._id)
-    if (idx > -1) {
-      cart[idx].quantity = qty
-    } else {
-      cart.push({
-        id:       prod._id,
-        name:     prod.name,
-        price:    prod.price,
-        image:    prod.images?.[0] || '',
-        quantity: qty
-      })
+    const item = {
+      id:       prod._id,
+      name:     prod.name,
+      price:    prod.price,
+      gender:   prod.gender,      // include buck/does
+      ageRange: prod.ageRange,    // include age
+      image:    prod.images?.[0] || '',
+      quantity: qty
     }
+
+    if (idx > -1) {
+      cart[idx] = item
+    } else {
+      cart.push(item)
+    }
+
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
     const fee = hops > 3
@@ -237,7 +242,7 @@ export default function Products({ initialProducts }) {
                       id={`qty-${prod._id}`}
                       type="number"
                       className="form-control"
-                    style={{ maxWidth:'100px' }}
+                      style={{ maxWidth:'100px' }}
                       min={minGoats}
                       max={prod.quantity}
                       value={quantities[prod._id] ?? minGoats}
