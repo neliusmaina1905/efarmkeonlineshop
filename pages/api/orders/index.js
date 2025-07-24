@@ -1,6 +1,6 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
-import Order     from '../../../models/Order'
+import Order      from '../../../models/Order'
 
 export default async function handler(req, res) {
   const { method, body } = req
@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // Fetch all orders, most recent first, including full cart & address
+        // Fetch all orders, most recent first, and include the full cart
         const orders = await Order.find({})
           .sort({ placedAt: -1 })
         return res.status(200).json(orders)
@@ -49,7 +49,7 @@ export default async function handler(req, res) {
           customerName,
           phone,
           address,
-          cart,                 // matches your Order schema
+          cart,                 // your array of items
           tracking,
           status,
           placedAt: placedAt
@@ -72,8 +72,8 @@ export default async function handler(req, res) {
       }
     }
 
-default:
-  res.setHeader('Allow', ['GET', 'POST'])
-  return res.status(405).end(`Method ${method} Not Allowed`)
+    default:
+      res.setHeader('Allow', ['GET', 'POST'])
+      return res.status(405).end(`Method ${method} Not Allowed`)
+  }
 }
-
