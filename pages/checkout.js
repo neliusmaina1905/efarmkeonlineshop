@@ -175,30 +175,38 @@ export default function Checkout() {
   }
 
   // poll for result then post order
-  useEffect(() => {
-    if (!tracking || method !== 'mpesa') return
-    const iv = setInterval(async () => {
-      const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
-      if (res.ok) {
-        const data = await res.json()
-        if (data.status === 'paid' || data.status === 'failed') {
-          clearInterval(iv)
-          setStatus(data.status)
-          if (data.status === 'paid') {
-            try {
-              const payload = await postOrder(data.paid)
-              setDone({ ...payload, tracking })
-            } catch (e) {
-              showToast(e.message)
-            }
-          } else {
-            setFail(data.failedReason)
+useEffect(() => {
+  if (!tracking || method !== 'mpesa') return
+
+  const iv = setInterval(async () => {
+    // ← URL is now a proper template string
+    const res = await fetch(
+      `/api/orders/${tracking}`,
+      { cache: 'no-store' }
+    )
+
+    if (res.ok) {
+      const data = await res.json()
+      if (data.status === 'paid' || data.status === 'failed') {
+        clearInterval(iv)
+        setStatus(data.status)
+
+        if (data.status === 'paid') {
+          try {
+            const payload = await postOrder(data.paid)
+            setDone({ ...payload, tracking })
+          } catch (e) {
+            showToast(e.message)
           }
+        } else {
+          setFail(data.failedReason)
         }
       }
-    }, 2000)
-    return () => clearInterval(iv)
-  }, [tracking, method])
+    }
+  }, 2000)
+
+  return () => clearInterval(iv)
+}, [tracking, method])
 
   // card payment success
   const onCardSuccess = async pi => {
