@@ -16,18 +16,23 @@ export default function AdminOrders() {
   const [orders, setOrders]     = useState([])
   const [loading, setLoading]   = useState(true)
   const [updating, setUpdating] = useState(false)
-  const [expanded, setExpanded] = useState(null)
+  const [expanded, setExpanded] = useState(null) // tracking of expanded order
 
+  // fetch all orders on mount
   useEffect(() => {
     fetch('/api/orders')
-      .then(r => r.json())
+      .then(res => res.json())
       .then(data => {
         setOrders(data)
         setLoading(false)
       })
-      .catch(() => setLoading(false))
+      .catch(err => {
+        console.error(err)
+        setLoading(false)
+      })
   }, [])
 
+  // advance order status
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
@@ -36,16 +41,17 @@ export default function AdminOrders() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus })
       })
-      if (!res.ok) throw new Error()
-      const updated = await fetch('/api/orders').then(r => r.json())
-      setOrders(updated)
-    } catch (_) {
-      // handle error
+      if (!res.ok) throw new Error('Failed to update status')
+      const updatedList = await fetch('/api/orders').then(r => r.json())
+      setOrders(updatedList)
+    } catch (err) {
+      console.error(err)
     } finally {
       setUpdating(false)
     }
   }
 
+  // toggle detail view
   const toggleDetails = tracking => {
     setExpanded(prev => (prev === tracking ? null : tracking))
   }
@@ -111,17 +117,18 @@ export default function AdminOrders() {
                   const isExpanded = expanded === o.tracking
 
                   return (
-                    <React.Fragment key={o._id}>
-                      {/* summary row */}
-                      <tr>
+                    <>
+                      {/* key goes on the first <tr> */}
+                      <tr key={o._id}>
                         <td>{o.tracking}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
                         <td>
-                          {o.town}<br/>
-                          {o.ward}<br/>
-                          {o.constituency}<br/>
-                          {o.county}
+                          {o.address}<br/>
+                          <small>
+                            {o.town}, {o.ward}<br/>
+                            {o.constituency}, {o.county}
+                          </small>
                         </td>
                         <td>
                           <span
@@ -145,7 +152,7 @@ export default function AdminOrders() {
                               Mark “{next.replace(/_/g, ' ')}”
                             </button>
                           ) : (
-                            '—'
+                            <span>—</span>
                           )}
                         </td>
                         <td>
@@ -153,12 +160,11 @@ export default function AdminOrders() {
                             className="btn btn-sm btn-secondary"
                             onClick={() => toggleDetails(o.tracking)}
                           >
-                            {isExpanded ? 'Hide' : 'View'} Details
+                            {isExpanded ? 'Hide Details' : 'View Details'}
                           </button>
                         </td>
                       </tr>
 
-                      {/* expanded details row */}
                       {isExpanded && (
                         <tr>
                           <td colSpan={8} className="bg-light">
@@ -183,9 +189,7 @@ export default function AdminOrders() {
                                     <td>{item.quantity}</td>
                                     <td>KSH {item.price.toLocaleString()}</td>
                                     <td>
-                                      KSH {(
-                                        item.price * item.quantity
-                                      ).toLocaleString()}
+                                      KSH {(item.price * item.quantity).toLocaleString()}
                                     </td>
                                   </tr>
                                 ))}
@@ -194,7 +198,7 @@ export default function AdminOrders() {
                           </td>
                         </tr>
                       )}
-                    </React.Fragment>
+                    </>
                   )
                 })}
               </tbody>
