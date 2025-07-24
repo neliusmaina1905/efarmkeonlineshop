@@ -171,7 +171,7 @@ export default function AdminOrders() {
                                 </tr>
                               </thead>
                               <tbody>
-                                {o.items.map((item, i) => (
+                                {o.cart.map((item, i) => (
                                   <tr key={i}>
                                     <td>{item.name}</td>
                                     <td>{item.gender}</td>
