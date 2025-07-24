@@ -75,7 +75,7 @@ export default function Checkout() {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  const [cart, setCart]   = useState([])
+  const [cart, setCart] = useState([])
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
@@ -95,19 +95,19 @@ export default function Checkout() {
   const handleChange = e =>
     setForm(fd => ({ ...fd, [e.target.name]: e.target.value }))
 
-  const [method, setMethod]       = useState('mpesa')
-  const [tracking, setTracking]   = useState(null)
-  const [status, setStatus]       = useState(null)  // 'pending' | 'paid' | 'failed'
-  const [failReason, setFail]     = useState('')
+  const [method, setMethod] = useState('mpesa')
+  const [tracking, setTracking] = useState(null)
+  const [status, setStatus] = useState(null)  // 'pending' | 'paid' | 'failed'
+  const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
-  const [toast, setToast]         = useState('')
+  const [toast, setToast] = useState('')
 
   const showToast = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // helper to POST order and decrement inventory
+  // helper to post order and decrement inventory
   const postOrder = async paidAmount => {
     const county       = localStorage.getItem('efarmerke_county') || ''
     const transportFee = Number(localStorage.getItem('efarmerke_transport') || '0')
@@ -127,31 +127,25 @@ export default function Checkout() {
 
     const res = await fetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type':'application/json' },
-      body: JSON.stringify(payload)
+      headers: { 'Content-Type': 'application/json' },
+      body:   JSON.stringify(payload)
     })
     if (!res.ok) throw new Error('Order creation failed')
 
     // decrement inventory
-    await Promise.all(
-      cart.map(item =>
-        fetch('/api/products/update-quantity', {
-          method: 'POST',
-          headers: { 'Content-Type':'application/json' },
-          body: JSON.stringify({
-            id:          item.id,
-            decrementBy: item.quantity
-          })
-        })
-      )
-    )
+    await Promise.all(cart.map(item =>
+      fetch('/api/products/update-quantity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
+      })
+    ))
 
-    // clear cart
     localStorage.removeItem('efarmerke_cart')
     return payload
   }
 
-  // Kick off M‑Pesa STK Push
+  // M‑Pesa STK Push
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -180,7 +174,7 @@ export default function Checkout() {
     }
   }
 
-  // Poll for M‑Pesa result then create order
+  // poll for result then post order
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -192,8 +186,8 @@ export default function Checkout() {
           setStatus(data.status)
           if (data.status === 'paid') {
             try {
-              const orderPayload = await postOrder(data.paid)
-              setDone({ ...orderPayload, tracking })
+              const payload = await postOrder(data.paid)
+              setDone({ ...payload, tracking })
             } catch (e) {
               showToast(e.message)
             }
@@ -204,14 +198,14 @@ export default function Checkout() {
       }
     }, 2000)
     return () => clearInterval(iv)
-  }, [tracking, method, cart])
+  }, [tracking, method])
 
-  // Card payment success
+  // card payment success
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     try {
-      const orderPayload = await postOrder(depositAmount)
-      setDone({ ...orderPayload, tracking: pi.id })
+      const payload = await postOrder(depositAmount)
+      setDone({ ...payload, tracking: pi.id })
       setStatus('paid')
     } catch (err) {
       showToast(err.message)
@@ -220,24 +214,22 @@ export default function Checkout() {
     }
   }
 
-  // pending UI
+  // UI states
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
-        <Head><title>Waiting… • EfarmerKE</title></Head>
+        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
         <h2>Waiting for payment…</h2>
         <p>Please approve the prompt on your phone.</p>
       </div>
     )
   }
-
-  // success UI
   if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>Your deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
+        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
         <p className="text-success">
           Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
         </p>
@@ -247,8 +239,6 @@ export default function Checkout() {
       </div>
     )
   }
-
-  // failure UI
   if (status === 'failed') {
     return (
       <div className="container py-4">
