@@ -1,5 +1,4 @@
 // pages/api/orders/[tracking].js
-
 import dbConnect from '../../../lib/mongodb'
 import Order      from '../../../models/Order'
 
@@ -21,7 +20,7 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({
           status:       order.status,
-          paid:         order.paid,                // ← added!
+          paid:         order.paid,                 // ← add this
           failedReason: order.failedReason || null,
           phone:        order.phone,
           balance:      order.balance ?? 0,
@@ -35,10 +34,11 @@ export default async function handler(req, res) {
 
     case 'PATCH': {
       try {
-        const { status, newTracking } = body || {}
+        const { status, newTracking, paid } = body || {}
         const update = {}
         if (newTracking) update.tracking = newTracking
         if (status)     update.status   = status
+        if (typeof paid === 'number') update.paid = paid
 
         const order = await Order.findOneAndUpdate(
           { tracking },
