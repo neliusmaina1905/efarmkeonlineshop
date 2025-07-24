@@ -11,9 +11,7 @@ import {
   useStripe,
   useElements
 } from '@stripe/react-stripe-js'
-
-// import your raw JSON as an object: { CountyName: { ConstituencyName: [ wards... ] } }
-import LOCATIONS from '../data/locations.json'
+import locations from '../data/locations.json'
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
 
@@ -26,6 +24,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
     e.preventDefault()
     if (!stripe || !elements) return
     setBusy(true)
+
     try {
       // 1) Create a PaymentIntent on your backend
       const { clientSecret } = await fetch(
@@ -36,13 +35,18 @@ function StripeCardForm({ amount, onSuccess, onError }) {
           body: JSON.stringify({ amount })
         }
       ).then(r => r.json())
+
       // 2) Confirm with the card data
       const { error, paymentIntent } = await stripe.confirmCardPayment(
         clientSecret,
         { payment_method: { card: elements.getElement(CardElement) } }
       )
-      if (error) onError(error.message)
-      else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent)
+
+      if (error) {
+        onError(error.message)
+      } else if (paymentIntent.status === 'succeeded') {
+        onSuccess(paymentIntent)
+      }
     } catch (err) {
       onError(err.message)
     } finally {
@@ -72,126 +76,144 @@ export default function Checkout() {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // load cart & total
+  // cart & totals
   const [cart, setCart]   = useState([])
   const [total, setTotal] = useState(0)
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
-    const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
-    setTotal(isNaN(stored) ? 0 : stored)
-  }, [])
-  const depositAmount = Math.round(total * 0.5)
 
   // form fields
   const [form, setForm] = useState({
     customerName: '',
-    phone:        '',
-    county:       '',
+    phone: '',
+    county: '',
     constituency: '',
-    ward:         '',
-    town:         ''
+    ward: '',
+    town: ''
   })
-  const handleChange = e =>
-    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
 
-  // derive dropdown lists
-  const counties       = Object.keys(LOCATIONS)
+  // progressive location lists
+  const [counties, setCounties] = useState([])
   const [constituencies, setConstituencies] = useState([])
-  const [wards, setWards]                   = useState([])
+  const [wards, setWards]       = useState([])
 
-  // when county changes
+  // payment & order state
+  const [method, setMethod]     = useState('mpesa')
+  const [tracking, setTracking] = useState(null)
+  const [status, setStatus]     = useState(null) // 'pending' | 'paid' | 'failed'
+  const [failReason, setFail]   = useState('')
+  const [completedOrder, setDone] = useState(null)
+  const [toast, setToast]       = useState('')
+
+  // load cart + locations on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
+    const stored = parseInt(
+      localStorage.getItem('efarmerke_grandTotal') || '0', 10
+    )
+    setTotal(isNaN(stored) ? 0 : stored)
+
+    // initialise counties
+    setCounties(Object.keys(locations))
+  }, [])
+
+  // when county changes, load constituencies
   useEffect(() => {
     if (form.county) {
-      setConstituencies(Object.keys(LOCATIONS[form.county]))
+      setConstituencies(Object.keys(locations[form.county]))
+      // reset downstream
+      setForm(f => ({ ...f, constituency: '', ward: '', town: '' }))
+      setWards([])
     } else {
       setConstituencies([])
+      setWards([])
     }
-    // reset downstream
-    setForm(f => ({ ...f, constituency: '', ward: '' }))
-    setWards([])
   }, [form.county])
 
-  // when constituency changes
+  // when constituency changes, load wards
   useEffect(() => {
     if (form.county && form.constituency) {
-      setWards(LOCATIONS[form.county][form.constituency] || [])
+      setWards(locations[form.county][form.constituency])
+      setForm(f => ({ ...f, ward: '', town: '' }))
     } else {
       setWards([])
     }
-    setForm(f => ({ ...f, ward: '' }))
   }, [form.constituency])
 
-  // build single address string
-  const getAddressString = () =>
-    `${form.county}, ${form.constituency}, ${form.ward}, ${form.town}`
+  // handle any input/select change
+  const handleChange = e => {
+    const { name, value } = e.target
+    setForm(f => ({ ...f, [name]: value }))
+  }
 
-  // payment states
-  const [method, setMethod]       = useState('mpesa')
-  const [tracking, setTracking]   = useState(null)
-  const [status, setStatus]       = useState(null)
-  const [failReason, setFail]     = useState('')
-  const [completedOrder, setDone] = useState(null)
-  const [toast, setToast]         = useState('')
+  const depositAmount = Math.round(total * 0.5)
 
   const showToast = msg => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // helper to post order & decrement stock
+  // helper: post order and decrement inventory
   const postOrder = async paidAmount => {
+    const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
     const payload = {
       user:         user.id,
       customerName: form.customerName,
       phone:        form.phone,
-      address:      getAddressString(),
+      address,
       cart,
-      tracking,
-      status:       'paid',
-      placedAt:     new Date().toISOString(),
       total,
-      paid:         paidAmount,
-      balance:      total - paidAmount
+      paid:   paidAmount,
+      balance: total - paidAmount
     }
+
     const res = await fetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:   JSON.stringify(payload)
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify(payload)
     })
     if (!res.ok) throw new Error('Order creation failed')
 
-    await Promise.all(
-      cart.map(item =>
-        fetch('/api/products/update-quantity', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: item.id, decrementBy: item.quantity })
+    // decrement inventory
+    await Promise.all(cart.map(item =>
+      fetch('/api/products/update-quantity', {
+        method: 'POST',
+        headers: { 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          id:          item.id,
+          decrementBy: item.quantity
         })
-      )
-    )
+      })
+    ))
 
     localStorage.removeItem('efarmerke_cart')
     return payload
   }
 
-  // M‑Pesa STK Push
+  // M‑Pesa flow
   async function handleMpesa(e) {
     e.preventDefault()
-    if (!user) return showToast('Please sign in to place an order.')
+    if (!user) {
+      showToast('Please sign in to place an order.')
+      return
+    }
     setStatus('pending')
     showToast('Initiating M‑Pesa payment…')
+
     try {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
+        headers: { 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          phone:  form.phone,
+          amount: depositAmount
+        })
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
-      setTracking(CheckoutRequestID)
+
       showToast('Approve on phone…')
+      setTracking(CheckoutRequestID)
     } catch (err) {
       showToast('Error: ' + err.message)
       setStatus('failed')
@@ -199,25 +221,25 @@ export default function Checkout() {
     }
   }
 
-  // poll for STK result → post order
+  // poll M‑Pesa result, then post order
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
       const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
       if (res.ok) {
-        const { status: s, failedReason } = await res.json()
-        if (s === 'paid' || s === 'failed') {
+        const data = await res.json()
+        if (data.status === 'paid' || data.status === 'failed') {
           clearInterval(iv)
-          setStatus(s)
-          if (s === 'paid') {
+          setStatus(data.status)
+          if (data.status === 'paid') {
             try {
-              const payload = await postOrder(depositAmount)
+              const payload = await postOrder(data.paid)
               setDone({ ...payload, tracking })
             } catch (e) {
               showToast(e.message)
             }
           } else {
-            setFail(failedReason)
+            setFail(data.failedReason)
           }
         }
       }
@@ -225,11 +247,10 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method])
 
-  // card flow success
+  // card flow
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     try {
-      setTracking(pi.id)
       const payload = await postOrder(depositAmount)
       setDone({ ...payload, tracking: pi.id })
       setStatus('paid')
@@ -240,13 +261,13 @@ export default function Checkout() {
     }
   }
 
-  // UI states...
+  // --- UI states ---
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
         <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
         <h2>Waiting for payment…</h2>
-        <p>Please approve on your phone.</p>
+        <p>Please approve the prompt on your phone.</p>
       </div>
     )
   }
@@ -278,7 +299,7 @@ export default function Checkout() {
     )
   }
 
-  // Main checkout form
+  // --- main checkout form ---
   return (
     <>
       <Head><title>Checkout • EfarmerKE</title></Head>
@@ -290,7 +311,7 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
-            {/* Payment method toggle */}
+            {/* payment method toggle */}
             <div className="mb-4">
               <label className="me-3">
                 <input
@@ -299,7 +320,7 @@ export default function Checkout() {
                   onChange={() => setMethod('mpesa')}
                 /> M‑Pesa
               </label>
-              <label className="ms-3">
+              <label>
                 <input
                   type="radio"
                   checked={method === 'card'}
@@ -312,93 +333,105 @@ export default function Checkout() {
               className="mb-4"
               onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
             >
-              <div className="row g-3">
-                {/* Name & Phone */}
-                <div className="col-md-6">
-                  <label>Full Name</label>
-                  <input
-                    name="customerName"
-                    className="form-control"
-                    required
-                    value={form.customerName}
-                    onChange={handleChange}
-                  />
-                </div>
-                <div className="col-md-6">
-                  <label>Phone Number</label>
-                  <input
-                    name="phone"
-                    type="tel"
-                    className="form-control"
-                    required
-                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
-                    value={form.phone}
-                    onChange={handleChange}
-                  />
-                </div>
-                {/* County → Constituency → Ward → Town */}
-                <div className="col-md-3">
-                  <label>County</label>
-                  <select
-                    name="county"
-                    className="form-select"
-                    required
-                    value={form.county}
-                    onChange={handleChange}
-                  >
-                    <option value="">-- Select County --</option>
-                    {counties.map(cn => (
-                      <option key={cn} value={cn}>{cn}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-md-3">
-                  <label>Constituency</label>
-                  <select
-                    name="constituency"
-                    className="form-select"
-                    required
-                    disabled={!constituencies.length}
-                    value={form.constituency}
-                    onChange={handleChange}
-                  >
-                    <option value="">-- Select Constituency --</option>
-                    {constituencies.map(cs => (
-                      <option key={cs} value={cs}>{cs}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-md-3">
-                  <label>Ward</label>
-                  <select
-                    name="ward"
-                    className="form-select"
-                    required
-                    disabled={!wards.length}
-                    value={form.ward}
-                    onChange={handleChange}
-                  >
-                    <option value="">-- Select Ward --</option>
-                    {wards.map(wd => (
-                      <option key={wd} value={wd}>{wd}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-md-3">
-                  <label>Town / Center</label>
-                  <input
-                    name="town"
-                    className="form-control"
-                    required
-                    placeholder="e.g. Nyahururu"
-                    value={form.town}
-                    onChange={handleChange}
-                  />
-                </div>
+              {/* Customer Info */}
+              <div className="mb-3">
+                <label className="form-label">Full Name</label>
+                <input
+                  name="customerName"
+                  className="form-control"
+                  required
+                  value={form.customerName}
+                  onChange={handleChange}
+                />
+              </div>
+              <div className="mb-3">
+                <label className="form-label">Phone Number</label>
+                <input
+                  name="phone"
+                  type="tel"
+                  className="form-control"
+                  required
+                  placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                  value={form.phone}
+                  onChange={handleChange}
+                />
               </div>
 
+              {/* Delivery Address */}
+              <fieldset className="border p-3 mb-3">
+                <legend className="float-none w-auto px-2">Delivery Address</legend>
+                <div className="row g-3">
+                  {/* County */}
+                  <div className="col-md-3">
+                    <label htmlFor="county" className="form-label">County</label>
+                    <select
+                      id="county"
+                      name="county"
+                      className="form-select"
+                      required
+                      value={form.county}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select County --</option>
+                      {counties.map(cn => (
+                        <option key={cn} value={cn}>{cn}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {/* Constituency */}
+                  <div className="col-md-3">
+                    <label htmlFor="constituency" className="form-label">Constituency</label>
+                    <select
+                      id="constituency"
+                      name="constituency"
+                      className="form-select"
+                      required
+                      disabled={!constituencies.length}
+                      value={form.constituency}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select Constituency --</option>
+                      {constituencies.map(cs => (
+                        <option key={cs} value={cs}>{cs}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {/* Ward */}
+                  <div className="col-md-3">
+                    <label htmlFor="ward" className="form‑label">Ward</label>
+                    <select
+                      id="ward"
+                      name="ward"
+                      className="form-select"
+                      required
+                      disabled={!wards.length}
+                      value={form.ward}
+                      onChange={handleChange}
+                    >
+                      <option value="">-- Select Ward --</option>
+                      {wards.map(wd => (
+                        <option key={wd} value={wd}>{wd}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {/* Town / Center */}
+                  <div className="col-md-3">
+                    <label htmlFor="town" className="form-label">Town / Center</label>
+                    <input
+                      id="town"
+                      name="town"
+                      className="form-control"
+                      required
+                      placeholder="e.g. Nyahururu"
+                      value={form.town}
+                      onChange={handleChange}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
               {method === 'mpesa' && (
-                <button type="submit" className="btn btn-success mt-4">
+                <button type="submit" className="btn btn-success">
                   Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
                 </button>
               )}
