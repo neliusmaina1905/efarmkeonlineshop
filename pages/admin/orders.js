@@ -4,13 +4,14 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
-// define order status sequence
+// define order status sequence, with a new "balance_due" step before "delivered"
 const STEPS = [
-  'pending',
-  'paid',
-  'packed',
-  'out_for_delivery',
-  'delivered'
+  'pending',         // just created, awaiting 50% deposit
+  'paid',            // deposit taken
+  'packed',          // packed in warehouse
+  'out_for_delivery',// shipped out
+  'balance_due',     // <-- new: 2nd half still unpaid
+  'delivered'        // final
 ]
 
 export default function AdminOrders() {
@@ -123,7 +124,7 @@ export default function AdminOrders() {
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
 
-                        {/* Option B: single two-line address */}
+                        {/* two-line address */}
                         <td>
                           {o.county}, {o.constituency}
                           <br />
@@ -213,4 +214,3 @@ export default function AdminOrders() {
     </>
   )
 }
-
