@@ -1,4 +1,5 @@
 // pages/admin/orders.js
+import React from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -21,7 +22,7 @@ export default function AdminOrders() {
   // fetch all orders on mount
   useEffect(() => {
     fetch('/api/orders')
-      .then(res => res.json())
+      .then(r => r.json())
       .then(data => {
         setOrders(data)
         setLoading(false)
@@ -36,28 +37,24 @@ export default function AdminOrders() {
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
-      const res = await fetch(
-        `/api/orders/${tracking}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: nextStatus })
-        }
-      )
+      const res = await fetch(`/api/orders/${tracking}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      })
       if (!res.ok) throw new Error('Failed to update status')
-      const updatedList = await fetch('/api/orders').then(r => r.json())
-      setOrders(updatedList)
-    } catch (err) {
-      console.error(err)
+      const updated = await fetch('/api/orders').then(r => r.json())
+      setOrders(updated)
+    } catch (e) {
+      console.error(e)
     } finally {
       setUpdating(false)
     }
   }
 
   // toggle detail view
-  const toggleDetails = tracking => {
+  const toggleDetails = tracking =>
     setExpanded(prev => (prev === tracking ? null : tracking))
-  }
 
   return (
     <>
@@ -106,7 +103,7 @@ export default function AdminOrders() {
                   <th>Tracking</th>
                   <th>Name</th>
                   <th>Phone</th>
-                  <th>Delivery Address</th>    {/* ← added */}
+                  <th>Delivery Address</th>
                   <th>Status</th>
                   <th>Placed At</th>
                   <th>Next Action</th>
@@ -115,23 +112,24 @@ export default function AdminOrders() {
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx        = STEPS.indexOf(o.status)
-                  const next       = STEPS[idx + 1]
+                  const idx       = STEPS.indexOf(o.status)
+                  const next      = STEPS[idx + 1]
                   const isExpanded = expanded === o.tracking
+
                   return (
-                    <tbody key={o._id}>
+                    <React.Fragment key={o.tracking}>
                       <tr>
                         <td>{o.tracking}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
+
+                        {/* Option B: single two-line address */}
                         <td>
-                          {o.address}
-                          <br/>
-                          <small>
-                            {o.town}, {o.ward}<br/>
-                            {o.constituency}, {o.county}
-                          </small>
+                          {o.county}, {o.constituency}
+                          <br />
+                          {o.ward}, {o.town}
                         </td>
+
                         <td>
                           <span
                             className={
@@ -140,7 +138,7 @@ export default function AdminOrders() {
                                 : 'badge bg-warning text-dark'
                             }
                           >
-                            {o.status.replace('_',' ')}
+                            {o.status.replace(/_/g, ' ')}
                           </span>
                         </td>
                         <td>{new Date(o.placedAt).toLocaleString()}</td>
@@ -166,11 +164,12 @@ export default function AdminOrders() {
                           </button>
                         </td>
                       </tr>
+
                       {isExpanded && (
                         <tr>
                           <td colSpan={8} className="bg-light">
                             <h6>Order Items</h6>
-                            <table className="table table-bordered">
+                            <table className="table table-bordered mb-0">
                               <thead>
                                 <tr>
                                   <th>Name</th>
@@ -199,7 +198,7 @@ export default function AdminOrders() {
                           </td>
                         </tr>
                       )}
-                    </tbody>
+                    </React.Fragment>
                   )
                 })}
               </tbody>
@@ -214,3 +213,4 @@ export default function AdminOrders() {
     </>
   )
 }
+
