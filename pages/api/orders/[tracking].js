@@ -2,7 +2,7 @@
 
 import dbConnect from '../../../lib/mongodb'
 import Order from '../../../models/Order'
-// fetch is global in Next.js (Node 18+)
+// fetch is global in Next.js (Node 18+)
 
 const WH_APP_API_URL = 'https://api.infobip.com/whatsapp/1/message/text'
 
@@ -39,31 +39,48 @@ export default async function handler(req, res) {
     case 'PATCH': {
       try {
         const { status, newTracking, paid } = body || {}
-        const update = {}
-        if (newTracking)             update.tracking = newTracking
-        if (status)                  update.status   = status
-        if (typeof paid === 'number') update.paid     = paid
 
-        // 1) update in DB
-        const order = await Order.findOneAndUpdate(
-          { tracking },
-          update,
-          { new: true }
-        )
+        // 1) load the existing order
+        const order = await Order.findOne({ tracking })
         if (!order) {
           return res.status(404).json({ error: 'Order not found' })
         }
 
-        // 2) decide message text based on new status
-        const templates = {
-          packed:           `👍 Hi ${order.customerName}, your order (${order.tracking}) has just been *packed*. We’ll let you know when it’s out for delivery!`,
-          out_for_delivery: `🚚 Hi ${order.customerName}, good news! Your order (${order.tracking}) is now *out for delivery*.`,
-          delivered:        `🎉 Hi ${order.customerName}, your order (${order.tracking}) has been *delivered*. Thank you for shopping with us!`,
+        // 2) apply any tracking update
+        if (newTracking) {
+          order.tracking = newTracking
         }
-        const text = templates[order.status] ||
-                     `ℹ️ Hi ${order.customerName}, your order (${order.tracking}) status is now: *${order.status.replace(/_/g,' ')}*.`
 
-        // 3) send WhatsApp via Infobip
+        // 3) apply any payment update
+        if (typeof paid === 'number') {
+          order.paid    = paid
+          order.balance = order.total - paid
+        }
+
+        // 4) gate "delivered" behind any remaining balance
+        let newStatus = status
+        if (status === 'delivered' && order.balance > 0) {
+          newStatus = 'balance_due'
+        }
+        order.status = newStatus
+
+        await order.save()
+
+        // 5) choose an outgoing WhatsApp template
+        const templates = {
+          packed:           
+            `👍 Hi ${order.customerName}, your order (${order.tracking}) has just been *packed*. We’ll let you know when it’s out for delivery!`,
+          out_for_delivery: 
+            `🚚 Hi ${order.customerName}, good news! Your order (${order.tracking}) is now *out for delivery*.`,
+          balance_due:
+            `🔔 Hi ${order.customerName}, you have KSH ${order.balance} remaining. Please pay the balance on delivery.`,
+          delivered:        
+            `🎉 Hi ${order.customerName}, your order (${order.tracking}) has been *delivered*. Thank you for shopping with us!`,
+        }
+        const text = templates[newStatus] ||
+                     `ℹ️ Hi ${order.customerName}, your order (${order.tracking}) status is now: *${newStatus.replace(/_/g,' ')}*.`
+
+        // 6) send WhatsApp via Infobip
         await fetch(WH_APP_API_URL, {
           method: 'POST',
           headers: {
@@ -77,7 +94,7 @@ export default async function handler(req, res) {
           }),
         })
 
-        // 4) return the updated order object
+        // 7) return the updated order
         return res.status(200).json(order)
       } catch (error) {
         console.error('Error updating order or sending WhatsApp:', error)
