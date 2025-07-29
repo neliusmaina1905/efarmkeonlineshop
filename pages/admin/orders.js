@@ -4,23 +4,22 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
-// define order status sequence, with a new "balance_due" step before "delivered"
+// define order status sequence, with an intermediate 'balance_due' before 'delivered'
 const STEPS = [
-  'pending',         // just created, awaiting 50% deposit
-  'paid',            // deposit taken
-  'packed',          // packed in warehouse
-  'out_for_delivery',// shipped out
-  'balance_due',     // <-- new: 2nd half still unpaid
-  'delivered'        // final
+  'pending',
+  'paid',
+  'packed',
+  'out_for_delivery',
+  'balance_due',   // <-- new
+  'delivered'
 ]
 
 export default function AdminOrders() {
-  const [orders, setOrders]       = useState([])
-  const [loading, setLoading]     = useState(true)
-  const [updating, setUpdating]   = useState(false)
-  const [expanded, setExpanded]   = useState(null) // tracking of expanded order
+  const [orders, setOrders]     = useState([])
+  const [loading, setLoading]   = useState(true)
+  const [updating, setUpdating] = useState(false)
+  const [expanded, setExpanded] = useState(null)
 
-  // fetch all orders on mount
   useEffect(() => {
     fetch('/api/orders')
       .then(r => r.json())
@@ -34,7 +33,6 @@ export default function AdminOrders() {
       })
   }, [])
 
-  // advance order status
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
@@ -53,7 +51,6 @@ export default function AdminOrders() {
     }
   }
 
-  // toggle detail view
   const toggleDetails = tracking =>
     setExpanded(prev => (prev === tracking ? null : tracking))
 
@@ -123,22 +120,17 @@ export default function AdminOrders() {
                         <td>{o.tracking}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
-
-                        {/* two-line address */}
                         <td>
                           {o.county}, {o.constituency}
                           <br />
                           {o.ward}, {o.town}
                         </td>
-
                         <td>
-                          <span
-                            className={
-                              o.status === 'paid'
-                                ? 'badge bg-success'
-                                : 'badge bg-warning text-dark'
-                            }
-                          >
+                          <span className={
+                            o.status === 'paid'
+                              ? 'badge bg-success'
+                              : 'badge bg-warning text-dark'
+                          }>
                             {o.status.replace(/_/g, ' ')}
                           </span>
                         </td>
