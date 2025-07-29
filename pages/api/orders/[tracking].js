@@ -56,18 +56,18 @@ export default async function handler(req, res) {
 
         // 2) decide message text based on new status
         const templates = {
-          packed:           👍 Hi ${order.customerName}, your order (${order.tracking}) has just been *packed*. We’ll let you know when it’s out for delivery!,
-          out_for_delivery: 🚚 Hi ${order.customerName}, good news! Your order (${order.tracking}) is now *out for delivery*.,
-          delivered:        🎉 Hi ${order.customerName}, your order (${order.tracking}) has been *delivered*. Thank you for shopping with us!.,
+          packed:           `👍 Hi ${order.customerName}, your order (${order.tracking}) has just been *packed*. We’ll let you know when it’s out for delivery!`,
+          out_for_delivery: `🚚 Hi ${order.customerName}, good news! Your order (${order.tracking}) is now *out for delivery*.`,
+          delivered:        `🎉 Hi ${order.customerName}, your order (${order.tracking}) has been *delivered*. Thank you for shopping with us!`,
         }
         const text = templates[order.status] ||
-                     ℹ️ Hi ${order.customerName}, your order (${order.tracking}) status is now: *${order.status.replace(/_/g,' ')}*.
+                     `ℹ️ Hi ${order.customerName}, your order (${order.tracking}) status is now: *${order.status.replace(/_/g,' ')}*.`
 
         // 3) send WhatsApp via Infobip
         await fetch(WH_APP_API_URL, {
           method: 'POST',
           headers: {
-            'Authorization': App ${process.env.INFOBIP_API_KEY},
+            'Authorization': `App ${process.env.INFOBIP_API_KEY}`,
             'Content-Type':  'application/json',
           },
           body: JSON.stringify({
@@ -87,6 +87,6 @@ export default async function handler(req, res) {
 
     default:
       res.setHeader('Allow', ['GET', 'PATCH'])
-      return res.status(405).end(Method ${method} Not Allowed)
+      return res.status(405).end(`Method ${method} Not Allowed`)
   }
 }
