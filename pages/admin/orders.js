@@ -37,7 +37,7 @@ export default function AdminOrders() {
   const updateStatus = async (tracking, nextStatus) => {
     setUpdating(true)
     try {
-      const res = await fetch(/api/orders/${tracking}, {
+      const res = await fetch(`/api/orders/${tracking}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus })
