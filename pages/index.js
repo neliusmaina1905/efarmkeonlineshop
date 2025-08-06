@@ -63,10 +63,10 @@ export default function Home() {
               Visit Sokomoja360
             </a>
 
-            {/* (empty cell) */}
-            <div></div>
+            {/* empty cell */}
+            <div />
 
-            {/* Get it on Google Play (same size as buttons, with SM360 logo) */}
+            {/* Get it on Google Play (button-sized) */}
             <a
               href="https://play.google.com/store/apps/details?id=ke.co.sokomoja360.app"
               target="_blank"
@@ -74,17 +74,11 @@ export default function Home() {
               className="btn btn-outline-light btn-lg px-2 px-md-4"
               style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
             >
-              {/* place your SM360 logo in /public/logo-sm360.png */}
               <img
-                src="/logo-sm360.png"
-                alt="SM360"
-                style={{
-                  height: '24px',
-                  marginRight: '8px',
-                  verticalAlign: 'middle',
-                }}
+                src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"
+                alt="Get it on Google Play"
+                style={{ height: '60px' }}
               />
-              Get it on Google Play
             </a>
           </div>
 
