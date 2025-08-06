@@ -66,20 +66,29 @@ export default function Home() {
             {/* empty cell */}
             <div />
 
-            {/* Get it on Google Play (button-sized) */}
-            <a
-              href="https://play.google.com/store/apps/details?id=ke.co.sokomoja360.app"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-outline-light btn-lg px-2 px-md-4"
-              style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+            {/* SM360 label + badge under Visit button */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+              }}
             >
-              <img
-                src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"
-                alt="Get it on Google Play"
-                style={{ height: '60px' }}
-              />
-            </a>
+              <span className="text-white fw-bold mb-1">SM360</span>
+              <a
+                href="https://play.google.com/store/apps/details?id=ke.co.sokomoja360.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline-light btn-lg px-2 px-md-4"
+                style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+              >
+                <img
+                  src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"
+                  alt="Get it on Google Play"
+                  style={{ height: '60px' }}
+                />
+              </a>
+            </div>
           </div>
 
           <p className="lead mb-4">
