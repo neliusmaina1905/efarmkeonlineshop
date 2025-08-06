@@ -25,7 +25,6 @@ export default function Home() {
         }}
       >
         <div className="container-fluid px-3">
-          {/* Prevent wrapping and shrink headline on small */}
           <h1 className="display-4 fw-bold mb-3 text-nowrap">
             Welcome to EfarmerKE
           </h1>
@@ -35,7 +34,7 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Two buttons side‑by‑side on every screen */}
+          {/* Primary Buttons */}
           <div className="d-flex justify-content-center flex-nowrap gap-2 mb-4">
             <Link href="/products" prefetch={false} legacyBehavior>
               <a className="btn btn-success btn-lg px-2 px-md-4">
@@ -43,7 +42,7 @@ export default function Home() {
               </a>
             </Link>
             <a
-              href="https://sokomoja360-app.vercel.app/"
+              href="https://sokomoja360.co.ke/"
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-outline-light btn-lg px-2 px-md-4"
@@ -53,8 +52,23 @@ export default function Home() {
             </a>
           </div>
 
+          {/* Google Play Badge */}
+          <div className="d-flex justify-content-center mb-5">
+            <a
+              href="https://play.google.com/store/apps/details?id=ke.co.sokomoja360.app"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img
+                src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"
+                alt="Get it on Google Play"
+                style={{ height: '60px' }}
+              />
+            </a>
+          </div>
+
           <p className="lead mb-4">
-            Sokomoja360 is your all‑in‑one Kenyan marketplace for buying and
+            Sokomoja360 is your all-in-one Kenyan marketplace for buying and
             selling everything else—fresh produce, artisan crafts,
             electronics, home goods, and more.
           </p>
@@ -92,23 +106,38 @@ export default function Home() {
         .text-nowrap {
           white-space: nowrap;
         }
-        .call-icon, .whatsapp-icon {
+        .call-icon,
+        .whatsapp-icon {
           position: fixed;
           bottom: 1rem;
           font-size: 2.5rem;
           z-index: 1000;
         }
-        .call-icon { left: 1rem; }
-        .whatsapp-icon { right: 1rem; color: #25d366; }
+        .call-icon {
+          left: 1rem;
+        }
+        .whatsapp-icon {
+          right: 1rem;
+          color: #25d366;
+        }
 
         /* Responsive tweaks */
         @media (max-width: 576px) {
-          .display-4 { font-size: 1.75rem; }
-          .lead { font-size: 1rem; }
-          .btn-lg { font-size: 1rem; line-height: 1.4; }
+          .display-4 {
+            font-size: 1.75rem;
+          }
+          .lead {
+            font-size: 1rem;
+          }
+          .btn-lg {
+            font-size: 1rem;
+            line-height: 1.4;
+          }
         }
         @media (min-width: 577px) and (max-width: 768px) {
-          .display-4 { font-size: 2.5rem; }
+          .display-4 {
+            font-size: 2.5rem;
+          }
         }
       `}</style>
     </>
