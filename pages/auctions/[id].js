@@ -1,73 +1,11 @@
+// pages/auctions/[id].js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useState } from 'react'
 import dbConnect from '../../lib/mongodb'
 import Auction from '../../models/Auction'
 import Product from '../../models/Product'
 
-const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
-
 export default function AuctionDetail({ auction, products }) {
-  const [list, setList] = useState(products)
-
-  // Create-and-attach form (independent of catalog)
-  const [form, setForm] = useState({
-    name: '', description: '',
-    price: '', quantity: '',
-    gender: 'Buck', ageRange: '',
-  })
-  const [imageFiles, setImageFiles] = useState([])
-  const [videoFile,  setVideoFile]  = useState(null)
-  const [adding, setAdding] = useState(false)
-  const [msg, setMsg] = useState(null)
-  const [err, setErr] = useState(null)
-
-  const onChange = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }))
-  const onImages = e => setImageFiles(Array.from(e.target.files || []))
-  const onVideo  = e => setVideoFile(e.target.files?.[0] || null)
-
-  // Reuse your upload API to get URLs first
-  const uploadFile = async (file) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    const r = await fetch('/api/upload', { method: 'POST', body: fd })
-    if (!r.ok) throw new Error(await r.text() || 'Upload failed')
-    const j = await r.json()
-    return j.url
-  }
-
-  const handleAdd = async (e) => {
-    e.preventDefault()
-    setAdding(true); setMsg(null); setErr(null)
-    try {
-      const images = await Promise.all(imageFiles.map(uploadFile))
-      const video  = videoFile ? await uploadFile(videoFile) : undefined
-
-      const res = await fetch(`/api/auctions/${auction._id}/items`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form,
-          price: Number(form.price),
-          quantity: Number(form.quantity),
-          images,
-          ...(video ? { video } : {})
-        })
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to add goat')
-
-      setList(prev => [data.product, ...prev])
-      setForm({ name:'', description:'', price:'', quantity:'', gender:'Buck', ageRange:'' })
-      setImageFiles([]); setVideoFile(null)
-      setMsg('Goat created for this auction.')
-    } catch (e) {
-      setErr(e.message)
-    } finally {
-      setAdding(false)
-    }
-  }
-
   if (!auction) {
     return (
       <main className="container py-5">
@@ -91,72 +29,22 @@ export default function AuctionDetail({ auction, products }) {
         </p>
         {auction.description && <p className="lead">{auction.description}</p>}
 
-        {/* Independent upload for AUCTION goats */}
-        <section className="mt-4 mb-5">
-          <h5 className="mb-3">Add a Goat to this Auction</h5>
-          <form onSubmit={handleAdd} className="row g-3">
-            {msg && <div className="alert alert-success">{msg}</div>}
-            {err && <div className="alert alert-danger">{err}</div>}
-
-            <div className="col-md-6">
-              <label className="form-label">Name</label>
-              <input name="name" value={form.name} onChange={onChange} required className="form-control" />
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Price (KSH)</label>
-              <input type="number" name="price" value={form.price} onChange={onChange} required className="form-control" />
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Quantity</label>
-              <input type="number" name="quantity" min="0" value={form.quantity} onChange={onChange} required className="form-control" />
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Gender</label>
-              <select name="gender" value={form.gender} onChange={onChange} required className="form-select">
-                <option value="Buck">Buck</option>
-                <option value="Doe">Doe</option>
-              </select>
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Age Range</label>
-              <select name="ageRange" value={form.ageRange} onChange={onChange} required className="form-select">
-                <option value="">-- Select --</option>
-                {AGE_RANGES.map(r => <option key={r} value={r}>{r}</option>)}
-              </select>
-            </div>
-            <div className="col-12">
-              <label className="form-label">Description</label>
-              <textarea name="description" rows={3} value={form.description} onChange={onChange} className="form-control" />
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Images</label>
-              <input type="file" accept="image/*" multiple onChange={onImages} className="form-control" />
-            </div>
-            <div className="col-md-6">
-              <label className="form-label">Video (optional)</label>
-              <input type="file" accept="video/*" onChange={onVideo} className="form-control" />
-            </div>
-            <div className="col-12">
-              <button className="btn btn-primary" disabled={adding}>
-                {adding ? 'Adding…' : 'Add Goat'}
-              </button>
-            </div>
-          </form>
-        </section>
-
+        {/* READ-ONLY list of goats in this auction */}
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
-        {list.length ? (
+        {products.length ? (
           <div className="row">
-            {list.map((p) => (
+            {products.map((p) => (
               <div key={p._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
-                  <img
-                    src={p.images?.[0] || ''}
-                    className="card-img-top"
-                    alt={p.name}
-                    style={{ objectFit:'cover', height:220 }}
-                    onError={(e)=>{ e.currentTarget.style.display='none' }}
-                  />
+                  {p.images?.[0] && (
+                    <img
+                      src={p.images[0]}
+                      className="card-img-top"
+                      alt={p.name}
+                      style={{ objectFit:'cover', height:220 }}
+                      onError={(e)=>{ e.currentTarget.style.display='none' }}
+                    />
+                  )}
                   <div className="card-body d-flex flex-column">
                     <h5 className="card-title">{p.name}</h5>
                     <p className="card-text">
@@ -166,8 +54,8 @@ export default function AuctionDetail({ auction, products }) {
                       <strong>Age:</strong> {p.ageRange ?? 'N/A'}
                     </p>
                     <div className="mt-auto">
-                      <Link href={`/products/${p._id}`} legacyBehavior>
-                        <a className="btn btn-primary w-100">View Details</a>
+                      <Link href={`/products/${p._id}`} className="btn btn-primary w-100">
+                        View Details
                       </Link>
                     </div>
                   </div>
@@ -194,7 +82,7 @@ export async function getStaticProps({ params }) {
   const aDoc = await Auction.findById(params.id).lean()
   if (!aDoc) return { notFound: true }
 
-  // Only pull goats that were created for auctions
+  // only show auction-scoped goats (keeps it independent from catalog)
   const pDocs = aDoc.items?.length
     ? await Product.find({ _id: { $in: aDoc.items }, source: 'auction' }).lean()
     : []
@@ -213,11 +101,11 @@ export async function getStaticProps({ params }) {
     props: {
       auction: {
         _id:         aDoc._id.toString(),
-        title:       aDoc.title,
+        title:       aDoc.title ?? '',
         description: aDoc.description || null,
         location:    aDoc.location || '',
-        startTime:   aDoc.startTime.toISOString(),
-        endTime:     aDoc.endTime.toISOString(),
+        startTime:   aDoc.startTime?.toISOString?.() ?? null,
+        endTime:     aDoc.endTime?.toISOString?.() ?? null,
       },
       products,
     },
