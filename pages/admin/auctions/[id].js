@@ -4,15 +4,13 @@ import { useState } from 'react'
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "../../api/auth/[...nextauth]"
 
-const AGE_RANGES = ['1-6 months','7-12 months','13-24 months','25+ months']
+const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
 export default function AdminAuctionDetail({ auction, products }) {
   const [list, setList] = useState(products)
   const [form, setForm] = useState({
-    name:'', description:'', price:'', quantity:'', gender:'Buck', ageRange:''
+    name: '', description: '', price: '', quantity: '', gender: 'Buck', ageRange: ''
   })
   const [imageFiles, setImageFiles] = useState([])
   const [videoFile, setVideoFile] = useState(null)
@@ -24,7 +22,6 @@ export default function AdminAuctionDetail({ auction, products }) {
   const onImages = e => setImageFiles(Array.from(e.target.files || []))
   const onVideo  = e => setVideoFile(e.target.files?.[0] || null)
 
-  // Reuse your existing upload API
   const uploadFile = async (file) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -37,9 +34,8 @@ export default function AdminAuctionDetail({ auction, products }) {
     e.preventDefault()
     setAdding(true); setMsg(null); setErr(null)
     try {
-      // Client-side validation (nicer UX)
       if (!form.name.trim()) throw new Error('Name is required')
-      if (!form.ageRange)    throw new Error('Please select an age range')
+      if (!form.ageRange) throw new Error('Please select an age range')
       if (!form.price || Number(form.price) <= 0) throw new Error('Price must be > 0')
       if (form.quantity === '' || Number.isNaN(Number(form.quantity))) throw new Error('Quantity must be a number')
 
@@ -48,7 +44,7 @@ export default function AdminAuctionDetail({ auction, products }) {
 
       const res = await fetch(`/api/auctions/${auction._id}/items`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, // ✅ no tokens needed
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
           price: Number(form.price),
@@ -76,7 +72,6 @@ export default function AdminAuctionDetail({ auction, products }) {
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
 
-        {/* Admin-only form */}
         <section className="mt-4 mb-5">
           <h5 className="mb-3">Add a Goat to this Auction</h5>
           {msg && <div className="alert alert-success">{msg}</div>}
@@ -128,7 +123,6 @@ export default function AdminAuctionDetail({ auction, products }) {
           </form>
         </section>
 
-        {/* Current goats */}
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
         <ul className="list-group">
           {list.map(p => (
@@ -144,12 +138,23 @@ export default function AdminAuctionDetail({ auction, products }) {
   )
 }
 
-// Gate the page itself (server side)
+/**
+ * Server-side: no login required while ADMIN_BYPASS='true'.
+ * If ADMIN_BYPASS !== 'true', we enforce NextAuth.
+ */
 export async function getServerSideProps(ctx) {
-  const session = await getServerSession(ctx.req, ctx.res, authOptions)
-  if (!session || session.user?.role !== 'admin') {
-    return {
-      redirect: { destination: '/signin?callbackUrl=' + encodeURIComponent(ctx.resolvedUrl), permanent: false }
+  const bypass = process.env.ADMIN_BYPASS === 'true'
+  if (!bypass) {
+    const { getServerSession } = await import('next-auth/next')
+    const { authOptions }     = await import('../../api/auth/[...nextauth]')
+    const session = await getServerSession(ctx.req, ctx.res, authOptions)
+    if (!session || session.user?.role !== 'admin') {
+      return {
+        redirect: {
+          destination: '/signin?callbackUrl=' + encodeURIComponent(ctx.resolvedUrl),
+          permanent: false
+        }
+      }
     }
   }
 
