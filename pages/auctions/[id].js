@@ -1,7 +1,6 @@
 import Head from 'next/head'
 import Link from 'next/link'
 import { useState } from 'react'
-import { useRouter } from 'next/router'
 import dbConnect from '../../lib/mongodb'
 import Auction from '../../models/Auction'
 import Product from '../../models/Product'
@@ -9,10 +8,9 @@ import Product from '../../models/Product'
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
 export default function AuctionDetail({ auction, products }) {
-  const router = useRouter()
   const [list, setList] = useState(products)
 
-  // Create-and-attach form
+  // Create-and-attach form (independent of catalog)
   const [form, setForm] = useState({
     name: '', description: '',
     price: '', quantity: '',
@@ -28,12 +26,12 @@ export default function AuctionDetail({ auction, products }) {
   const onImages = e => setImageFiles(Array.from(e.target.files || []))
   const onVideo  = e => setVideoFile(e.target.files?.[0] || null)
 
-  // Reuse your existing upload endpoint
+  // Reuse your upload API to get URLs first
   const uploadFile = async (file) => {
     const fd = new FormData()
     fd.append('file', file)
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
-    if (!r.ok) throw new Error('Upload failed')
+    if (!r.ok) throw new Error(await r.text() || 'Upload failed')
     const j = await r.json()
     return j.url
   }
@@ -42,11 +40,9 @@ export default function AuctionDetail({ auction, products }) {
     e.preventDefault()
     setAdding(true); setMsg(null); setErr(null)
     try {
-      // Upload media first -> get URLs
       const images = await Promise.all(imageFiles.map(uploadFile))
       const video  = videoFile ? await uploadFile(videoFile) : undefined
 
-      // POST directly to auction “items” endpoint to create-and-attach
       const res = await fetch(`/api/auctions/${auction._id}/items`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -61,13 +57,10 @@ export default function AuctionDetail({ auction, products }) {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to add goat')
 
-      // Prepend to UI
       setList(prev => [data.product, ...prev])
-
-      // Reset form
       setForm({ name:'', description:'', price:'', quantity:'', gender:'Buck', ageRange:'' })
       setImageFiles([]); setVideoFile(null)
-      setMsg('Goat created and added to this auction.')
+      setMsg('Goat created for this auction.')
     } catch (e) {
       setErr(e.message)
     } finally {
@@ -87,7 +80,6 @@ export default function AuctionDetail({ auction, products }) {
     <>
       <Head>
         <title>{auction.title} • EfarmerKE Auctions</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <main className="container py-4">
@@ -99,7 +91,7 @@ export default function AuctionDetail({ auction, products }) {
         </p>
         {auction.description && <p className="lead">{auction.description}</p>}
 
-        {/* Create & attach goat to THIS auction */}
+        {/* Independent upload for AUCTION goats */}
         <section className="mt-4 mb-5">
           <h5 className="mb-3">Add a Goat to this Auction</h5>
           <form onSubmit={handleAdd} className="row g-3">
@@ -108,41 +100,41 @@ export default function AuctionDetail({ auction, products }) {
 
             <div className="col-md-6">
               <label className="form-label">Name</label>
-              <input name="name" className="form-control" value={form.name} onChange={onChange} required />
+              <input name="name" value={form.name} onChange={onChange} required className="form-control" />
             </div>
             <div className="col-md-6">
               <label className="form-label">Price (KSH)</label>
-              <input type="number" name="price" className="form-control" value={form.price} onChange={onChange} required />
+              <input type="number" name="price" value={form.price} onChange={onChange} required className="form-control" />
             </div>
             <div className="col-md-6">
               <label className="form-label">Quantity</label>
-              <input type="number" name="quantity" min="0" className="form-control" value={form.quantity} onChange={onChange} required />
+              <input type="number" name="quantity" min="0" value={form.quantity} onChange={onChange} required className="form-control" />
             </div>
             <div className="col-md-6">
               <label className="form-label">Gender</label>
-              <select name="gender" className="form-select" value={form.gender} onChange={onChange} required>
+              <select name="gender" value={form.gender} onChange={onChange} required className="form-select">
                 <option value="Buck">Buck</option>
                 <option value="Doe">Doe</option>
               </select>
             </div>
             <div className="col-md-6">
               <label className="form-label">Age Range</label>
-              <select name="ageRange" className="form-select" value={form.ageRange} onChange={onChange} required>
+              <select name="ageRange" value={form.ageRange} onChange={onChange} required className="form-select">
                 <option value="">-- Select --</option>
                 {AGE_RANGES.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div className="col-12">
               <label className="form-label">Description</label>
-              <textarea name="description" className="form-control" rows={3} value={form.description} onChange={onChange} />
+              <textarea name="description" rows={3} value={form.description} onChange={onChange} className="form-control" />
             </div>
             <div className="col-md-6">
               <label className="form-label">Images</label>
-              <input type="file" accept="image/*" multiple className="form-control" onChange={onImages} />
+              <input type="file" accept="image/*" multiple onChange={onImages} className="form-control" />
             </div>
             <div className="col-md-6">
               <label className="form-label">Video (optional)</label>
-              <input type="file" accept="video/*" className="form-control" onChange={onVideo} />
+              <input type="file" accept="video/*" onChange={onVideo} className="form-control" />
             </div>
             <div className="col-12">
               <button className="btn btn-primary" disabled={adding}>
@@ -153,28 +145,28 @@ export default function AuctionDetail({ auction, products }) {
         </section>
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
-        {list.length > 0 ? (
+        {list.length ? (
           <div className="row">
-            {list.map((prod) => (
-              <div key={prod._id} className="col-md-4 mb-4">
+            {list.map((p) => (
+              <div key={p._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
                   <img
-                    src={prod.images?.[0] || ''}
+                    src={p.images?.[0] || ''}
                     className="card-img-top"
-                    alt={prod.name}
-                    style={{ objectFit: 'cover', height: '220px' }}
+                    alt={p.name}
+                    style={{ objectFit:'cover', height:220 }}
                     onError={(e)=>{ e.currentTarget.style.display='none' }}
                   />
                   <div className="card-body d-flex flex-column">
-                    <h5 className="card-title">{prod.name}</h5>
+                    <h5 className="card-title">{p.name}</h5>
                     <p className="card-text">
-                      <strong>Price:</strong> KSH {Number(prod.price ?? 0).toLocaleString()}<br/>
-                      <strong>Available:</strong> {prod.quantity ?? 'N/A'}<br/>
-                      <strong>Gender:</strong> {prod.gender ?? 'N/A'}<br/>
-                      <strong>Age:</strong> {prod.ageRange ?? 'N/A'}
+                      <strong>Price:</strong> KSH {Number(p.price ?? 0).toLocaleString()}<br/>
+                      <strong>Available:</strong> {p.quantity ?? 'N/A'}<br/>
+                      <strong>Gender:</strong> {p.gender ?? 'N/A'}<br/>
+                      <strong>Age:</strong> {p.ageRange ?? 'N/A'}
                     </p>
                     <div className="mt-auto">
-                      <Link href={`/products/${prod._id}`} legacyBehavior>
+                      <Link href={`/products/${p._id}`} legacyBehavior>
                         <a className="btn btn-primary w-100">View Details</a>
                       </Link>
                     </div>
@@ -202,8 +194,9 @@ export async function getStaticProps({ params }) {
   const aDoc = await Auction.findById(params.id).lean()
   if (!aDoc) return { notFound: true }
 
+  // Only pull goats that were created for auctions
   const pDocs = aDoc.items?.length
-    ? await Product.find({ _id: { $in: aDoc.items } }).lean()
+    ? await Product.find({ _id: { $in: aDoc.items }, source: 'auction' }).lean()
     : []
 
   const products = pDocs.map(p => ({
