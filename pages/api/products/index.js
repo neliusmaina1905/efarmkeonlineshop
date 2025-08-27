@@ -3,28 +3,41 @@ import dbConnect from '../../../lib/mongodb'
 import Product from '../../../models/Product'
 
 export default async function handler(req, res) {
-  const { method, body } = req
   await dbConnect()
+
+  const { method, body, query } = req
 
   switch (method) {
     case 'GET': {
-      // Fetch all products, most recent first
-      const raw = await Product.find({}).sort({ createdAt: -1 }).lean()
-      const products = raw.map(p => ({
-        _id:           p._id.toString(),
-        name:          p.name,
-        description:   p.description,
-        price:         p.price,
-        quantity:      p.quantity ?? 0,
-        gender:        p.gender || null,
-        ageRange:      p.ageRange || null,
-        images:        p.images || [],
-        video:         p.video || null,
-        createdAt:     p.createdAt.toISOString(),
-        reservedUntil: p.reservedUntil?.toISOString() || null,
-        sold:          Boolean(p.sold),
-      }))
-      return res.status(200).json(products)
+      try {
+        // Public list: only catalog items unless ?all=true is passed
+        const filter = query.all === 'true' ? {} : { source: 'catalog' }
+
+        const raw = await Product.find(filter)
+          .sort({ createdAt: -1 })
+          .lean()
+
+        const products = raw.map(p => ({
+          _id:           p._id.toString(),
+          name:          p.name,
+          description:   p.description || '',
+          price:         p.price,
+          quantity:      p.quantity ?? 0,
+          gender:        p.gender || null,
+          ageRange:      p.ageRange || null,
+          images:        p.images || [],
+          video:         p.video || null,
+          createdAt:     p.createdAt?.toISOString?.() || null,
+          reservedUntil: p.reservedUntil?.toISOString?.() || null,
+          sold:          Boolean(p.sold),
+          source:        p.source || 'catalog',
+        }))
+
+        return res.status(200).json(products)
+      } catch (e) {
+        console.error('GET /api/products error:', e)
+        return res.status(500).json({ error: 'Server error' })
+      }
     }
 
     case 'POST': {
@@ -33,12 +46,14 @@ export default async function handler(req, res) {
           name,
           description = '',
           price,
-          quantity = 1,      // default to 1 instead of 0
+          quantity = 1,
           gender,
           ageRange,
           images = [],
-          video = null
-        } = body
+          video = null,
+          // allow explicit source override if you ever need it, otherwise default to 'catalog'
+          source = 'catalog',
+        } = body || {}
 
         // Validate required fields
         if (
@@ -49,12 +64,12 @@ export default async function handler(req, res) {
           !gender ||
           !ageRange
         ) {
-          return res
-            .status(400)
-            .json({ error: 'Missing or invalid required fields (name, price, quantity, gender, ageRange)' })
+          return res.status(400).json({
+            error:
+              'Missing or invalid required fields (name, price, quantity, gender, ageRange)',
+          })
         }
 
-        // Create the product
         const product = await Product.create({
           name,
           description,
@@ -63,32 +78,35 @@ export default async function handler(req, res) {
           gender,
           ageRange,
           images,
-          video
+          video,
+          // ⬇️ ensure public uploads land in the catalog by default
+          source: source === 'auction' ? 'auction' : 'catalog',
         })
 
-        // Return the created product
         return res.status(201).json({
           _id:           product._id.toString(),
           name:          product.name,
-          description:   product.description,
+          description:   product.description || '',
           price:         product.price,
           quantity:      product.quantity,
-          gender:        product.gender,
-          ageRange:      product.ageRange,
-          images:        product.images,
-          video:         product.video,
-          createdAt:     product.createdAt.toISOString(),
-          reservedUntil: product.reservedUntil,
-          sold:          product.sold
+          gender:        product.gender || null,
+          ageRange:      product.ageRange || null,
+          images:        product.images || [],
+          video:         product.video || null,
+          createdAt:     product.createdAt?.toISOString?.() || null,
+          reservedUntil: product.reservedUntil?.toISOString?.() || null,
+          sold:          Boolean(product.sold),
+          source:        product.source || 'catalog',
         })
       } catch (err) {
-        console.error('Error creating product:', err)
-        return res.status(400).json({ error: err.message })
+        console.error('POST /api/products error:', err)
+        return res.status(400).json({ error: err.message || 'Bad request' })
       }
     }
 
-    default:
+    default: {
       res.setHeader('Allow', ['GET', 'POST'])
-      return res.status(405).end(`Method ${method} Not Allowed`)
+      return res.status(405).json({ error: `Method ${method} Not Allowed` })
+    }
   }
 }
