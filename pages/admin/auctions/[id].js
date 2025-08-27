@@ -4,6 +4,8 @@ import { useState } from 'react'
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
+import { getServerSession } from "next-auth/next"
+import { authOptions } from "../../api/auth/[...nextauth]"
 
 const AGE_RANGES = ['1-6 months','7-12 months','13-24 months','25+ months']
 
@@ -22,6 +24,7 @@ export default function AdminAuctionDetail({ auction, products }) {
   const onImages = e => setImageFiles(Array.from(e.target.files || []))
   const onVideo  = e => setVideoFile(e.target.files?.[0] || null)
 
+  // Reuse your existing upload API
   const uploadFile = async (file) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -34,21 +37,23 @@ export default function AdminAuctionDetail({ auction, products }) {
     e.preventDefault()
     setAdding(true); setMsg(null); setErr(null)
     try {
+      // Client-side validation (nicer UX)
+      if (!form.name.trim()) throw new Error('Name is required')
+      if (!form.ageRange)    throw new Error('Please select an age range')
+      if (!form.price || Number(form.price) <= 0) throw new Error('Price must be > 0')
+      if (form.quantity === '' || Number.isNaN(Number(form.quantity))) throw new Error('Quantity must be a number')
+
       const images = await Promise.all(imageFiles.map(uploadFile))
       const video  = videoFile ? await uploadFile(videoFile) : undefined
 
       const res = await fetch(`/api/auctions/${auction._id}/items`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // simple admin guard example; replace with your auth (next-auth session/jwt)
-          'x-admin-token': process.env.NEXT_PUBLIC_ADMIN_TOKEN || ''
-        },
+        headers: { 'Content-Type': 'application/json' }, // ✅ no tokens needed
         body: JSON.stringify({
           ...form,
           price: Number(form.price),
           quantity: Number(form.quantity),
-          images, ...(video ? { video } : {})
+          images, ...(video ? { video } : {}),
         })
       })
       const data = await res.json()
@@ -70,6 +75,7 @@ export default function AdminAuctionDetail({ auction, products }) {
       <Head><title>Admin • {auction.title}</title></Head>
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
+
         {/* Admin-only form */}
         <section className="mt-4 mb-5">
           <h5 className="mb-3">Add a Goat to this Auction</h5>
@@ -122,7 +128,7 @@ export default function AdminAuctionDetail({ auction, products }) {
           </form>
         </section>
 
-        {/* Admin also sees current goats */}
+        {/* Current goats */}
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
         <ul className="list-group">
           {list.map(p => (
@@ -138,8 +144,17 @@ export default function AdminAuctionDetail({ auction, products }) {
   )
 }
 
-export async function getServerSideProps({ params }) {
+// Gate the page itself (server side)
+export async function getServerSideProps(ctx) {
+  const session = await getServerSession(ctx.req, ctx.res, authOptions)
+  if (!session || session.user?.role !== 'admin') {
+    return {
+      redirect: { destination: '/signin?callbackUrl=' + encodeURIComponent(ctx.resolvedUrl), permanent: false }
+    }
+  }
+
   await dbConnect()
+  const { params } = ctx
   const aDoc = await Auction.findById(params.id).lean()
   if (!aDoc) return { notFound: true }
 
@@ -149,15 +164,20 @@ export async function getServerSideProps({ params }) {
 
   const products = pDocs.map(p => ({
     _id: p._id.toString(),
-    name: p.name, price: p.price, quantity: p.quantity ?? null,
-    gender: p.gender || null, ageRange: p.ageRange || null, images: p.images || []
+    name: p.name,
+    price: p.price,
+    quantity: p.quantity ?? null,
+    gender: p.gender || null,
+    ageRange: p.ageRange || null,
+    images: p.images || [],
   }))
 
   return {
     props: {
       auction: {
         _id: aDoc._id.toString(),
-        title: aDoc.title ?? '', description: aDoc.description || null,
+        title: aDoc.title ?? '',
+        description: aDoc.description || null,
         location: aDoc.location || '',
         startTime: aDoc.startTime?.toISOString?.() ?? null,
         endTime: aDoc.endTime?.toISOString?.() ?? null,
