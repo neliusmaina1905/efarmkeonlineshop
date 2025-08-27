@@ -18,31 +18,21 @@ export default async function handler(req, res) {
       const {
         name, price, quantity, gender, ageRange,
         description = '',
-        images = [], // array of URLs
-        video    = undefined
+        images = [],  // array of URLs (already uploaded via /api/upload)
+        video
       } = req.body || {}
 
-      // Basic validation for “independent” goat creation
-      if (!name || typeof name !== 'string') {
-        return res.status(400).json({ error: 'name is required' })
-      }
-      if (price == null || isNaN(Number(price))) {
-        return res.status(400).json({ error: 'price is required (number)' })
-      }
-      if (quantity == null || isNaN(Number(quantity))) {
-        return res.status(400).json({ error: 'quantity is required (number)' })
-      }
-      if (!gender || !['Buck','Doe'].includes(gender)) {
-        return res.status(400).json({ error: 'gender must be Buck or Doe' })
-      }
-      if (!ageRange || typeof ageRange !== 'string') {
-        return res.status(400).json({ error: 'ageRange is required' })
-      }
+      // Validate minimal required fields for auction goats
+      if (!name || typeof name !== 'string')           return res.status(400).json({ error: 'name is required' })
+      if (price == null || isNaN(Number(price)))       return res.status(400).json({ error: 'price must be a number' })
+      if (quantity == null || isNaN(Number(quantity))) return res.status(400).json({ error: 'quantity must be a number' })
+      if (!['Buck','Doe'].includes(gender))            return res.status(400).json({ error: 'gender must be Buck or Doe' })
+      if (!ageRange)                                   return res.status(400).json({ error: 'ageRange is required' })
 
       const auction = await Auction.findById(id)
       if (!auction) return res.status(404).json({ error: 'Auction not found' })
 
-      // Create the goat (Product) first — independent of “inventory” list
+      // Create a Product tagged as "auction" (keeps it independent from catalog)
       const product = await Product.create({
         name,
         description,
@@ -51,16 +41,16 @@ export default async function handler(req, res) {
         gender,
         ageRange,
         images,
-        ...(video ? { video } : {})
+        ...(video ? { video } : {}),
+        source: 'auction'   // <-- KEY
       })
 
-      // Attach it to this auction (avoid duplicates)
+      // Attach to this auction
       await Auction.updateOne(
         { _id: id },
         { $addToSet: { items: product._id } }
       )
 
-      // Minimal payload back for instant UI update
       return res.status(201).json({
         ok: true,
         auctionId: id,
@@ -76,28 +66,25 @@ export default async function handler(req, res) {
         }
       })
     } catch (err) {
-      console.error(err)
+      console.error('POST /api/auctions/[id]/items error:', err)
       return res.status(500).json({ error: 'Server error' })
     }
   }
 
-  // (Optional) remove a goat from an auction without deleting the product
   if (req.method === 'DELETE') {
     try {
       const { productId } = req.body || {}
       if (!productId || !mongoose.isValidObjectId(productId)) {
         return res.status(400).json({ error: 'Missing or invalid productId' })
       }
-      const auction = await Auction.findById(id)
-      if (!auction) return res.status(404).json({ error: 'Auction not found' })
-
       await Auction.updateOne(
         { _id: id },
         { $pull: { items: new mongoose.Types.ObjectId(productId) } }
       )
+      // NOTE: we do NOT delete the product itself; we just detach
       return res.status(200).json({ ok: true })
     } catch (err) {
-      console.error(err)
+      console.error('DELETE /api/auctions/[id]/items error:', err)
       return res.status(500).json({ error: 'Server error' })
     }
   }
