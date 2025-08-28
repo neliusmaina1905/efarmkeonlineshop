@@ -10,10 +10,10 @@ export default function AuctionList({ auctions }) {
       <Head><title>Auctions • EfarmerKE</title></Head>
       <main className="container py-4">
 
-        {/* Top bar with Home button */}
+        {/* Top bar with button back to marketplace */}
         <div className="d-flex justify-content-between mb-3">
-          <Link href="/" legacyBehavior>
-            <a className="btn btn-success">← Home</a>
+          <Link href="/products" legacyBehavior>
+            <a className="btn btn-success">← Go to Market</a>
           </Link>
         </div>
 
