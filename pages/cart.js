@@ -16,6 +16,7 @@ const MIN_IF_GT0_HOPS  = 25
 const PER_GOAT_AT_0_HOPS = 300
 const FLAT_1_TO_3_HOPS   = 7500
 const FLAT_4PLUS_HOPS    = 40000
+const LORRY_CAPACITY     = 100 // NEW
 
 export default function Cart() {
   const router = useRouter()
@@ -52,7 +53,9 @@ export default function Cart() {
       const totalAuctionQty = auctionItems.reduce((s, i) => s + (i.quantity || 0), 0)
       if (hops === 0) return PER_GOAT_AT_0_HOPS * totalAuctionQty
       if (hops >= 1 && hops <= 3) return FLAT_1_TO_3_HOPS
-      return FLAT_4PLUS_HOPS
+      // 4+ hops => per lorry (ceil by 100 goats)
+      const lorries = Math.ceil(totalAuctionQty / LORRY_CAPACITY)
+      return lorries * FLAT_4PLUS_HOPS
     } else {
       // Non-auction cart (keep simple per-goat rule)
       const totalQty = cart.reduce((s, i) => s + (i.quantity || 0), 0)
@@ -128,9 +131,12 @@ export default function Cart() {
             {currentHops === 0 ? (
               <>0 hops: Transport <strong>KSh {PER_GOAT_AT_0_HOPS.toLocaleString()}</strong> per goat.</>
             ) : currentHops <= 3 ? (
-              <>Within 1–3 hops: Flat transport <strong>KSh {FLAT_1_TO_3_HOPS.toLocaleString()}</strong>, minimum <strong>{minRequired}</strong> goats.</>
+              <>1–3 hops: Flat transport <strong>KSh {FLAT_1_TO_3_HOPS.toLocaleString()}</strong>, minimum <strong>{minRequired}</strong> goats.</>
             ) : (
-              <>Beyond 3 hops: Flat transport <strong>KSh {FLAT_4PLUS_HOPS.toLocaleString()}</strong>, minimum <strong>{minRequired}</strong> goats.</>
+              <>
+                4+ hops: Transport <strong>KSh {FLAT_4PLUS_HOPS.toLocaleString()}</strong> per 100 goats (rounded up),
+                minimum <strong>{minRequired}</strong> goats.
+              </>
             )}
             {(firstAuction?.auctionCounty || county) && (
               <> &nbsp;County: <strong>{firstAuction?.auctionCounty || county}</strong> • hops: <strong>{currentHops}</strong>.</>
