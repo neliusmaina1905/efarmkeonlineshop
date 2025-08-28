@@ -7,159 +7,132 @@ import getNearestHub from '../lib/getNearestHub'
 
 const CART_KEY   = 'efarmerke_cart'
 const COUNTY_KEY = 'efarmerke_county'
-const AUCTION_MIN_QTY = 25
-const AUCTION_FLAT_TRANSPORT = 40000
-const PER_GOAT_RATE = 300 // used when not beyond 1 hop
+
+// Auction transport policy (Baringo hub)
+const AUCTION_MIN_QTY_BEYOND_1_HOP = 25
+const AUCTION_FLAT_COST_BEYOND_1_HOP = 40000
+const PER_GOAT_WITHIN_1_HOP = 300 // tweak if you want a different rate
 
 export default function Cart() {
   const router = useRouter()
   const [cart, setCart] = useState([])
   const [county, setCounty] = useState('')
   const [transportCost, setTransportCost] = useState(0)
-  const [blockedMsg, setBlockedMsg] = useState('')
+  const [hops, setHops] = useState(null)
 
-  // Load cart & county once
+  // load cart + county
   useEffect(() => {
     if (typeof window === 'undefined') return
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
     setCounty(localStorage.getItem(COUNTY_KEY) || '')
   }, [])
 
-  // Persist cart helper
-  const persistCart = (next) => {
-    setCart(next)
+  const persistCart = (newCart) => {
+    setCart(newCart)
     if (typeof window !== 'undefined') {
-      localStorage.setItem(CART_KEY, JSON.stringify(next))
+      localStorage.setItem(CART_KEY, JSON.stringify(newCart))
     }
   }
 
-  // Basic totals
-  const {
-    itemsTotal,
-    cartCount,
-    auctionGoats,
-    hasAuction,
-  } = useMemo(() => {
-    const itemsTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
-    const cartCount  = cart.reduce((sum, i) => sum + i.quantity, 0)
-    const auctionGoats = cart
-      .filter(i => i.isAuction) // product page sets this for auction items
-      .reduce((sum, i) => sum + i.quantity, 0)
-    const hasAuction = auctionGoats > 0
-    return { itemsTotal, cartCount, auctionGoats, hasAuction }
+  // derived totals
+  const totals = useMemo(() => {
+    const itemsTotal = cart.reduce((sum, i) => sum + (i.price || 0) * (i.quantity || 0), 0)
+    const countGoats = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
+    const isAuctionCart = cart.some(i => i.source === 'auction')
+    return { itemsTotal, countGoats, isAuctionCart }
   }, [cart])
 
-  // Apply auction hops rules for transport
+  // compute hops (from Baringo hub) when county changes
   useEffect(() => {
-    if (!county || !cart.length) {
-      setTransportCost(0)
-      setBlockedMsg('')
-      return
-    }
-
-    let hops = 0
+    if (!county) { setHops(null); return }
     try {
-      const info = getNearestHub(county) // from Baringo
-      hops = info.hops || 0
+      const info = getNearestHub(county) // your function already returns { hops }
+      setHops(info.hops ?? null)
     } catch {
-      hops = 0
+      setHops(null)
     }
+  }, [county])
 
-    // default: not blocked
-    let block = ''
+  // transport rule
+  useEffect(() => {
+    if (!county || hops == null) { setTransportCost(0); return }
 
-    if (hasAuction) {
+    if (totals.isAuctionCart) {
       if (hops > 1) {
-        // Beyond 1 hop: flat transport + minimum 25 goats (auction only)
-        setTransportCost(AUCTION_FLAT_TRANSPORT)
-        if (auctionGoats < AUCTION_MIN_QTY) {
-          block = `Auction rule: minimum ${AUCTION_MIN_QTY} goats required for your county (${county}).`
-        }
+        setTransportCost(AUCTION_FLAT_COST_BEYOND_1_HOP)
       } else {
-        // Same county or ≤1 hop: per-goat rate for auction goats
-        setTransportCost(PER_GOAT_RATE * auctionGoats)
+        setTransportCost(PER_GOAT_WITHIN_1_HOP * totals.countGoats)
       }
     } else {
-      // No auction items — leave your existing policy (per-goat on everything or 0)
-      // If you want per-goat even for catalog items, uncomment next line:
-      // setTransportCost(PER_GOAT_RATE * cartCount)
-      setTransportCost(0)
+      // catalog behaviour (keep your old rule or change as you like)
+      setTransportCost(PER_GOAT_WITHIN_1_HOP * totals.countGoats)
     }
+  }, [county, hops, totals.isAuctionCart, totals.countGoats])
 
-    setBlockedMsg(block)
-  }, [county, cart, hasAuction, auctionGoats])
-
+  // quantity, remove
   const changeQty = (id, delta) => {
-    const updated = cart.map(item => {
-      if (item.id !== id) return item
-      const nextQty = Math.max(1, item.quantity + delta)
-      return { ...item, quantity: nextQty }
-    })
+    const updated = cart.map(item =>
+      item.id === id ? { ...item, quantity: Math.max(1, (item.quantity || 1) + delta) } : item
+    )
     persistCart(updated)
   }
 
   const removeItem = (id) => {
-    // Best effort release
+    // best-effort release on server
     fetch('/api/products/release', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ id })
     }).catch(() => {})
     persistCart(cart.filter(i => i.id !== id))
   }
 
+  const grandTotal = totals.itemsTotal + transportCost
+  const minNotMet = totals.isAuctionCart && hops > 1 && totals.countGoats < AUCTION_MIN_QTY_BEYOND_1_HOP
+
   const handleCheckout = () => {
-    if (blockedMsg) {
-      alert(blockedMsg)
+    if (minNotMet) {
+      alert(`Minimum ${AUCTION_MIN_QTY_BEYOND_1_HOP} goats required for delivery beyond 1 hop from Baringo.`)
       return
     }
-    const grandTotal = itemsTotal + transportCost
     if (typeof window !== 'undefined') {
       localStorage.setItem('efarmerke_grandTotal', String(grandTotal))
     }
     router.push('/checkout')
   }
 
-  const grandTotal = itemsTotal + transportCost
-
   return (
     <>
       <Head>
         <title>EfarmerKE | Your Cart</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       </Head>
 
       <div className="container py-4">
-        <h2>Your Cart ({cartCount})</h2>
+        <div className="d-flex justify-content-between align-items-center">
+          <h2>Your Cart ({totals.countGoats})</h2>
+          <Link href="/products" className="btn btn-outline-secondary">← Continue Shopping</Link>
+        </div>
 
-        {county ? (
-          <p className="text-muted">Shipping from <strong>{county}</strong></p>
-        ) : (
-          <p className="text-muted">
-            Tip: Select your county on the listings page to see transport & rules.
-          </p>
+        {county && (
+          <p className="text-muted">Shipping from <strong>{county}</strong>{hops != null ? ` • hops: ${hops}` : ''}</p>
         )}
 
-        {hasAuction && (
-          <div className="alert alert-info py-2">
-            <div className="small">
-              <strong>Auction rules</strong>: Beyond 1 hop from Baringo &rarr; flat
-              transport <strong>KSh {AUCTION_FLAT_TRANSPORT.toLocaleString()}</strong> and
-              minimum <strong>{AUCTION_MIN_QTY}</strong> goats (auction items only).
-              You currently have <strong>{auctionGoats}</strong> auction goat(s).
-            </div>
+        {totals.isAuctionCart && hops != null && (
+          <div className="alert alert-info">
+            <strong>Auction delivery via Baringo Hub.</strong>{' '}
+            {hops > 1
+              ? <>Beyond 1 hop: Flat transport <strong>KSh {AUCTION_FLAT_COST_BEYOND_1_HOP.toLocaleString()}</strong>, minimum <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats.</>
+              : <>Within 1 hop: Transport <strong>KSh {PER_GOAT_WITHIN_1_HOP.toLocaleString()}</strong> per goat.</>
+            }
           </div>
         )}
 
-        {blockedMsg && (
-          <div className="alert alert-warning">{blockedMsg}</div>
-        )}
-
         {cart.length === 0 ? (
-          <p>Your cart is empty. <Link href="/products">Browse goats</Link></p>
+          <p>Your cart is empty.</p>
         ) : (
           <>
-            <table className="table align-middle">
+            <table className="table">
               <thead>
                 <tr>
                   <th></th>
@@ -167,7 +140,7 @@ export default function Cart() {
                   <th>Gender</th>
                   <th>Age</th>
                   <th>Unit Price</th>
-                  <th style={{width:140}}>Qty</th>
+                  <th>Qty</th>
                   <th>Subtotal</th>
                   <th></th>
                 </tr>
@@ -176,74 +149,54 @@ export default function Cart() {
                 {cart.map(item => (
                   <tr key={item.id}>
                     <td>
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        width={60}
-                        height={60}
-                        style={{ objectFit:'cover', borderRadius:4 }}
-                      />
+                      {item.image ? (
+                        <img src={item.image} alt={item.name} width={60} height={60}
+                          style={{ objectFit:'cover', borderRadius:4 }} />
+                      ) : null}
                     </td>
                     <td>
                       {item.name}
-                      {item.isAuction && (
-                        <span className="badge bg-secondary ms-2">Auction</span>
+                      {item.source === 'auction' && (
+                        <span className="badge bg-secondary ms-2">auction</span>
                       )}
                     </td>
                     <td>{item.gender || '—'}</td>
                     <td>{item.ageRange || '—'}</td>
-                    <td>KSH {item.price.toLocaleString()}</td>
+                    <td>KSH {Number(item.price || 0).toLocaleString()}</td>
                     <td>
                       <div className="d-flex align-items-center">
-                        <button
-                          className="btn btn-light btn-sm"
-                          onClick={() => changeQty(item.id, -1)}
-                        >–</button>
+                        <button className="btn btn-light btn-sm" onClick={() => changeQty(item.id, -1)}>–</button>
                         <span className="mx-2">{item.quantity}</span>
-                        <button
-                          className="btn btn-light btn-sm"
-                          onClick={() => changeQty(item.id, +1)}
-                        >+</button>
+                        <button className="btn btn-light btn-sm" onClick={() => changeQty(item.id, +1)}>+</button>
                       </div>
                     </td>
-                    <td>KSH {(item.price * item.quantity).toLocaleString()}</td>
+                    <td>KSH {(Number(item.price || 0) * Number(item.quantity || 0)).toLocaleString()}</td>
                     <td>
-                      <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => removeItem(item.id)}
-                        title="Remove"
-                      >✕</button>
+                      <button className="btn btn-sm btn-outline-danger" onClick={() => removeItem(item.id)}>✕</button>
                     </td>
                   </tr>
                 ))}
 
                 <tr>
-                  <td colSpan={6} className="text-end fw-bold">
-                    Transport{hasAuction ? ' (auction rules)' : ''}:
-                  </td>
-                  <td colSpan={2} className="fw-bold">
-                    KSH {transportCost.toLocaleString()}
-                  </td>
+                  <td colSpan={6} className="text-end fw-bold">Transport:</td>
+                  <td colSpan={2} className="fw-bold">KSH {transportCost.toLocaleString()}</td>
                 </tr>
                 <tr>
                   <td colSpan={6} className="text-end fs-5 fw-bold">Grand Total:</td>
-                  <td colSpan={2} className="fs-5 fw-bold">
-                    KSH {grandTotal.toLocaleString()}
-                  </td>
+                  <td colSpan={2} className="fs-5 fw-bold">KSH {grandTotal.toLocaleString()}</td>
                 </tr>
               </tbody>
             </table>
 
-            <div className="d-flex justify-content-between">
-              <Link href="/products" className="btn btn-outline-secondary">
-                ← Continue Shopping
-              </Link>
-              <button
-                className="btn btn-success"
-                onClick={handleCheckout}
-                disabled={!!blockedMsg}
-                title={blockedMsg || 'Proceed to checkout'}
-              >
+            {minNotMet && (
+              <div className="alert alert-warning">
+                Minimum quantity for delivery beyond 1 hop from Baringo is{' '}
+                <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats. Please increase your quantity to continue.
+              </div>
+            )}
+
+            <div className="text-end">
+              <button className="btn btn-success" disabled={minNotMet} onClick={handleCheckout}>
                 Checkout
               </button>
             </div>
