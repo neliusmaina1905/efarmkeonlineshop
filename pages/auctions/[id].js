@@ -79,9 +79,13 @@ export async function getServerSideProps({ params }) {
   const aDoc = await Auction.findById(params.id).lean()
   if (!aDoc) return { notFound: true }
 
-  // Only show goats that belong to this auction (kept independent from catalog)
+  // Only show UNSOLD goats that belong to this auction (independent from catalog)
   const pDocs = aDoc.items?.length
-    ? await Product.find({ _id: { $in: aDoc.items }, source: 'auction' }).lean()
+    ? await Product.find({
+        _id: { $in: aDoc.items },
+        source: 'auction',
+        sold: { $ne: true },      // ⬅️ hide archived/“sold” items
+      }).lean()
     : []
 
   const products = pDocs.map((p) => ({
