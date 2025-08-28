@@ -10,30 +10,23 @@ export default async function handler(req, res) {
   switch (method) {
     case 'GET': {
       try {
-        // Public list: only catalog items unless ?all=true is passed
-        const filter = query.all === 'true' ? {} : { source: 'catalog' }
+        // Public default: only catalog + not sold
+        // Admin can override with ?all=true (returns everything)
+        // Or use ?includeSold=true to keep catalog filter but include sold
+        if (query.all === 'true') {
+          const all = await Product.find({}).sort({ createdAt: -1 }).lean()
+          return res.status(200).json(mapProducts(all))
+        }
 
-        const raw = await Product.find(filter)
-          .sort({ createdAt: -1 })
-          .lean()
+        const filter = { source: 'catalog' }
+        if (query.includeSold === 'true') {
+          // keep catalog-only, but include sold ones
+        } else {
+          filter.sold = { $ne: true }
+        }
 
-        const products = raw.map(p => ({
-          _id:           p._id.toString(),
-          name:          p.name,
-          description:   p.description || '',
-          price:         p.price,
-          quantity:      p.quantity ?? 0,
-          gender:        p.gender || null,
-          ageRange:      p.ageRange || null,
-          images:        p.images || [],
-          video:         p.video || null,
-          createdAt:     p.createdAt?.toISOString?.() || null,
-          reservedUntil: p.reservedUntil?.toISOString?.() || null,
-          sold:          Boolean(p.sold),
-          source:        p.source || 'catalog',
-        }))
-
-        return res.status(200).json(products)
+        const raw = await Product.find(filter).sort({ createdAt: -1 }).lean()
+        return res.status(200).json(mapProducts(raw))
       } catch (e) {
         console.error('GET /api/products error:', e)
         return res.status(500).json({ error: 'Server error' })
@@ -51,8 +44,7 @@ export default async function handler(req, res) {
           ageRange,
           images = [],
           video = null,
-          // allow explicit source override if you ever need it, otherwise default to 'catalog'
-          source = 'catalog',
+          source = 'catalog', // default to catalog unless explicitly "auction"
         } = body || {}
 
         // Validate required fields
@@ -65,8 +57,7 @@ export default async function handler(req, res) {
           !ageRange
         ) {
           return res.status(400).json({
-            error:
-              'Missing or invalid required fields (name, price, quantity, gender, ageRange)',
+            error: 'Missing or invalid required fields (name, price, quantity, gender, ageRange)',
           })
         }
 
@@ -79,25 +70,10 @@ export default async function handler(req, res) {
           ageRange,
           images,
           video,
-          // ⬇️ ensure public uploads land in the catalog by default
           source: source === 'auction' ? 'auction' : 'catalog',
         })
 
-        return res.status(201).json({
-          _id:           product._id.toString(),
-          name:          product.name,
-          description:   product.description || '',
-          price:         product.price,
-          quantity:      product.quantity,
-          gender:        product.gender || null,
-          ageRange:      product.ageRange || null,
-          images:        product.images || [],
-          video:         product.video || null,
-          createdAt:     product.createdAt?.toISOString?.() || null,
-          reservedUntil: product.reservedUntil?.toISOString?.() || null,
-          sold:          Boolean(product.sold),
-          source:        product.source || 'catalog',
-        })
+        return res.status(201).json(mapProducts([product])[0])
       } catch (err) {
         console.error('POST /api/products error:', err)
         return res.status(400).json({ error: err.message || 'Bad request' })
@@ -109,4 +85,23 @@ export default async function handler(req, res) {
       return res.status(405).json({ error: `Method ${method} Not Allowed` })
     }
   }
+}
+
+// helper: normalize product docs
+function mapProducts(docs) {
+  return docs.map(p => ({
+    _id:           p._id.toString(),
+    name:          p.name,
+    description:   p.description || '',
+    price:         p.price,
+    quantity:      p.quantity ?? 0,
+    gender:        p.gender || null,
+    ageRange:      p.ageRange || null,
+    images:        p.images || [],
+    video:         p.video || null,
+    createdAt:     p.createdAt?.toISOString?.() || null,
+    reservedUntil: p.reservedUntil?.toISOString?.() || null,
+    sold:          Boolean(p.sold),
+    source:        p.source || 'catalog',
+  }))
 }
