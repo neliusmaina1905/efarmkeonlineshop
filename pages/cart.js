@@ -104,6 +104,10 @@ export default function Cart() {
     router.push('/checkout')
   }
 
+  // ⬇️ Decide where "Continue Shopping" should go
+  const continueHref = auctionItems.length ? '/auctions' : '/products'
+  const continueLabel = auctionItems.length ? '← Continue Shopping (Auctions)' : '← Continue Shopping (Market)'
+
   return (
     <>
       <Head>
@@ -114,7 +118,9 @@ export default function Cart() {
       <div className="container py-4">
         <div className="d-flex justify-content-between align-items-center">
           <h2>Your Cart ({countGoats})</h2>
-          <Link href="/products" className="btn btn-outline-secondary">← Continue Shopping</Link>
+          <Link href={continueHref} className="btn btn-outline-secondary">
+            {continueLabel}
+          </Link>
         </div>
 
         {(county || firstAuction?.auctionCounty) && (
