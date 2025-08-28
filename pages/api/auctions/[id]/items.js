@@ -75,6 +75,7 @@ export default async function handler(req, res) {
           ageRange: product.ageRange,
           images: product.images || [],
           ...(product.video ? { video: product.video } : {}),
+          sold: !!product.sold,
         },
       })
     } catch (err) {
@@ -85,16 +86,22 @@ export default async function handler(req, res) {
 
   if (req.method === 'DELETE') {
     try {
-      const { productId } = req.body || {}
+      const { productId, hardDelete = false } = req.body || {}
       if (!productId || !isId(productId)) {
         return res.status(400).json({ error: 'Missing or invalid productId' })
       }
 
+      // Always detach from the auction
       await Auction.updateOne(
         { _id: id },
         { $pull: { items: new mongoose.Types.ObjectId(productId) } }
       )
-      // NOTE: detaches only; does not delete the Product document
+
+      if (hardDelete) {
+        // Only remove the document if it’s an auction product
+        await Product.deleteOne({ _id: productId, source: 'auction' })
+      }
+
       return res.status(200).json({ ok: true })
     } catch (err) {
       console.error('DELETE /api/auctions/[id]/items error:', err)
