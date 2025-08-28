@@ -15,10 +15,13 @@ export default function AdminAuctionDetail({ auction, products }) {
     name:'', description:'', price:'', quantity:'', gender:'Buck', ageRange:''
   })
   const [imageFiles, setImageFiles] = useState([])
-  const [videoFile, setVideoFile] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState(null)
-  const [err, setErr] = useState(null)
+  const [videoFile, setVideoFile]   = useState(null)
+  const [busy, setBusy]             = useState(false)
+  const [msg, setMsg]               = useState(null)
+  const [err, setErr]               = useState(null)
+
+  // NEW: track button busy per-product when toggling archive
+  const [busyId, setBusyId] = useState(null)
 
   const onChange = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }))
   const onImages = e => setImageFiles(Array.from(e.target.files || []))
@@ -68,7 +71,7 @@ export default function AdminAuctionDetail({ auction, products }) {
 
         setList(prev => prev.map(p => p._id === editingId ? {
           ...p,
-          ...data, // API already returns the updated fields
+          ...data, // API returns updated fields
         } : p))
         setMsg('Goat updated.')
         resetForm()
@@ -112,23 +115,27 @@ export default function AdminAuctionDetail({ auction, products }) {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleArchive = async (id) => {
-    if (!confirm('Archive (mark sold) this goat?')) return
-    setBusy(true); setErr(null); setMsg(null)
+  // REPLACED: single-purpose archive with a toggle
+  async function toggleArchive(prod) {
     try {
-      const res = await fetch(`/api/products/${id}`, {
+      setBusyId(prod._id)
+      const res = await fetch(`/api/products/${prod._id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sold: true, source: 'auction' }),
+        body: JSON.stringify({
+          sold: !prod.sold,        // flip current state
+          source: 'auction',       // keep it scoped to auction
+        }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Archive failed')
-      setList(prev => prev.map(p => p._id === id ? { ...p, sold: true } : p))
-      setMsg('Goat archived.')
+      if (!res.ok) throw new Error(data.error || 'Failed to update')
+      // reflect change locally
+      setList(prev => prev.map(p => p._id === prod._id ? { ...p, sold: data.sold } : p))
+      setMsg(!prod.sold ? 'Goat archived.' : 'Goat unarchived.')
     } catch (e) {
       setErr(e.message)
     } finally {
-      setBusy(false)
+      setBusyId(null)
     }
   }
 
@@ -218,19 +225,36 @@ export default function AdminAuctionDetail({ auction, products }) {
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
         <ul className="list-group">
-          {list.map(p => (
-            <li key={p._id} className="list-group-item d-flex justify-content-between align-items-center">
-              <div>
-                <strong>{p.name}</strong> — KSH {Number(p.price ?? 0).toLocaleString()}
-                <div className="text-muted">{p.gender} • {p.ageRange} • qty {p.quantity ?? 0} {p.sold ? '• (archived)' : ''}</div>
-              </div>
-              <div className="btn-group">
-                <button className="btn btn-sm btn-outline-primary" onClick={() => startEdit(p)}>Edit</button>
-                <button className="btn btn-sm btn-outline-secondary" onClick={() => handleArchive(p._id)} disabled={!!p.sold}>Archive</button>
-                <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(p._id)}>Delete</button>
-              </div>
-            </li>
-          ))}
+          {list.map(p => {
+            const archived = !!p.sold
+            const toggleLabel = archived ? 'Unarchive' : 'Archive'
+            return (
+              <li key={p._id} className="list-group-item d-flex justify-content-between align-items-center">
+                <div>
+                  <strong>{p.name}</strong> — KSH {Number(p.price ?? 0).toLocaleString()}
+                  <div className="text-muted">
+                    {p.gender} • {p.ageRange} • qty {p.quantity ?? 0}
+                    {archived && <span className="ms-2 badge bg-secondary">archived</span>}
+                  </div>
+                </div>
+                <div className="btn-group">
+                  <button className="btn btn-sm btn-outline-primary" onClick={() => startEdit(p)}>Edit</button>
+
+                  {/* NEW: Archive / Unarchive toggle */}
+                  <button
+                    className="btn btn-sm btn-outline-secondary"
+                    disabled={busyId === p._id}
+                    onClick={() => toggleArchive(p)}
+                    title={archived ? 'Make visible & purchasable again' : 'Hide from buyers'}
+                  >
+                    {busyId === p._id ? 'Saving…' : toggleLabel}
+                  </button>
+
+                  <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(p._id)}>Delete</button>
+                </div>
+              </li>
+            )
+          })}
           {!list.length && <li className="list-group-item">None yet.</li>}
         </ul>
       </main>
