@@ -4,78 +4,57 @@ import Link from 'next/link'
 import { useState, useContext, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import { AuthContext } from '../../context/AuthContext'
+import getNearestHub from '../../lib/getNearestHub'
 
-// ---------------- Delivery settings (single hub) ----------------
+// One hub
 const HUB_NAME = 'Baringo Hub'
 
-// Per-goat pricing for near deliveries (<= 1 hop)
-const PER_GOAT_FEE = 300
-
-// Flat pricing + higher minimum when hops > 1
-const FLAT_FEE_GT1 = 40000
-const MIN_GT1      = 25
-
-// Counties list for the selector (extend as needed)
+// Counties for the selector (you can expand this list)
 const COUNTIES = [
-  'Baringo','Nakuru','Laikipia','Elgeyo Marakwet','Uasin Gishu','Kericho','Bomet','Samburu','Narok',
-  'Nairobi','Kiambu','Kajiado','Turkana','West Pokot','Bungoma','Trans Nzoia','Embu','Kirinyaga','Nyeri',
-  'Murang’a','Nyandarua','Kisumu','Siaya','Homa Bay','Migori','Kisii','Nyamira','Mombasa','Kwale','Kilifi',
-  'Tana River','Lamu','Taita Taveta'
+  'Samburu','Marsabit','Turkana','Isiolo','Garissa','Wajir','Mandera',
+  'Baringo','West Pokot','Elgeyo Marakwet','Laikipia','Nakuru','Trans-Nzoia','Uasin Gishu',
+  'Nandi','Kericho','Bomet','Kisumu','Siaya','Homa Bay','Kisii','Nyamira','Migori',
+  'Nairobi','Machakos','Kiambu','Murang’a','Kajiado','Makueni','Tharaka Nithi','Nyandarua',
+  'Embu','Meru','Kirinyaga','Kitui','Taita Taveta','Nyeri','Tana River','Kwale','Kilifi','Lamu'
 ]
 
-// How far each county is from the Baringo hub (in hops).
-// 0 or 1 => per-goat pricing/min=1; >1 => flat fee/min=25
-// Any county not listed here defaults to 2 (strict rule).
-const COUNTY_HOPS = {
-  Baringo: 0,
-  Nakuru: 1,
-  Laikipia: 1,
-  'Elgeyo Marakwet': 1,
-  'Uasin Gishu': 1,
-  Kericho: 1,
-  Bomet: 1,
-  Samburu: 1,
-  // everything else => treated as 2+ hops
-}
-
-function hopsFor(county) {
-  if (!county) return 2
-  return Number.isInteger(COUNTY_HOPS[county]) ? COUNTY_HOPS[county] : 2
-}
+// LocalStorage keys (align with cart)
+const CART_KEY   = 'efarmerke_cart'
+const COUNTY_KEY = 'efarmerke_auction_county'
 
 export default function ProductDetail({ product }) {
   if (!product) return null
 
   const { user } = useContext(AuthContext)
   const router   = useRouter()
-  const CART_KEY = 'efarmerke_cart'
 
   // Treat missing source as 'catalog'
   const isAuction = (product.source || 'catalog') === 'auction'
 
-  // Stored county (auctions only)
+  // County selection (auctions only)
   const [county, setCounty]       = useState('')
   const [askCounty, setAskCounty] = useState(false)
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const saved = localStorage.getItem('efarmerke_county') || ''
+    // restore last chosen auction county
+    const saved = localStorage.getItem(COUNTY_KEY) || ''
     setCounty(saved)
   }, [])
 
-  // Stock (cap)
+  // Stock limits
   const stockCap = Number.isFinite(product.quantity) ? product.quantity : Infinity
   const limit    = Math.max(1, stockCap)
 
   const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
 
-  // Minimum depends on hops if auction
-  const activeHops = isAuction ? hopsFor(county) : 0
-  const minForCounty = isAuction ? (activeHops > 1 ? MIN_GT1 : 1) : 1
+  // Lookup logistics for the selected county (auctions)
+  // Fallback when no county selected: hops=Infinity, min=1, cost=0 (will force county modal)
+  const info = isAuction && county ? getNearestHub(county) : { hops: Infinity, minGoats: 1, cost: 0 }
+  const activeHops    = isAuction ? info.hops : 0
+  const minForCounty  = isAuction ? (Number.isFinite(info.minGoats) ? info.minGoats : 1) : 1
 
   const [quantity, setQuantity] = useState(minForCounty)
-
-  // Keep quantity within min whenever county/hops change
   useEffect(() => {
     setQuantity(q => Math.max(minForCounty, Math.min(q, limit)))
   }, [minForCounty, limit])
@@ -83,18 +62,26 @@ export default function ProductDetail({ product }) {
   const isReserved =
     !!reservedUntil && new Date(reservedUntil).getTime() > Date.now()
 
-  // Transport math
-  const transportFee =
-    isAuction
-      ? (activeHops > 1 ? FLAT_FEE_GT1 : quantity * PER_GOAT_FEE)
-      : 0
+  // Transport fee rule (from getNearestHub mapping):
+  // hops === 0  -> cost = 300 PER GOAT (so 300 * qty)
+  // 1–3 hops    -> flat 7,500
+  // >=4 hops    -> flat 40,000
+  function computeTransportFee(hops, qty, baseCost) {
+    if (hops === 0) return 300 * qty
+    // baseCost already encoded by getNearestHub: 7,500 for 1–3, 40,000 for >=4
+    return baseCost
+  }
+
+  const transportFee = isAuction
+    ? computeTransportFee(activeHops, quantity, info.cost || 0)
+    : 0
 
   const itemsTotal = quantity * product.price
   const orderTotal = itemsTotal + transportFee
 
   function persistCounty(val) {
     if (typeof window === 'undefined') return
-    localStorage.setItem('efarmerke_county', val)
+    localStorage.setItem(COUNTY_KEY, val)
     setCounty(val)
   }
 
@@ -112,23 +99,27 @@ export default function ProductDetail({ product }) {
       price:     product.price,
       image:     product.images?.[0] || '',
       quantity,
+      // save transport details so cart shows the SAME math
       transportFee,
       transportMeta: {
         hub: HUB_NAME,
-        perGoat: activeHops > 1 ? 0 : PER_GOAT_FEE,
-        flatFee: activeHops > 1 ? FLAT_FEE_GT1 : 0,
         hops: activeHops,
         county,
         minRequired: minForCounty,
+        // For transparency (not strictly needed by cart):
+        baseCost: info.cost || 0,
       },
-      source: product.source || 'catalog',
+      // top-level fields the cart reads:
+      source:       product.source || 'catalog',
+      auctionHops:  activeHops,
+      auctionCounty: county,
     }
 
     if (idx > -1) cart[idx] = item
     else cart.push(item)
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve on server for 5 minutes
+    // reserve on server for 5 minutes (best-effort)
     try {
       const res = await fetch('/api/products/reserve', {
         method: 'POST',
@@ -144,13 +135,15 @@ export default function ProductDetail({ product }) {
     }
 
     const ruleText =
-      activeHops > 1
-        ? `Flat transport KSh ${FLAT_FEE_GT1.toLocaleString()} • Min ${MIN_GT1}`
-        : `Transport KSh ${PER_GOAT_FEE.toLocaleString()} per goat • Min 1`
+      activeHops === 0
+        ? `Transport KSh 300 per goat • Min 1`
+        : activeHops <= 3
+          ? `Flat transport KSh 7,500 • Min ${minForCounty}`
+          : `Flat transport KSh 40,000 • Min ${minForCounty}`
 
     alert(
       `Added ${quantity} goat(s) to cart.\n` +
-      `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${activeHops}\n` +
+      `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${Number.isFinite(activeHops) ? activeHops : '—'}\n` +
       `${ruleText}\n` +
       `Transport: KSh ${transportFee.toLocaleString()}`
     )
@@ -172,7 +165,7 @@ export default function ProductDetail({ product }) {
 
     // Enforce min/max
     if (quantity < minForCounty) {
-      return alert(`Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for your county.`)
+      return alert(`Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`)
     }
     if (quantity > limit) {
       return alert(`You can add at most ${limit} goat(s) (based on available stock).`)
@@ -186,9 +179,9 @@ export default function ProductDetail({ product }) {
     persistCounty(county)
     setAskCounty(false)
     // Quantity may be below new min; bump it now
-    const newMin = hopsFor(county) > 1 ? MIN_GT1 : 1
+    const newInfo = getNearestHub(county)
+    const newMin  = Number.isFinite(newInfo.minGoats) ? newInfo.minGoats : 1
     setQuantity(q => Math.max(newMin, q))
-    // Proceed after a tick to let state settle
     setTimeout(() => addToCartCore(), 0)
   }
 
@@ -204,35 +197,36 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* Auction-only banner with hops rule */}
+        {/* Auction-only banner with unified hops rule */}
         {isAuction && (
           <div className="alert alert-info d-flex justify-content-between align-items-start">
             <div>
               <div className="fw-bold">Auction Delivery via {HUB_NAME}</div>
-              {activeHops > 1 ? (
+              {Number.isFinite(activeHops) ? (
                 <>
-                  <div>
-                    <strong>Beyond 1 hop</strong>: Flat transport{' '}
-                    <strong>KSh {FLAT_FEE_GT1.toLocaleString()}</strong>, minimum{' '}
-                    <strong>{MIN_GT1}</strong> goats.
+                  {activeHops === 0 && (
+                    <div>
+                      <strong>0 hops</strong>: Transport <strong>KSh 300</strong> per goat, minimum <strong>1</strong>.
+                    </div>
+                  )}
+                  {activeHops >= 1 && activeHops <= 3 && (
+                    <div>
+                      <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>: Flat transport <strong>KSh 7,500</strong>, minimum <strong>{minForCounty}</strong> goats.
+                    </div>
+                  )}
+                  {activeHops >= 4 && (
+                    <div>
+                      <strong>{activeHops} hops</strong>: Flat transport <strong>KSh 40,000</strong>, minimum <strong>{minForCounty}</strong> goats.
+                    </div>
+                  )}
+                  <div className="mt-1">
+                    County: <strong>{county || '—'}</strong>{' '}
+                    {Number.isFinite(activeHops) && `(hops: ${activeHops})`}
+                    <button type="button" className="btn btn-link p-0 ms-2" onClick={() => setAskCounty(true)}>
+                      Change
+                    </button>
                   </div>
                 </>
-              ) : (
-                <>
-                  <div>
-                    <strong>Within 1 hop</strong>: Transport{' '}
-                    <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat, minimum{' '}
-                    <strong>1</strong>.
-                  </div>
-                </>
-              )}
-              {county ? (
-                <div className="mt-1">
-                  County: <strong>{county}</strong> (hops: {activeHops}){' '}
-                  <button type="button" className="btn btn-link p-0 ms-2" onClick={() => setAskCounty(true)}>
-                    Change
-                  </button>
-                </div>
               ) : (
                 <div className="mt-1">
                   <em>Select your county when adding to cart to apply the correct rule.</em>
@@ -312,19 +306,16 @@ export default function ProductDetail({ product }) {
 
             <small className="text-muted mb-3 d-block">
               {isAuction ? (
-                activeHops > 1 ? (
-                  <>
-                    Beyond 1 hop: Flat transport{' '}
-                    <strong>KSh {FLAT_FEE_GT1.toLocaleString()}</strong> • Min{' '}
-                    <strong>{MIN_GT1}</strong>
-                  </>
+                Number.isFinite(activeHops) ? (
+                  activeHops === 0 ? (
+                    <>0 hops: KSh 300 × {quantity} = <strong>KSh {(300 * quantity).toLocaleString()}</strong> • Min <strong>1</strong></>
+                  ) : activeHops <= 3 ? (
+                    <>Within 1–3 hops: Flat <strong>KSh 7,500</strong> • Min <strong>{minForCounty}</strong></>
+                  ) : (
+                    <>Beyond 3 hops: Flat <strong>KSh 40,000</strong> • Min <strong>{minForCounty}</strong></>
+                  )
                 ) : (
-                  <>
-                    Within 1 hop: Transport{' '}
-                    <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> × {quantity} ={' '}
-                    <strong>KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong> • Min{' '}
-                    <strong>1</strong>
-                  </>
+                  <>Select your county to see transport.</>
                 )
               ) : (
                 <>Transport not required for regular market listing.</>
@@ -338,9 +329,9 @@ export default function ProductDetail({ product }) {
                   <span>Items ({quantity} × KSh {product.price.toLocaleString()})</span>
                   <strong>KSh {itemsTotal.toLocaleString()}</strong>
                 </div>
-                {isAuction && (
+                {isAuction && Number.isFinite(activeHops) && (
                   <div className="d-flex justify-content-between">
-                    <span>Transport ({activeHops > 1 ? 'flat' : 'per-goat'})</span>
+                    <span>Transport {activeHops === 0 ? '(per-goat)' : '(flat)'}</span>
                     <strong>KSh {transportFee.toLocaleString()}</strong>
                   </div>
                 )}
@@ -402,14 +393,19 @@ export default function ProductDetail({ product }) {
                   Cancel
                 </button>
               </div>
-              {county && (
-                <div className="mt-3 small text-muted">
-                  Hops for <strong>{county}</strong>: <strong>{hopsFor(county)}</strong> —{' '}
-                  {hopsFor(county) > 1
-                    ? `Flat transport KSh ${FLAT_FEE_GT1.toLocaleString()}, min ${MIN_GT1}.`
-                    : `KSh ${PER_GOAT_FEE.toLocaleString()} per goat, min 1.`}
-                </div>
-              )}
+              {county && (() => {
+                const preview = getNearestHub(county)
+                return (
+                  <div className="mt-3 small text-muted">
+                    Hops for <strong>{county}</strong>: <strong>{preview.hops}</strong> —{' '}
+                    {preview.hops === 0
+                      ? `KSh 300 per goat, min 1.`
+                      : preview.hops <= 3
+                        ? `Flat KSh 7,500, min ${preview.minGoats}.`
+                        : `Flat KSh 40,000, min ${preview.minGoats}.`}
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>
