@@ -22,6 +22,12 @@ const COUNTIES = [
 const CART_KEY   = 'efarmerke_cart'
 const COUNTY_KEY = 'efarmerke_auction_county'
 
+// --- keep your constants as-is ---
+const PER_GOAT_FEE   = 300
+const FLAT_1_TO_3    = 7500
+const FLAT_4PLUS     = 40000
+const LORRY_CAPACITY = 100
+
 export default function ProductDetail({ product }) {
   if (!product) return null
 
@@ -62,18 +68,20 @@ export default function ProductDetail({ product }) {
   const isReserved =
     !!reservedUntil && new Date(reservedUntil).getTime() > Date.now()
 
-  // Transport fee rule (from getNearestHub mapping):
-  // hops === 0  -> cost = 300 PER GOAT (so 300 * qty)
-  // 1–3 hops    -> flat 7,500
-  // >=4 hops    -> flat 40,000
-  function computeTransportFee(hops, qty, baseCost) {
-    if (hops === 0) return 300 * qty
-    // baseCost already encoded by getNearestHub: 7,500 for 1–3, 40,000 for >=4
-    return baseCost
-  }
+  // --- Transport math (auction only) ---
+  // activeHops === 0  -> KSh 300 per goat
+  // activeHops 1–3    -> flat KSh 7,500
+  // activeHops >= 4   -> ceil(quantity / 100) * KSh 40,000
+  const lorries = isAuction && activeHops >= 4
+    ? Math.ceil(quantity / LORRY_CAPACITY)
+    : 0
 
   const transportFee = isAuction
-    ? computeTransportFee(activeHops, quantity, info.cost || 0)
+    ? (activeHops === 0
+        ? quantity * PER_GOAT_FEE
+        : activeHops <= 3
+          ? FLAT_1_TO_3
+          : lorries * FLAT_4PLUS)
     : 0
 
   const itemsTotal = quantity * product.price
@@ -108,6 +116,9 @@ export default function ProductDetail({ product }) {
         minRequired: minForCounty,
         // For transparency (not strictly needed by cart):
         baseCost: info.cost || 0,
+        // NEW (4+ hops clarity)
+        lorries,
+        perLorry: FLAT_4PLUS,
       },
       // top-level fields the cart reads:
       source:       product.source || 'catalog',
@@ -136,10 +147,10 @@ export default function ProductDetail({ product }) {
 
     const ruleText =
       activeHops === 0
-        ? `Transport KSh 300 per goat • Min 1`
+        ? `0 hops: KSh ${PER_GOAT_FEE.toLocaleString()} × ${quantity} = KSh ${(quantity * PER_GOAT_FEE).toLocaleString()} • Min 1`
         : activeHops <= 3
-          ? `Flat transport KSh 7,500 • Min ${minForCounty}`
-          : `Flat transport KSh 40,000 • Min ${minForCounty}`
+          ? `1–3 hops: Flat KSh ${FLAT_1_TO_3.toLocaleString()} • Min ${minForCounty}`
+          : `4+ hops: KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil) • Lorries ${lorries} • Fee KSh ${(lorries * FLAT_4PLUS).toLocaleString()} • Min ${minForCounty}`
 
     alert(
       `Added ${quantity} goat(s) to cart.\n` +
@@ -197,7 +208,7 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* Auction-only banner with unified hops rule */}
+        {/* Auction-only banner with unified hops rule (tweaked text) */}
         {isAuction && (
           <div className="alert alert-info d-flex justify-content-between align-items-start">
             <div>
@@ -206,17 +217,18 @@ export default function ProductDetail({ product }) {
                 <>
                   {activeHops === 0 && (
                     <div>
-                      <strong>0 hops</strong>: Transport <strong>KSh 300</strong> per goat, minimum <strong>1</strong>.
+                      <strong>0 hops</strong>: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat, minimum <strong>1</strong>.
                     </div>
                   )}
                   {activeHops >= 1 && activeHops <= 3 && (
                     <div>
-                      <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>: Flat transport <strong>KSh 7,500</strong>, minimum <strong>{minForCounty}</strong> goats.
+                      <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>: Flat transport <strong>KSh {FLAT_1_TO_3.toLocaleString()}</strong>, minimum <strong>{minForCounty}</strong> goats.
                     </div>
                   )}
                   {activeHops >= 4 && (
                     <div>
-                      <strong>{activeHops} hops</strong>: Flat transport <strong>KSh 40,000</strong>, minimum <strong>{minForCounty}</strong> goats.
+                      <strong>{activeHops} hops</strong>: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>), minimum <strong>{minForCounty}</strong> goats.<br/>
+                      Lorries needed: <strong>{lorries}</strong> • Fee: <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
                     </div>
                   )}
                   <div className="mt-1">
@@ -304,15 +316,25 @@ export default function ProductDetail({ product }) {
               </button>
             </div>
 
+            {/* Updated rule text below +/- */}
             <small className="text-muted mb-3 d-block">
               {isAuction ? (
                 Number.isFinite(activeHops) ? (
                   activeHops === 0 ? (
-                    <>0 hops: KSh 300 × {quantity} = <strong>KSh {(300 * quantity).toLocaleString()}</strong> • Min <strong>1</strong></>
+                    <>
+                      0 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> × {quantity} =
+                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong> • Min <strong>1</strong>
+                    </>
                   ) : activeHops <= 3 ? (
-                    <>Within 1–3 hops: Flat <strong>KSh 7,500</strong> • Min <strong>{minForCounty}</strong></>
+                    <>
+                      1–3 hops: Flat transport <strong>KSh {FLAT_1_TO_3.toLocaleString()}</strong> • Min <strong>25</strong>
+                    </>
                   ) : (
-                    <>Beyond 3 hops: Flat <strong>KSh 40,000</strong> • Min <strong>{minForCounty}</strong></>
+                    <>
+                      4+ hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>) • Min <strong>25</strong><br/>
+                      Lorries needed: <strong>{lorries}</strong> •
+                      Fee: <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
+                    </>
                   )
                 ) : (
                   <>Select your county to see transport.</>
@@ -331,7 +353,7 @@ export default function ProductDetail({ product }) {
                 </div>
                 {isAuction && Number.isFinite(activeHops) && (
                   <div className="d-flex justify-content-between">
-                    <span>Transport {activeHops === 0 ? '(per-goat)' : '(flat)'}</span>
+                    <span>Transport {activeHops === 0 ? '(per-goat)' : activeHops <= 3 ? '(flat)' : '(per 100 goats • ceil)'}</span>
                     <strong>KSh {transportFee.toLocaleString()}</strong>
                   </div>
                 )}
@@ -399,10 +421,10 @@ export default function ProductDetail({ product }) {
                   <div className="mt-3 small text-muted">
                     Hops for <strong>{county}</strong>: <strong>{preview.hops}</strong> —{' '}
                     {preview.hops === 0
-                      ? `KSh 300 per goat, min 1.`
+                      ? `KSh ${PER_GOAT_FEE.toLocaleString()} per goat, min 1.`
                       : preview.hops <= 3
-                        ? `Flat KSh 7,500, min ${preview.minGoats}.`
-                        : `Flat KSh 40,000, min ${preview.minGoats}.`}
+                        ? `Flat KSh ${FLAT_1_TO_3.toLocaleString()}, min ${preview.minGoats}.`
+                        : `KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil), min ${preview.minGoats}.`}
                   </div>
                 )
               })()}
