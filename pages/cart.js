@@ -3,22 +3,22 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/router'
-import getNearestHub from '../lib/getNearestHub'
 
+// IMPORTANT: we no longer recompute hops here.
+// We trust what was stored on the cart item when it was added.
 const CART_KEY   = 'efarmerke_cart'
-const COUNTY_KEY = 'efarmerke_county'
+const COUNTY_KEY = 'efarmerke_auction_county' // align with product page banner
 
 // Auction transport policy (Baringo hub)
-const AUCTION_MIN_QTY_BEYOND_1_HOP = 25
+const AUCTION_MIN_QTY_BEYOND_1_HOP  = 25
 const AUCTION_FLAT_COST_BEYOND_1_HOP = 40000
-const PER_GOAT_WITHIN_1_HOP = 300 // tweak if you want a different rate
+const PER_GOAT_WITHIN_1_HOP          = 300 // within 1 hop
 
 export default function Cart() {
   const router = useRouter()
   const [cart, setCart] = useState([])
   const [county, setCounty] = useState('')
   const [transportCost, setTransportCost] = useState(0)
-  const [hops, setHops] = useState(null)
 
   // load cart + county
   useEffect(() => {
@@ -34,40 +34,29 @@ export default function Cart() {
     }
   }
 
-  // derived totals
-  const totals = useMemo(() => {
+  // Derived info
+  const { itemsTotal, countGoats, auctionItems, firstAuction } = useMemo(() => {
     const itemsTotal = cart.reduce((sum, i) => sum + (i.price || 0) * (i.quantity || 0), 0)
     const countGoats = cart.reduce((sum, i) => sum + (i.quantity || 0), 0)
-    const isAuctionCart = cart.some(i => i.source === 'auction')
-    return { itemsTotal, countGoats, isAuctionCart }
+    const auctionItems = cart.filter(i => i.source === 'auction')
+    const firstAuction = auctionItems[0] || null
+    return { itemsTotal, countGoats, auctionItems, firstAuction }
   }, [cart])
 
-  // compute hops (from Baringo hub) when county changes
+  // Transport rule (use saved hops on auction items)
   useEffect(() => {
-    if (!county) { setHops(null); return }
-    try {
-      const info = getNearestHub(county) // your function already returns { hops }
-      setHops(info.hops ?? null)
-    } catch {
-      setHops(null)
-    }
-  }, [county])
-
-  // transport rule
-  useEffect(() => {
-    if (!county || hops == null) { setTransportCost(0); return }
-
-    if (totals.isAuctionCart) {
-      if (hops > 1) {
-        setTransportCost(AUCTION_FLAT_COST_BEYOND_1_HOP)
-      } else {
-        setTransportCost(PER_GOAT_WITHIN_1_HOP * totals.countGoats)
-      }
+    let fee = 0
+    if (auctionItems.length) {
+      const hops = Number(auctionItems[0]?.auctionHops ?? 0)
+      const totalAuctionQty = auctionItems.reduce((s, i) => s + (i.quantity || 0), 0)
+      fee = hops > 1 ? AUCTION_FLAT_COST_BEYOND_1_HOP : PER_GOAT_WITHIN_1_HOP * totalAuctionQty
     } else {
-      // catalog behaviour (keep your old rule or change as you like)
-      setTransportCost(PER_GOAT_WITHIN_1_HOP * totals.countGoats)
+      // Non-auction cart (keep existing behavior – per goat)
+      const totalQty = cart.reduce((s, i) => s + (i.quantity || 0), 0)
+      fee = PER_GOAT_WITHIN_1_HOP * totalQty
     }
-  }, [county, hops, totals.isAuctionCart, totals.countGoats])
+    setTransportCost(fee)
+  }, [cart, auctionItems])
 
   // quantity, remove
   const changeQty = (id, delta) => {
@@ -87,8 +76,12 @@ export default function Cart() {
     persistCart(cart.filter(i => i.id !== id))
   }
 
-  const grandTotal = totals.itemsTotal + transportCost
-  const minNotMet = totals.isAuctionCart && hops > 1 && totals.countGoats < AUCTION_MIN_QTY_BEYOND_1_HOP
+  const grandTotal = itemsTotal + transportCost
+
+  // Minimum check only applies to auction carts beyond 1 hop
+  const currentHops = Number(firstAuction?.auctionHops ?? 0)
+  const totalAuctionQty = auctionItems.reduce((s, i) => s + (i.quantity || 0), 0)
+  const minNotMet = auctionItems.length > 0 && currentHops > 1 && totalAuctionQty < AUCTION_MIN_QTY_BEYOND_1_HOP
 
   const handleCheckout = () => {
     if (minNotMet) {
@@ -110,21 +103,29 @@ export default function Cart() {
 
       <div className="container py-4">
         <div className="d-flex justify-content-between align-items-center">
-          <h2>Your Cart ({totals.countGoats})</h2>
+          <h2>Your Cart ({countGoats})</h2>
           <Link href="/products" className="btn btn-outline-secondary">← Continue Shopping</Link>
         </div>
 
-        {county && (
-          <p className="text-muted">Shipping from <strong>{county}</strong>{hops != null ? ` • hops: ${hops}` : ''}</p>
+        {(county || firstAuction?.auctionCounty) && (
+          <p className="text-muted">
+            Shipping from <strong>{firstAuction?.auctionCounty || county}</strong>
+            {firstAuction ? ` • hops: ${currentHops}` : ''}
+          </p>
         )}
 
-        {totals.isAuctionCart && hops != null && (
-          <div className="alert alert-info">
+        {/* Auction banner (matches product page wording & rule) */}
+        {firstAuction && (
+          <div className="alert alert-info my-3">
             <strong>Auction delivery via Baringo Hub.</strong>{' '}
-            {hops > 1
-              ? <>Beyond 1 hop: Flat transport <strong>KSh {AUCTION_FLAT_COST_BEYOND_1_HOP.toLocaleString()}</strong>, minimum <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats.</>
-              : <>Within 1 hop: Transport <strong>KSh {PER_GOAT_WITHIN_1_HOP.toLocaleString()}</strong> per goat.</>
-            }
+            {currentHops > 1 ? (
+              <>Beyond 1 hop: Transport <strong>KSh {AUCTION_FLAT_COST_BEYOND_1_HOP.toLocaleString()}</strong> flat, minimum <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats.</>
+            ) : (
+              <>Within 1 hop: Transport <strong>KSh {PER_GOAT_WITHIN_1_HOP.toLocaleString()}</strong> per goat.</>
+            )}
+            {(firstAuction?.auctionCounty || county) && (
+              <> &nbsp;County: <strong>{firstAuction?.auctionCounty || county}</strong> • hops: <strong>{currentHops}</strong>.</>
+            )}
           </div>
         )}
 
@@ -150,8 +151,13 @@ export default function Cart() {
                   <tr key={item.id}>
                     <td>
                       {item.image ? (
-                        <img src={item.image} alt={item.name} width={60} height={60}
-                          style={{ objectFit:'cover', borderRadius:4 }} />
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          width={60}
+                          height={60}
+                          style={{ objectFit:'cover', borderRadius:4 }}
+                        />
                       ) : null}
                     </td>
                     <td>
