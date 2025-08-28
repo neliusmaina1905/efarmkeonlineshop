@@ -129,8 +129,8 @@ export default function Products({ initialProducts }) {
       id:       prod._id,
       name:     prod.name,
       price:    prod.price,
-      gender:   prod.gender,      // include buck/does
-      ageRange: prod.ageRange,    // include age
+      gender:   prod.gender,
+      ageRange: prod.ageRange,
       image:    prod.images?.[0] || '',
       quantity: qty
     }
@@ -144,20 +144,18 @@ export default function Products({ initialProducts }) {
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
     const fee = hops > 3
-      ? transportCost   // flat 40,000 for Narok
-      : 300 * qty       // per-head otherwise
+      ? transportCost
+      : 300 * qty
 
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', fee.toString())
 
-    // reserve on server
     fetch('/api/products/reserve', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
 
-    // analytics event
     fetch('/api/analytics/addToCart', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
@@ -182,9 +180,13 @@ export default function Products({ initialProducts }) {
       </Head>
 
       <div className="container py-4">
-        <div className="mb-3 text-end">
+        <div className="d-flex justify-content-between mb-3">
           <Link href="/" legacyBehavior>
             <a className="btn btn-success">← Home</a>
+          </Link>
+          {/* New Auctions Button */}
+          <Link href="/auctions" legacyBehavior>
+            <a className="btn btn-warning">🐐 Go to Auctions</a>
           </Link>
         </div>
 
@@ -206,7 +208,6 @@ export default function Products({ initialProducts }) {
           </select>
         </div>
 
-        {/* logistics info */}
         {county && (
           <p className="text-center text-muted mb-4">
             Hops: <strong>{hops}</strong> | 
