@@ -13,15 +13,16 @@ export default function ProductDetail({ product }) {
   const router = useRouter()
   const CART_KEY = 'efarmerke_cart'
 
-  // nearest‑hub info
+  // nearest-hub info
   const [hubName, setHubName]       = useState('')
   const [distanceKm, setDistanceKm] = useState(0)
-  const [maxGoats, setMaxGoats]     = useState(1)
+  // null means "no hub cap yet" (e.g., no county chosen)
+  const [maxGoats, setMaxGoats]     = useState(null)
 
   const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
   const [quantity, setQuantity]           = useState(1)
 
-  // on mount: load county from localStorage and compute hub info
+  // On mount: load county from localStorage and compute hub info
   useEffect(() => {
     if (typeof window === 'undefined') return
 
@@ -29,7 +30,7 @@ export default function ProductDetail({ product }) {
     if (!county) {
       setHubName('')
       setDistanceKm(0)
-      setMaxGoats(1)
+      setMaxGoats(null) // no cap until user selects county
       return
     }
 
@@ -37,14 +38,19 @@ export default function ProductDetail({ product }) {
       const info = getNearestHub(county)
       setHubName(info.hub)
       setDistanceKm(info.distKm)
-      setMaxGoats(MAX_BY_HUB[info.hub] ?? 1)
+      setMaxGoats(MAX_BY_HUB[info.hub] ?? null)
     } catch (err) {
       console.error('getNearestHub failed', err)
       setHubName('')
       setDistanceKm(0)
-      setMaxGoats(1)
+      setMaxGoats(null)
     }
   }, [])
+
+  // Derive the effective cap (minimum of hub cap and available stock)
+  const hubCap   = maxGoats == null ? Infinity : maxGoats
+  const stockCap = Number.isFinite(product.quantity) ? product.quantity : Infinity
+  const limit    = Math.max(1, Math.min(hubCap, stockCap))
 
   const isReserved =
     !!reservedUntil && new Date(reservedUntil).getTime() > Date.now()
@@ -57,8 +63,8 @@ export default function ProductDetail({ product }) {
       return router.push(`/signin?next=${next}`)
     }
 
-    if (quantity > maxGoats) {
-      return alert(`Max ${maxGoats} goats allowed (nearest hub: ${hubName}).`)
+    if (quantity > limit) {
+      return alert(`Max ${limit} goats allowed${hubName ? ` (nearest hub: ${hubName})` : ''}.`)
     }
 
     // update local cart
@@ -66,7 +72,6 @@ export default function ProductDetail({ product }) {
     const cart = JSON.parse(raw)
     const idx  = cart.findIndex(i => i.id === product._id)
 
-    // include gender & ageRange in cart item
     const item = {
       id:        product._id,
       name:      product.name,
@@ -85,7 +90,7 @@ export default function ProductDetail({ product }) {
 
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve on server
+    // reserve on server for 5 minutes
     try {
       const res = await fetch('/api/products/reserve', {
         method:  'POST',
@@ -115,34 +120,27 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {hubName && (
+        {hubName ? (
           <p className="text-muted mb-3">
-            Nearest hub: <strong>{hubName}</strong> —{' '}
-            {distanceKm.toFixed(1)} km away &ndash; max{' '}
+            Nearest hub: <strong>{hubName}</strong> — {distanceKm.toFixed(1)} km away &ndash; max{' '}
             <strong>{maxGoats}</strong> goats
           </p>
+        ) : (
+          <small className="text-muted d-block mb-2">
+            Tip: Select your county on the listings page to see your hub limit.
+          </small>
         )}
 
         <div className="row g-4">
           <div className="col-md-6">
-            <div
-              id="prodCarousel"
-              className="carousel slide"
-              data-bs-ride="carousel"
-            >
+            <div id="prodCarousel" className="carousel slide" data-bs-ride="carousel">
               <div className="carousel-inner">
                 {product.images.map((src, i) => (
-                  <div
-                    key={i}
-                    className={`carousel-item ${i === 0 ? 'active' : ''}`}
-                  >
+                  <div key={i} className={`carousel-item ${i === 0 ? 'active' : ''}`}>
                     <img
                       src={src}
                       className="d-block w-100 rounded"
-                      style={{
-                        maxHeight: '400px',
-                        objectFit: 'cover',
-                      }}
+                      style={{ maxHeight: '400px', objectFit: 'cover' }}
                       alt={`${product.name} ${i + 1}`}
                     />
                   </div>
@@ -150,20 +148,10 @@ export default function ProductDetail({ product }) {
               </div>
               {product.images.length > 1 && (
                 <>
-                  <button
-                    className="carousel-control-prev"
-                    type="button"
-                    data-bs-target="#prodCarousel"
-                    data-bs-slide="prev"
-                  >
+                  <button className="carousel-control-prev" type="button" data-bs-target="#prodCarousel" data-bs-slide="prev">
                     <span className="carousel-control-prev-icon" />
                   </button>
-                  <button
-                    className="carousel-control-next"
-                    type="button"
-                    data-bs-target="#prodCarousel"
-                    data-bs-slide="next"
-                  >
+                  <button className="carousel-control-next" type="button" data-bs-target="#prodCarousel" data-bs-slide="next">
                     <span className="carousel-control-next-icon" />
                   </button>
                 </>
@@ -171,11 +159,7 @@ export default function ProductDetail({ product }) {
             </div>
 
             {product.video && (
-              <video
-                controls
-                className="w-100 rounded mt-3"
-                style={{ maxHeight: '300px' }}
-              >
+              <video controls className="w-100 rounded mt-3" style={{ maxHeight: '300px' }}>
                 <source src={product.video} type="video/mp4" />
                 Your browser does not support the video tag.
               </video>
@@ -184,40 +168,47 @@ export default function ProductDetail({ product }) {
 
           <div className="col-md-6 d-flex flex-column">
             <h1 className="mb-3">{product.name}</h1>
-            <p className="h4 text-success mb-4">
-              KSH {product.price.toLocaleString()}
-            </p>
+            <p className="h4 text-success mb-4">KSH {product.price.toLocaleString()}</p>
             <p className="flex-grow-1">{product.description}</p>
 
             <div className="d-flex align-items-center mb-3">
               <button
+                type="button"
                 className="btn btn-outline-secondary"
                 disabled={quantity <= 1}
-                onClick={() => setQuantity(q => q - 1)}
+                onClick={() => setQuantity(q => Math.max(1, q - 1))}
               >
                 –
               </button>
               <span className="mx-3">{quantity}</span>
               <button
+                type="button"
                 className="btn btn-outline-secondary"
-                disabled={quantity >= maxGoats}
-                onClick={() => setQuantity(q => q + 1)}
+                disabled={quantity >= limit}
+                onClick={() => setQuantity(q => Math.min(limit, q + 1))}
               >
                 +
               </button>
             </div>
 
+            {Number.isFinite(product.quantity) && (
+              <small className="text-muted mb-2">
+                In stock: <strong>{product.quantity}</strong>
+                {maxGoats != null && <> • Hub limit: <strong>{maxGoats}</strong></>}
+                {' '}• You can add up to <strong>{limit}</strong>
+              </small>
+            )}
+
             <button
               onClick={addToCart}
-              disabled={isReserved}
+              disabled={isReserved || limit < 1}
               className="btn btn-success btn-lg mt-3"
             >
               {isReserved ? 'Reserved' : `Add ${quantity} to Cart`}
             </button>
             {isReserved && (
               <small className="text-muted mt-2">
-                Reserved until{' '}
-                {new Date(reservedUntil).toLocaleTimeString()}
+                Reserved until {new Date(reservedUntil).toLocaleTimeString()}
               </small>
             )}
           </div>
