@@ -4,23 +4,25 @@ import Link from 'next/link'
 import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/router'
 
-// IMPORTANT: we no longer recompute hops here.
-// We trust what was stored on the cart item when it was added.
+// We do NOT recompute hops here. We trust what was stored on the cart item.
 const CART_KEY   = 'efarmerke_cart'
-const COUNTY_KEY = 'efarmerke_auction_county' // align with product page banner
+const COUNTY_KEY = 'efarmerke_auction_county' // aligned with product page
 
-// Auction transport policy (Baringo hub)
-const AUCTION_MIN_QTY_BEYOND_1_HOP  = 25
-const AUCTION_FLAT_COST_BEYOND_1_HOP = 40000
-const PER_GOAT_WITHIN_1_HOP          = 300 // within 1 hop
+// Defaults if item didn't store minRequired (fallback to mapping rule)
+const MIN_IF_ZERO_HOPS = 1
+const MIN_IF_GT0_HOPS  = 25
+
+// Transport fees
+const PER_GOAT_AT_0_HOPS = 300
+const FLAT_1_TO_3_HOPS   = 7500
+const FLAT_4PLUS_HOPS    = 40000
 
 export default function Cart() {
   const router = useRouter()
   const [cart, setCart] = useState([])
   const [county, setCounty] = useState('')
-  const [transportCost, setTransportCost] = useState(0)
 
-  // load cart + county
+  // Load cart & county on mount
   useEffect(() => {
     if (typeof window === 'undefined') return
     setCart(JSON.parse(localStorage.getItem(CART_KEY) || '[]'))
@@ -43,22 +45,22 @@ export default function Cart() {
     return { itemsTotal, countGoats, auctionItems, firstAuction }
   }, [cart])
 
-  // Transport rule (use saved hops on auction items)
-  useEffect(() => {
-    let fee = 0
+  // Compute transport fee from saved hops.
+  const transportCost = useMemo(() => {
     if (auctionItems.length) {
       const hops = Number(auctionItems[0]?.auctionHops ?? 0)
       const totalAuctionQty = auctionItems.reduce((s, i) => s + (i.quantity || 0), 0)
-      fee = hops > 1 ? AUCTION_FLAT_COST_BEYOND_1_HOP : PER_GOAT_WITHIN_1_HOP * totalAuctionQty
+      if (hops === 0) return PER_GOAT_AT_0_HOPS * totalAuctionQty
+      if (hops >= 1 && hops <= 3) return FLAT_1_TO_3_HOPS
+      return FLAT_4PLUS_HOPS
     } else {
-      // Non-auction cart (keep existing behavior – per goat)
+      // Non-auction cart (keep simple per-goat rule)
       const totalQty = cart.reduce((s, i) => s + (i.quantity || 0), 0)
-      fee = PER_GOAT_WITHIN_1_HOP * totalQty
+      return PER_GOAT_AT_0_HOPS * totalQty
     }
-    setTransportCost(fee)
   }, [cart, auctionItems])
 
-  // quantity, remove
+  // Quantity & removal
   const changeQty = (id, delta) => {
     const updated = cart.map(item =>
       item.id === id ? { ...item, quantity: Math.max(1, (item.quantity || 1) + delta) } : item
@@ -67,7 +69,7 @@ export default function Cart() {
   }
 
   const removeItem = (id) => {
-    // best-effort release on server
+    // Best-effort release on server
     fetch('/api/products/release', {
       method: 'POST',
       headers: { 'Content-Type':'application/json' },
@@ -78,14 +80,19 @@ export default function Cart() {
 
   const grandTotal = itemsTotal + transportCost
 
-  // Minimum check only applies to auction carts beyond 1 hop
+  // Enforce minimums for auction carts based on saved hops/minRequired
   const currentHops = Number(firstAuction?.auctionHops ?? 0)
   const totalAuctionQty = auctionItems.reduce((s, i) => s + (i.quantity || 0), 0)
-  const minNotMet = auctionItems.length > 0 && currentHops > 1 && totalAuctionQty < AUCTION_MIN_QTY_BEYOND_1_HOP
+  const minRequired =
+    firstAuction?.transportMeta?.minRequired ??
+    (currentHops === 0 ? MIN_IF_ZERO_HOPS : MIN_IF_GT0_HOPS)
+  const minNotMet =
+    auctionItems.length > 0 &&
+    totalAuctionQty < minRequired
 
   const handleCheckout = () => {
     if (minNotMet) {
-      alert(`Minimum ${AUCTION_MIN_QTY_BEYOND_1_HOP} goats required for delivery beyond 1 hop from Baringo.`)
+      alert(`Minimum ${minRequired} goats required for delivery (based on your auction destination).`)
       return
     }
     if (typeof window !== 'undefined') {
@@ -118,10 +125,12 @@ export default function Cart() {
         {firstAuction && (
           <div className="alert alert-info my-3">
             <strong>Auction delivery via Baringo Hub.</strong>{' '}
-            {currentHops > 1 ? (
-              <>Beyond 1 hop: Transport <strong>KSh {AUCTION_FLAT_COST_BEYOND_1_HOP.toLocaleString()}</strong> flat, minimum <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats.</>
+            {currentHops === 0 ? (
+              <>0 hops: Transport <strong>KSh {PER_GOAT_AT_0_HOPS.toLocaleString()}</strong> per goat.</>
+            ) : currentHops <= 3 ? (
+              <>Within 1–3 hops: Flat transport <strong>KSh {FLAT_1_TO_3_HOPS.toLocaleString()}</strong>, minimum <strong>{minRequired}</strong> goats.</>
             ) : (
-              <>Within 1 hop: Transport <strong>KSh {PER_GOAT_WITHIN_1_HOP.toLocaleString()}</strong> per goat.</>
+              <>Beyond 3 hops: Flat transport <strong>KSh {FLAT_4PLUS_HOPS.toLocaleString()}</strong>, minimum <strong>{minRequired}</strong> goats.</>
             )}
             {(firstAuction?.auctionCounty || county) && (
               <> &nbsp;County: <strong>{firstAuction?.auctionCounty || county}</strong> • hops: <strong>{currentHops}</strong>.</>
@@ -196,8 +205,8 @@ export default function Cart() {
 
             {minNotMet && (
               <div className="alert alert-warning">
-                Minimum quantity for delivery beyond 1 hop from Baringo is{' '}
-                <strong>{AUCTION_MIN_QTY_BEYOND_1_HOP}</strong> goats. Please increase your quantity to continue.
+                Minimum quantity for delivery is <strong>{minRequired}</strong> goats based on your auction destination.
+                Please increase your quantity to continue.
               </div>
             )}
 
