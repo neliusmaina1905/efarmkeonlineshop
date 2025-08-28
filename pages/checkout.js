@@ -1,7 +1,7 @@
 // pages/checkout.js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useState, useEffect, useContext } from 'react'
+import { useState, useEffect, useContext, useMemo } from 'react'
 import { useRouter } from 'next/router'
 import { AuthContext } from '../context/AuthContext'
 import { loadStripe } from '@stripe/stripe-js'
@@ -15,7 +15,7 @@ import locations from '../data/locations.json'
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
 
-function StripeCardForm({ amount, onSuccess, onError }) {
+function StripeCardForm({ amount, label, onSuccess, onError }) {
   const stripe = useStripe()
   const elements = useElements()
   const [busy, setBusy] = useState(false)
@@ -32,7 +32,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount })
+          body: JSON.stringify({ amount }) // amount in cents
         }
       ).then(r => r.json())
 
@@ -60,9 +60,7 @@ function StripeCardForm({ amount, onSuccess, onError }) {
         <CardElement options={{ style: { base: { fontSize: '16px' } } }} />
       </div>
       <button type="submit" className="btn btn-primary" disabled={!stripe || busy}>
-        {busy
-          ? 'Processing…'
-          : `Pay 50% Deposit (KSH ${(amount / 100).toLocaleString()}) with Card`}
+        {busy ? 'Processing…' : label}
       </button>
     </form>
   )
@@ -99,7 +97,22 @@ export default function Checkout() {
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast] = useState('')
 
-  const depositAmount = Math.round(total * 0.5)
+  // Detect auction cart (any item from auctions)
+  const isAuctionCart = useMemo(
+    () => cart.some(i => i.source === 'auction'),
+    [cart]
+  )
+
+  // Amount logic:
+  // - Auction carts: pay 100% now
+  // - Regular carts: pay 50% deposit now
+  const depositAmount = useMemo(
+    () => isAuctionCart ? total : Math.round(total * 0.5),
+    [isAuctionCart, total]
+  )
+  const payNowLabel = isAuctionCart
+    ? `Pay Full Amount (KSH ${depositAmount.toLocaleString()})`
+    : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`
 
   const showToast = msg => {
     setToast(msg)
@@ -142,7 +155,7 @@ export default function Checkout() {
     setForm(f => ({ ...f, [name]: value }))
   }
 
-  // M‑Pesa: initiate & create pending order with 50% paid upfront
+  // M-Pesa: initiate & create order
   async function handleMpesa(e) {
     e.preventDefault()
     if (!user) {
@@ -150,7 +163,7 @@ export default function Checkout() {
       return
     }
     setStatus('pending')
-    showToast('Initiating M‑Pesa payment…')
+    showToast('Initiating M-Pesa payment…')
 
     try {
       const resp = await fetch('/api/pay/mpesa/initiate', {
@@ -165,7 +178,7 @@ export default function Checkout() {
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      // create order immediately with the 50% deposit recorded
+      // create order immediately with amount paid now
       await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -179,11 +192,12 @@ export default function Checkout() {
           town:         form.town,
           cart,
           total,
-          paid:         depositAmount,            // <-- half paid
-          balance:      total - depositAmount,    // <-- half remaining
+          paid:         depositAmount,
+          balance:      total - depositAmount,   // auction => 0, regular => 50% balance
           tracking:     CheckoutRequestID,
           status:       'pending',
-          placedAt:     new Date().toISOString()
+          placedAt:     new Date().toISOString(),
+          source:       isAuctionCart ? 'auction' : 'catalog'
         })
       })
 
@@ -196,7 +210,7 @@ export default function Checkout() {
     }
   }
 
-  // POLL for M‑Pesa result & finalize
+  // POLL for M-Pesa result & finalize
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
     const iv = setInterval(async () => {
@@ -208,7 +222,7 @@ export default function Checkout() {
         setStatus(s)
 
         if (s === 'paid') {
-          // only update status on the existing order
+          // mark order paid
           await fetch(`/api/orders/${tracking}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -229,7 +243,8 @@ export default function Checkout() {
           setDone({
             customerName: form.customerName,
             paid:         depositAmount,
-            balance:      total - depositAmount
+            balance:      total - depositAmount,
+            isAuction:    isAuctionCart
           })
         } else {
           setFail(failedReason)
@@ -237,9 +252,9 @@ export default function Checkout() {
       }
     }, 2000)
     return () => clearInterval(iv)
-  }, [tracking, method])
+  }, [tracking, method, cart, depositAmount, total, form.customerName, isAuctionCart])
 
-  // CARD: single‑step create & clear
+  // CARD: single-step create & clear
   const onCardSuccess = async pi => {
     showToast('Card payment succeeded!')
     const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
@@ -251,10 +266,11 @@ export default function Checkout() {
       cart,
       total,
       paid:         depositAmount,
-      balance:      total - depositAmount,
+      balance:      total - depositAmount,       // auction => 0
       tracking:     pi.id,
       status:       'paid',
-      placedAt:     new Date().toISOString()
+      placedAt:     new Date().toISOString(),
+      source:       isAuctionCart ? 'auction' : 'catalog'
     }
     const res = await fetch('/api/orders', {
       method: 'POST',
@@ -274,7 +290,7 @@ export default function Checkout() {
       })
     ))
     localStorage.removeItem('efarmerke_cart')
-    setDone(payload)
+    setDone({ ...payload, isAuction: isAuctionCart })
     setStatus('paid')
   }
 
@@ -294,12 +310,26 @@ export default function Checkout() {
       <div className="container py-4">
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
-        <p className="text-success">
-          Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
-        </p>
-        <button className="btn btn-success" onClick={() => router.push('/products')}>
-          Back to Goats
+        {completedOrder.isAuction ? (
+          <>
+            <p className="text-success">
+              Full amount of KSH {completedOrder.paid.toLocaleString()} received.
+            </p>
+            <p>We’ll contact you shortly with delivery details.</p>
+          </>
+        ) : (
+          <>
+            <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
+            <p className="text-success">
+              Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
+            </p>
+          </>
+        )}
+        <button
+          className="btn btn-success"
+          onClick={() => router.push(completedOrder.isAuction ? '/auctions' : '/products')}
+        >
+          Back to {completedOrder.isAuction ? 'Auctions' : 'Goats'}
         </button>
       </div>
     )
@@ -332,13 +362,25 @@ export default function Checkout() {
           <p>Your cart is empty.</p>
         ) : (
           <>
+            <div className="mb-2">
+              {isAuctionCart ? (
+                <div className="alert alert-info">
+                  <strong>Auction order:</strong> Full payment required at checkout.
+                </div>
+              ) : (
+                <div className="alert alert-secondary">
+                  <strong>Regular order:</strong> 50% deposit now, balance on delivery.
+                </div>
+              )}
+            </div>
+
             <div className="mb-4">
               <label className="me-3">
                 <input
                   type="radio"
                   checked={method === 'mpesa'}
                   onChange={() => setMethod('mpesa')}
-                /> M‑Pesa
+                /> M-Pesa
               </label>
               <label className="ms-3">
                 <input
@@ -438,7 +480,7 @@ export default function Checkout() {
 
               {method === 'mpesa' && (
                 <button type="submit" className="btn btn-success">
-                  Pay 50% Deposit (KSH {depositAmount.toLocaleString()}) with M‑Pesa
+                  {payNowLabel} with M-Pesa
                 </button>
               )}
             </form>
@@ -446,7 +488,8 @@ export default function Checkout() {
             {method === 'card' && (
               <Elements stripe={stripePromise}>
                 <StripeCardForm
-                  amount={depositAmount * 100}
+                  amount={depositAmount * 100} // cents
+                  label={payNowLabel + ' with Card'}
                   onSuccess={onCardSuccess}
                   onError={msg => showToast(msg)}
                 />

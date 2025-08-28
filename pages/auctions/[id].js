@@ -18,6 +18,7 @@ export default function AuctionDetail({ auction, products }) {
     <>
       <Head>
         <title>{auction.title} • EfarmerKE Auctions</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <main className="container py-4">
@@ -41,8 +42,8 @@ export default function AuctionDetail({ auction, products }) {
                       src={p.images[0]}
                       className="card-img-top"
                       alt={p.name}
-                      style={{ objectFit:'cover', height:220 }}
-                      onError={(e)=>{ e.currentTarget.style.display='none' }}
+                      style={{ objectFit: 'cover', height: 220 }}
+                      onError={(e) => { e.currentTarget.style.display = 'none' }}
                     />
                   )}
                   <div className="card-body d-flex flex-column">
@@ -63,31 +64,31 @@ export default function AuctionDetail({ auction, products }) {
               </div>
             ))}
           </div>
-        ) : <p>No goats have been added to this auction yet.</p>}
+        ) : (
+          <p>No goats have been added to this auction yet.</p>
+        )}
       </main>
     </>
   )
 }
 
-export async function getStaticPaths() {
+// ✅ Always fetch fresh data on every request
+export async function getServerSideProps({ params }) {
   await dbConnect()
-  const now = new Date()
-  const raw = await Auction.find({ startTime: { $gte: now } }).select('_id').lean()
-  const paths = raw.map(a => ({ params: { id: a._id.toString() } }))
-  return { paths, fallback: 'blocking' }
-}
 
-export async function getStaticProps({ params }) {
-  await dbConnect()
   const aDoc = await Auction.findById(params.id).lean()
   if (!aDoc) return { notFound: true }
 
-  // only show auction-scoped goats (keeps it independent from catalog)
+  // Only show UNSOLD goats that belong to this auction (independent from catalog)
   const pDocs = aDoc.items?.length
-    ? await Product.find({ _id: { $in: aDoc.items }, source: 'auction' }).lean()
+    ? await Product.find({
+        _id: { $in: aDoc.items },
+        source: 'auction',
+        sold: { $ne: true },      // ⬅️ hide archived/“sold” items
+      }).lean()
     : []
 
-  const products = pDocs.map(p => ({
+  const products = pDocs.map((p) => ({
     _id:      p._id.toString(),
     name:     p.name,
     price:    p.price,
@@ -109,6 +110,5 @@ export async function getStaticProps({ params }) {
       },
       products,
     },
-    revalidate: 60,
   }
 }
