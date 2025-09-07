@@ -125,7 +125,8 @@ export default function Cart() {
 
         {(county || firstAuction?.auctionCounty) && (
           <p className="text-muted">
-            Shipping from <strong>{firstAuction?.auctionCounty || county}</strong>
+            {/* CHANGED: 'from' -> 'to' */}
+            Shipping to <strong>{firstAuction?.auctionCounty || county}</strong>
             {firstAuction ? ` • hops: ${currentHops}` : ''}
           </p>
         )}
