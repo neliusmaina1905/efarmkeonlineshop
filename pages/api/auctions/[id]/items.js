@@ -12,7 +12,6 @@ export default async function handler(req, res) {
   const { id } = req.query
   if (!isId(id)) return res.status(400).json({ error: 'Invalid auction id' })
 
-  // ✅ TEMP BYPASS: if ADMIN_BYPASS=true, skip login requirement
   const bypass = process.env.ADMIN_BYPASS === 'true'
   if (!bypass) {
     const session = await getServerSession(req, res, authOptions)
@@ -23,6 +22,44 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
+  // ---------- READ: list items in this auction ----------
+  if (req.method === 'GET') {
+    try {
+      const auction = await Auction.findById(id)
+        .populate({
+          path: 'items',
+          model: Product,
+          select:
+            'name price quantity gender ageRange images video description reservedUntil sold source',
+        })
+        .lean()
+
+      if (!auction) return res.status(404).json({ error: 'Auction not found' })
+
+      const now = Date.now()
+      const items = (auction.items || [])
+        .filter(p => !p?.sold && (!p?.reservedUntil || new Date(p.reservedUntil).getTime() <= now))
+        .map(p => ({
+          _id: p._id.toString(),
+          name: p.name,
+          price: p.price,
+          quantity: p.quantity,
+          gender: p.gender || '',
+          ageRange: p.ageRange || '',
+          images: p.images || [],
+          ...(p.video ? { video: p.video } : {}),
+          source: p.source || 'auction',
+          sold: !!p.sold,
+        }))
+
+      return res.status(200).json({ items })
+    } catch (err) {
+      console.error('GET /api/auctions/[id]/items error:', err)
+      return res.status(500).json({ error: 'Server error' })
+    }
+  }
+
+  // ---------- CREATE: add an item to this auction ----------
   if (req.method === 'POST') {
     try {
       const {
@@ -30,7 +67,6 @@ export default async function handler(req, res) {
         description = '', images = [], video
       } = req.body || {}
 
-      // Validate inputs
       if (!name || typeof name !== 'string')
         return res.status(400).json({ error: 'name is required' })
       if (price == null || isNaN(Number(price)))
@@ -47,7 +83,6 @@ export default async function handler(req, res) {
       const auction = await Auction.findById(id)
       if (!auction) return res.status(404).json({ error: 'Auction not found' })
 
-      // Create auction-scoped product (independent from catalog)
       const product = await Product.create({
         name,
         description,
@@ -60,7 +95,6 @@ export default async function handler(req, res) {
         source: 'auction',
       })
 
-      // Attach to this auction (dedupe-safe)
       await Auction.updateOne({ _id: id }, { $addToSet: { items: product._id } })
 
       return res.status(201).json({
@@ -76,6 +110,7 @@ export default async function handler(req, res) {
           images: product.images || [],
           ...(product.video ? { video: product.video } : {}),
           sold: !!product.sold,
+          source: 'auction',
         },
       })
     } catch (err) {
@@ -84,6 +119,7 @@ export default async function handler(req, res) {
     }
   }
 
+  // ---------- DELETE: detach/remove an item ----------
   if (req.method === 'DELETE') {
     try {
       const { productId, hardDelete = false } = req.body || {}
@@ -91,14 +127,12 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Missing or invalid productId' })
       }
 
-      // Always detach from the auction
       await Auction.updateOne(
         { _id: id },
         { $pull: { items: new mongoose.Types.ObjectId(productId) } }
       )
 
       if (hardDelete) {
-        // Only remove the document if it’s an auction product
         await Product.deleteOne({ _id: productId, source: 'auction' })
       }
 
@@ -109,6 +143,6 @@ export default async function handler(req, res) {
     }
   }
 
-  res.setHeader('Allow', ['POST', 'DELETE'])
+  res.setHeader('Allow', ['GET', 'POST', 'DELETE'])
   return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
 }
