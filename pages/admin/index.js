@@ -74,6 +74,14 @@ export default function AdminDashboard() {
       btnText: 'Manage Users',
       btnClass: 'btn-dark'
     },
+    // ⬇️ NEW
+    {
+      title: 'Create Order',
+      text: 'Build a cart for a customer and send them a payment link or STK prompt.',
+      href: '/admin/create-order',
+      btnText: 'Create Order',
+      btnClass: 'btn-outline-primary'
+    },
   ]
 
   return (
