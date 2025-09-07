@@ -26,27 +26,18 @@ function StripeCardForm({ amount, label, onSuccess, onError }) {
     setBusy(true)
 
     try {
-      // 1) Create PaymentIntent
-      const { clientSecret } = await fetch(
-        '/api/pay/stripe/create-payment-intent',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount }) // amount in cents
-        }
-      ).then(r => r.json())
+      const { clientSecret } = await fetch('/api/pay/stripe/create-payment-intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount }) // amount in cents
+      }).then(r => r.json())
 
-      // 2) Confirm with Stripe.js
-      const { error, paymentIntent } = await stripe.confirmCardPayment(
-        clientSecret,
-        { payment_method: { card: elements.getElement(CardElement) } }
-      )
+      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
+        payment_method: { card: elements.getElement(CardElement) }
+      })
 
-      if (error) {
-        onError(error.message)
-      } else if (paymentIntent.status === 'succeeded') {
-        onSuccess(paymentIntent)
-      }
+      if (error) onError(error.message)
+      else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent)
     } catch (err) {
       onError(err.message)
     } finally {
@@ -85,7 +76,6 @@ export default function Checkout() {
   })
 
   // cascade lists
-  the
   const [counties, setCounties] = useState([])
   const [constituencies, setConstituencies] = useState([])
   const [wards, setWards] = useState([])
@@ -108,7 +98,7 @@ export default function Checkout() {
   // - Auction carts: pay 100% now (for card/M-Pesa)
   // - Regular carts: pay 50% deposit now
   const depositAmount = useMemo(
-    () => isAuctionCart ? total : Math.round(total * 0.5),
+    () => (isAuctionCart ? total : Math.round(total * 0.5)),
     [isAuctionCart, total]
   )
   const payNowLabel = isAuctionCart
@@ -170,10 +160,7 @@ export default function Checkout() {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone:  form.phone,
-          amount: depositAmount
-        })
+        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
@@ -224,7 +211,6 @@ export default function Checkout() {
         setStatus(s)
 
         if (s === 'paid') {
-          // mark order paid
           await fetch(`/api/orders/${tracking}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -331,7 +317,7 @@ export default function Checkout() {
         body: JSON.stringify(payload)
       })
       if (!res.ok) throw new Error('Order creation failed')
-      // do NOT decrement inventory here (only on payment success in your current flows)
+      // do NOT decrement inventory here
       localStorage.removeItem('efarmerke_cart')
       setDone({ ...payload, isAuction: true })
       setStatus('placed_cash')
@@ -392,10 +378,7 @@ export default function Checkout() {
           Amount due on delivery/collection: <strong>KSH {completedOrder.total.toLocaleString()}</strong>.
         </p>
         <p>We’ll contact you shortly with delivery arrangements.</p>
-        <button
-          className="btn btn-success"
-          onClick={() => router.push('/auctions')}
-        >
+        <button className="btn btn-success" onClick={() => router.push('/auctions')}>
           Back to Auctions
         </button>
       </div>
