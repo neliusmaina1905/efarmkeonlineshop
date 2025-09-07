@@ -11,7 +11,6 @@ const HUB_NAME = 'Baringo Hub'
 
 const COUNTY_KEY = 'efarmerke_auction_county'
 
-// Same list you use elsewhere
 const COUNTIES = [
   'Samburu','Marsabit','Turkana','Isiolo','Garissa','Wajir','Mandera',
   'Baringo','West Pokot','Elgeyo Marakwet','Laikipia','Nakuru','Trans-Nzoia','Uasin Gishu',
@@ -23,7 +22,8 @@ const COUNTIES = [
 export default function AdminCreateOrder() {
   const [allProducts, setAllProducts] = useState([])
   const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState([]) // [{id, name, price, quantity, image, gender, ageRange, source}]
+  const [loadNote, setLoadNote] = useState('')
+  const [selected, setSelected] = useState([])
   const [isAuction, setIsAuction] = useState(false)
   const [county, setCounty] = useState('')
   const [customer, setCustomer] = useState({ name: '', phone: '', town: '', constituency: '', ward: '' })
@@ -31,60 +31,111 @@ export default function AdminCreateOrder() {
   const [creating, setCreating] = useState(false)
   const [paymentLink, setPaymentLink] = useState('')
 
-  // Load (and reload) products when toggling auction/marketplace
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true)
+  // Robust fetchers — tolerate different response shapes
+  async function fetchAuctionItems() {
+    // Try a few likely endpoints/shapes
+    const urls = ['/api/auctions/items', '/api/auctions']
+    for (const url of urls) {
       try {
-        // Use the dedicated auctions endpoint when in auction mode
-        const url = isAuction ? '/api/auctions/items' : '/api/products'
-        const res = await fetch(`${url}?ts=${Date.now()}`) // cache-bust
-        const data = await res.json()
+        const res = await fetch(`${url}?ts=${Date.now()}`)
+        if (!res.ok) continue
+        const json = await res.json()
 
-        // Normalize a bit and keep source explicit
-        const normalized = (Array.isArray(data) ? data : []).map(p => ({
-          _id: p._id || p.id,
-          name: p.name,
-          price: p.price || 0,
-          quantity: Number.isFinite(p.quantity) ? p.quantity : (Number(p.stock) || 0),
-          images: p.images || [],
-          gender: p.gender || '',
-          ageRange: p.ageRange || '',
-          reservedUntil: p.reservedUntil || null,
-          sold: !!p.sold,
-          source: (p.source || (isAuction ? 'auction' : 'catalog'))
-        }))
-        setAllProducts(normalized)
+        // 1) Array of items directly?
+        if (Array.isArray(json)) {
+          // If it's an array of auctions, flatten their goats/items
+          const looksLikeItem = (x) =>
+            x && (x.price != null) && (x.name || x.title || x.breed)
+          if (json.length && looksLikeItem(json[0])) return json
+          // auctions array with goats/items/products
+          let flat = []
+          for (const a of json) {
+            const bag = a?.items || a?.goats || a?.products || []
+            if (Array.isArray(bag)) flat = flat.concat(bag)
+          }
+          if (flat.length) return flat
+        }
+
+        // 2) Object with items / goats / data
+        if (json && Array.isArray(json.items)) return json.items
+        if (json && Array.isArray(json.goats)) return json.goats
+        if (json && Array.isArray(json.data)) return json.data
       } catch (e) {
-        console.error('Failed loading products', e)
-        setAllProducts([])
+        // ignore and try next url
+      }
+    }
+    return []
+  }
+
+  async function fetchMarketProducts() {
+    try {
+      const res = await fetch(`/api/products?ts=${Date.now()}`)
+      if (!res.ok) return []
+      const json = await res.json()
+      return Array.isArray(json) ? json : (json?.items || json?.data || [])
+    } catch {
+      return []
+    }
+  }
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true)
+      setLoadNote('')
+      try {
+        const raw = isAuction ? await fetchAuctionItems() : await fetchMarketProducts()
+
+        // Normalize
+        const normalized = (Array.isArray(raw) ? raw : []).map(p => {
+          const id = p._id || p.id
+          const qty =
+            Number.isFinite(p.quantity) ? p.quantity :
+            Number.isFinite(p.available) ? p.available :
+            Number.isFinite(p.stock) ? p.stock : 0
+
+          return {
+            _id: id,
+            name: p.name || p.title || p.breed || 'Goats',
+            price: Number(p.price || 0),
+            quantity: Number(qty || 0),
+            images: p.images || p.photos || [],
+            gender: p.gender || '',
+            ageRange: p.ageRange || p.age || '',
+            reservedUntil: p.reservedUntil || null,
+            sold: !!p.sold,
+            source: p.source || (isAuction ? 'auction' : 'catalog')
+          }
+        })
+
+        // Filter out clearly invalid rows
+        const now = Date.now()
+        const filtered = normalized.filter(p => {
+          const notHeld = !p.reservedUntil || new Date(p.reservedUntil).getTime() <= now
+          return p._id && p.price >= 0 && notHeld && p.sold !== true
+        })
+
+        setAllProducts(filtered)
+        if (isAuction && filtered.length === 0) {
+          setLoadNote('No auction items found. If goats exist in an auction, ensure the API returns items (e.g. /api/auctions/items or /api/auctions with goats/items).')
+        }
       } finally {
         setLoading(false)
       }
-    }
-    load()
+    })()
 
-    // restore county (helps keep consistency)
+    // restore county
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(COUNTY_KEY) || ''
       if (saved) setCounty(saved)
     }
   }, [isAuction])
 
-  // Only show products matching the current mode and that are not sold/reserved
   const visibleProducts = useMemo(() => {
-    const now = Date.now()
-    return allProducts.filter(p => {
-      const srcOk = isAuction ? p.source === 'auction' : p.source !== 'auction'
-      const notSold = p.sold !== true
-      const notHeld = !p.reservedUntil || new Date(p.reservedUntil).getTime() <= now
-      return srcOk && notSold && notHeld
-    })
+    const srcWanted = isAuction ? 'auction' : 'catalog'
+    return allProducts.filter(p => (p.source === srcWanted))
   }, [allProducts, isAuction])
 
-  // Selection helpers
   const addToSelection = (p) => {
-    // Require county BEFORE adding (both market & auction), so transport math is correct
     if (!county) {
       showToast('Select the customer’s delivery county first.')
       return
@@ -112,16 +163,12 @@ export default function AdminCreateOrder() {
 
   const removeItem = (id) => setSelected(prev => prev.filter(i => i.id !== id))
 
-  const totalQty = useMemo(
-    () => selected.reduce((s, i) => s + (i.quantity || 0), 0),
-    [selected]
-  )
+  const totalQty = useMemo(() => selected.reduce((s, i) => s + (i.quantity || 0), 0), [selected])
   const itemsTotal = useMemo(
     () => selected.reduce((s, i) => s + (Number(i.price || 0) * Number(i.quantity || 0)), 0),
     [selected]
   )
 
-  // Hops + minimums (derived from getNearestHub)
   const hops = useMemo(() => {
     if (!county) return 0
     const info = getNearestHub(county)
@@ -129,16 +176,12 @@ export default function AdminCreateOrder() {
   }, [county])
 
   const minRequired = useMemo(() => (hops === 0 ? 1 : 25), [hops])
+  const lorries = useMemo(() => (hops >= 4 ? Math.ceil(totalQty / LORRY_CAP) : 0), [hops, totalQty])
 
-  // Transport rules you specified:
-  // 0 hops: 300/goat (min 1)
-  // 1–3 hops: 300/goat (min 25)
-  // 4+ hops: 40,000 per 100 goats (ceil) (min 25)
-  const lorries = useMemo(
-    () => (hops >= 4 ? Math.ceil(totalQty / LORRY_CAP) : 0),
-    [hops, totalQty]
-  )
-
+  // Transport:
+  // - 0 hops: 300/goat (min 1)
+  // - 1–3 hops: 300/goat (min 25)
+  // - 4+ hops: 40,000 per 100 goats (ceil) (min 25)
   const transportCost = useMemo(() => {
     if (!selected.length || !county) return 0
     if (hops <= 3) return PER_GOAT * totalQty
@@ -147,7 +190,6 @@ export default function AdminCreateOrder() {
 
   const grandTotal = itemsTotal + transportCost
   const depositAmount = isAuction ? grandTotal : Math.round(grandTotal * 0.5)
-
   const minNotMet = selected.length > 0 && totalQty < minRequired
 
   const showToast = (m) => {
@@ -155,7 +197,6 @@ export default function AdminCreateOrder() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // Create a shareable payment link
   const createPaymentLink = async () => {
     if (!selected.length) return showToast('Add at least one product.')
     if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
@@ -168,8 +209,7 @@ export default function AdminCreateOrder() {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
         body: JSON.stringify({
-          customer,
-          county,
+          customer, county,
           items: selected,
           isAuction,
           itemsTotal,
@@ -194,7 +234,6 @@ export default function AdminCreateOrder() {
     }
   }
 
-  // Immediate STK push (creates order->pending, pushes STK)
   const sendStkPush = async () => {
     if (!selected.length) return showToast('Add at least one product.')
     if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
@@ -203,7 +242,6 @@ export default function AdminCreateOrder() {
 
     setCreating(true)
     try {
-      // 1) Initiate STK
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
@@ -213,12 +251,11 @@ export default function AdminCreateOrder() {
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      // 2) Create order in 'pending' with tracking
       const create = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
         body: JSON.stringify({
-          user:         null, // admin created – attach user id if known
+          user:         null,
           customerName: customer.name,
           phone:        customer.phone,
           county,
@@ -234,13 +271,7 @@ export default function AdminCreateOrder() {
           placedAt:     new Date().toISOString(),
           source:       isAuction ? 'auction' : 'catalog',
           paymentMethod:'mpesa',
-          transportMeta: {
-            hub: HUB_NAME,
-            hops,
-            lorries,
-            perLorry: FLAT_4PLUS,
-            minRequired
-          }
+          transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
         })
       })
       if (!create.ok) throw new Error('Order create failed')
@@ -284,7 +315,7 @@ export default function AdminCreateOrder() {
                       checked={isAuction}
                       onChange={e => {
                         setIsAuction(e.target.checked)
-                        setSelected([]) // reset selection on switch
+                        setSelected([])
                       }}
                     />
                     <label className="form-check-label" htmlFor="isAuction">
@@ -298,7 +329,7 @@ export default function AdminCreateOrder() {
                   {isAuction && <span>(county required for transport)</span>}
                 </div>
 
-                {/* County is required before adding for BOTH modes */}
+                {/* County must be selected before Add */}
                 <div className="mb-3">
                   <label className="form-label">County (delivery)</label>
                   <select
@@ -311,7 +342,6 @@ export default function AdminCreateOrder() {
                   </select>
                 </div>
 
-                {/* Auction route info banner (only if county picked) */}
                 {county && (
                   <div className="alert alert-info">
                     <strong>Delivery via {HUB_NAME}.</strong>{' '}
@@ -376,7 +406,12 @@ export default function AdminCreateOrder() {
                         </tr>
                       ))}
                       {!loading && visibleProducts.length === 0 && (
-                        <tr><td colSpan={5}>No products.</td></tr>
+                        <tr>
+                          <td colSpan={5}>
+                            No products.
+                            {loadNote && <div className="small text-muted mt-1">{loadNote}</div>}
+                          </td>
+                        </tr>
                       )}
                     </tbody>
                   </table>
