@@ -15,6 +15,9 @@ import locations from '../data/locations.json'
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
 
+// Persisted county key (same used on product page)
+const COUNTY_KEY = 'efarmerke_auction_county'
+
 function StripeCardForm({ amount, label, onSuccess, onError }) {
   const stripe = useStripe()
   const elements = useElements()
@@ -26,12 +29,14 @@ function StripeCardForm({ amount, label, onSuccess, onError }) {
     setBusy(true)
 
     try {
+      // 1) Create PaymentIntent
       const { clientSecret } = await fetch('/api/pay/stripe/create-payment-intent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount }) // amount in cents
       }).then(r => r.json())
 
+      // 2) Confirm with Stripe
       const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
         payment_method: { card: elements.getElement(CardElement) }
       })
@@ -110,13 +115,29 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // load cart + locations
+  // ⬇️ Load cart + locations + PREFILL COUNTY from saved value/cart
   useEffect(() => {
     if (typeof window === 'undefined') return
-    setCart(JSON.parse(localStorage.getItem('efarmerke_cart') || '[]'))
+
+    const initialCart = JSON.parse(localStorage.getItem('efarmerke_cart') || '[]')
+    setCart(initialCart)
+
     const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
     setTotal(isNaN(stored) ? 0 : stored)
-    setCounties(Object.keys(locations))
+
+    const allCounties = Object.keys(locations)
+    setCounties(allCounties)
+
+    // Prefer explicit saved key, else use the county attached to cart items
+    const savedCounty =
+      localStorage.getItem(COUNTY_KEY) ||
+      initialCart.find(i => i.auctionCounty)?.auctionCounty ||
+      initialCart.find(i => i.transportMeta?.county)?.transportMeta?.county ||
+      ''
+
+    if (savedCounty && allCounties.includes(savedCounty)) {
+      setForm(f => ({ ...f, county: savedCounty }))
+    }
   }, [])
 
   // county → constituencies
