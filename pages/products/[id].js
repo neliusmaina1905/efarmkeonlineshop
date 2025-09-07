@@ -127,7 +127,8 @@ export default function ProductDetail({ product }) {
     }
 
     if (idx > -1) cart[idx] = item
-    else cart.push(item)
+    else cart.push(item
+    )
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
     // reserve on server for 5 minutes (best-effort)
@@ -241,7 +242,7 @@ export default function ProductDetail({ product }) {
                 </>
               ) : (
                 <div className="mt-1">
-                  <em>Select your county when adding to cart to apply the correct rule.</em>
+                  <em>Select your county of delivery to determine the cost of transportation.</em>
                 </div>
               )}
             </div>
@@ -393,7 +394,7 @@ export default function ProductDetail({ product }) {
             <div className="card-body">
               <h5 className="card-title mb-3">Select your County</h5>
               <p className="text-muted">
-                We use your county to apply the correct hops rule from <strong>{HUB_NAME}</strong>.
+                We use your county to determine the cost of transportation.
               </p>
               <select
                 className="form-select mb-3"
