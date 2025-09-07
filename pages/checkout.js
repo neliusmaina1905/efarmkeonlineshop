@@ -85,6 +85,7 @@ export default function Checkout() {
   })
 
   // cascade lists
+  the
   const [counties, setCounties] = useState([])
   const [constituencies, setConstituencies] = useState([])
   const [wards, setWards] = useState([])
@@ -92,7 +93,7 @@ export default function Checkout() {
   // payment state
   const [method, setMethod] = useState('mpesa')
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus] = useState(null)   // 'pending' | 'paid' | 'failed'
+  const [status, setStatus] = useState(null)   // 'pending' | 'paid' | 'failed' | 'placed_cash'
   const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast] = useState('')
@@ -104,7 +105,7 @@ export default function Checkout() {
   )
 
   // Amount logic:
-  // - Auction carts: pay 100% now
+  // - Auction carts: pay 100% now (for card/M-Pesa)
   // - Regular carts: pay 50% deposit now
   const depositAmount = useMemo(
     () => isAuctionCart ? total : Math.round(total * 0.5),
@@ -197,7 +198,8 @@ export default function Checkout() {
           tracking:     CheckoutRequestID,
           status:       'pending',
           placedAt:     new Date().toISOString(),
-          source:       isAuctionCart ? 'auction' : 'catalog'
+          source:       isAuctionCart ? 'auction' : 'catalog',
+          paymentMethod:'mpesa'
         })
       })
 
@@ -270,7 +272,8 @@ export default function Checkout() {
       tracking:     pi.id,
       status:       'paid',
       placedAt:     new Date().toISOString(),
-      source:       isAuctionCart ? 'auction' : 'catalog'
+      source:       isAuctionCart ? 'auction' : 'catalog',
+      paymentMethod:'card'
     }
     const res = await fetch('/api/orders', {
       method: 'POST',
@@ -292,6 +295,49 @@ export default function Checkout() {
     localStorage.removeItem('efarmerke_cart')
     setDone({ ...payload, isAuction: isAuctionCart })
     setStatus('paid')
+  }
+
+  // CASH (auctions only): create order without payment capture
+  async function handleCash(e) {
+    e.preventDefault()
+    if (!user) {
+      showToast('Please sign in to place an order.')
+      return
+    }
+    if (!isAuctionCart) {
+      showToast('Cash option is only available for auction orders.')
+      return
+    }
+    try {
+      const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
+      const payload = {
+        user:         user.id,
+        customerName: form.customerName,
+        phone:        form.phone,
+        address,
+        cart,
+        total,
+        paid:         0,
+        balance:      total,
+        tracking:     `cash_${Date.now()}`,
+        status:       'pending', // awaiting cash payment
+        placedAt:     new Date().toISOString(),
+        source:       'auction',
+        paymentMethod:'cash'
+      }
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      if (!res.ok) throw new Error('Order creation failed')
+      // do NOT decrement inventory here (only on payment success in your current flows)
+      localStorage.removeItem('efarmerke_cart')
+      setDone({ ...payload, isAuction: true })
+      setStatus('placed_cash')
+    } catch (err) {
+      showToast('Error: ' + err.message)
+    }
   }
 
   // --- UI states ---
@@ -335,6 +381,27 @@ export default function Checkout() {
     )
   }
 
+  // Cash thank-you screen (auction-only)
+  if (status === 'placed_cash' && completedOrder) {
+    return (
+      <div className="container py-4">
+        <Head><title>Order Placed • EfarmerKE</title></Head>
+        <h2>Thank you, {completedOrder.customerName}!</h2>
+        <p className="text-success">Cash payment selected for your auction order.</p>
+        <p>
+          Amount due on delivery/collection: <strong>KSH {completedOrder.total.toLocaleString()}</strong>.
+        </p>
+        <p>We’ll contact you shortly with delivery arrangements.</p>
+        <button
+          className="btn btn-success"
+          onClick={() => router.push('/auctions')}
+        >
+          Back to Auctions
+        </button>
+      </div>
+    )
+  }
+
   if (status === 'failed') {
     return (
       <div className="container py-4">
@@ -365,7 +432,7 @@ export default function Checkout() {
             <div className="mb-2">
               {isAuctionCart ? (
                 <div className="alert alert-info">
-                  <strong>Auction order:</strong> Full payment required at checkout.
+                  <strong>Auction order:</strong> Full payment required at checkout (Card or M-Pesa), or select Cash to pay on delivery/collection.
                 </div>
               ) : (
                 <div className="alert alert-secondary">
@@ -389,11 +456,26 @@ export default function Checkout() {
                   onChange={() => setMethod('card')}
                 /> Credit/Debit Card
               </label>
+              {isAuctionCart && (
+                <label className="ms-3">
+                  <input
+                    type="radio"
+                    checked={method === 'cash'}
+                    onChange={() => setMethod('cash')}
+                  /> Cash
+                </label>
+              )}
             </div>
 
             <form
               className="mb-4"
-              onSubmit={method === 'mpesa' ? handleMpesa : e => e.preventDefault()}
+              onSubmit={
+                method === 'mpesa'
+                  ? handleMpesa
+                  : method === 'cash'
+                    ? handleCash
+                    : e => e.preventDefault()
+              }
             >
               <div className="row g-3">
                 <div className="col-md-6">
@@ -481,6 +563,12 @@ export default function Checkout() {
               {method === 'mpesa' && (
                 <button type="submit" className="btn btn-success">
                   {payNowLabel} with M-Pesa
+                </button>
+              )}
+
+              {method === 'cash' && isAuctionCart && (
+                <button type="submit" className="btn btn-outline-dark">
+                  Place Order (Cash)
                 </button>
               )}
             </form>
