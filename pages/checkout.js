@@ -85,6 +85,9 @@ export default function Checkout() {
   const [constituencies, setConstituencies] = useState([])
   const [wards, setWards] = useState([])
 
+  // NEW: lock county if it was prefilled from cart/saved
+  const [lockedCounty, setLockedCounty] = useState(false)
+
   // payment state
   const [method, setMethod] = useState('mpesa')
   const [tracking, setTracking] = useState(null)
@@ -115,7 +118,7 @@ export default function Checkout() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // ⬇️ Load cart + locations + PREFILL COUNTY from saved value/cart
+  // ⬇️ Load cart + locations + PREFILL COUNTY from saved value/cart and LOCK it
   useEffect(() => {
     if (typeof window === 'undefined') return
 
@@ -137,6 +140,7 @@ export default function Checkout() {
 
     if (savedCounty && allCounties.includes(savedCounty)) {
       setForm(f => ({ ...f, county: savedCounty }))
+      setLockedCounty(true) // lock it so buyers can't change
     }
   }, [])
 
@@ -510,13 +514,17 @@ export default function Checkout() {
                 <legend className="float-none w-auto px-2">Delivery Address</legend>
                 <div className="row g-3">
                   <div className="col-md-3">
-                    <label className="form-label">County</label>
+                    <label className="form-label">
+                      County {lockedCounty && <span className="text-muted">(locked)</span>}
+                    </label>
                     <select
                       name="county"
                       className="form-select"
                       required
                       value={form.county}
                       onChange={handleChange}
+                      disabled={lockedCounty}  // 🔒 lock when prefilled
+                      title={lockedCounty ? 'County is set from your cart selection' : 'Select your county'}
                     >
                       <option value="">-- Select County --</option>
                       {counties.map(c => <option key={c} value={c}>{c}</option>)}
