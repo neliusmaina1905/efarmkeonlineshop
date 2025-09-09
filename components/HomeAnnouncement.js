@@ -14,7 +14,7 @@ export default function HomeAnnouncement() {
         const data = await res.json() // expects [{ _id, title, message, createdAt? }]
         if (!Array.isArray(data) || data.length === 0) return
 
-        // pick latest; if API isn’t sorted, sort by createdAt desc if available
+        // choose latest (if not already sorted by API)
         let latest = data[0]
         if (data[0]?.createdAt) {
           latest = [...data].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0]
