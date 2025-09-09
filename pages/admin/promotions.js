@@ -14,14 +14,18 @@ export default function AdminPromotions() {
   const [newFeatured, setNewFeatured] = useState({ productId: '' })
   const [newAnn, setNewAnn] = useState({ title: '', message: '' })
 
+  // NEW: edit state
+  const [editingId, setEditingId] = useState(null)
+  const [editAnn, setEditAnn] = useState({ title: '', message: '' })
+
   useEffect(() => {
     async function load() {
       try {
         const res = await fetch('/api/promotions')
         const data = await res.json()
-        setCodes(data.codes)
-        setFeatured(data.featured)
-        setAnnouncements(data.announcements)
+        setCodes(data.codes || [])
+        setFeatured(data.featured || [])
+        setAnnouncements(data.announcements || [])
       } catch (err) {
         console.error(err)
       } finally {
@@ -66,6 +70,39 @@ export default function AdminPromotions() {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(newAnn)
     })
     setNewAnn({ title: '', message: '' })
+    refreshAnnouncements()
+  }
+
+  // NEW: start editing
+  const startEdit = (a) => {
+    setEditingId(a._id)
+    setEditAnn({ title: a.title, message: a.message })
+  }
+
+  // NEW: cancel editing
+  const cancelEdit = () => {
+    setEditingId(null)
+    setEditAnn({ title: '', message: '' })
+  }
+
+  // NEW: save update
+  const saveEdit = async (id) => {
+    await fetch(`/api/promotions/announcements/${id}`, {
+      method: 'PATCH',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(editAnn),
+    })
+    cancelEdit()
+    refreshAnnouncements()
+  }
+
+  // NEW: delete
+  const deleteAnn = async (id) => {
+    const ok = window.confirm('Delete this announcement?')
+    if (!ok) return
+    await fetch(`/api/promotions/announcements/${id}`, { method: 'DELETE' })
+    // if the one being edited is deleted, reset edit state
+    if (editingId === id) cancelEdit()
     refreshAnnouncements()
   }
 
@@ -155,6 +192,7 @@ export default function AdminPromotions() {
 
         {activeTab==='announcements' && (
           <div>
+            {/* Create new */}
             <form onSubmit={handleAddAnn} className="mb-4">
               <div className="mb-3">
                 <input placeholder="Title" className="form-control" value={newAnn.title}
@@ -166,8 +204,53 @@ export default function AdminPromotions() {
               </div>
               <button className="btn btn-success">Post Announcement</button>
             </form>
+
+            {/* List + edit/delete */}
             <ul className="list-group">
-              {announcements.map(a=>(<li key={a._id} className="list-group-item"><strong>{a.title}:</strong> {a.message}</li>))}
+              {announcements.map(a => (
+                <li key={a._id} className="list-group-item">
+                  {editingId === a._id ? (
+                    <div>
+                      <div className="mb-2">
+                        <input
+                          className="form-control"
+                          value={editAnn.title}
+                          onChange={e=>setEditAnn(s=>({...s, title: e.target.value}))}
+                          placeholder="Title"
+                          required
+                        />
+                      </div>
+                      <div className="mb-2">
+                        <textarea
+                          className="form-control"
+                          rows={3}
+                          value={editAnn.message}
+                          onChange={e=>setEditAnn(s=>({...s, message: e.target.value}))}
+                          placeholder="Message"
+                          required
+                        />
+                      </div>
+                      <div className="d-flex gap-2">
+                        <button className="btn btn-primary" onClick={()=>saveEdit(a._id)}>Save</button>
+                        <button className="btn btn-outline-secondary" onClick={cancelEdit}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="d-flex justify-content-between align-items-start">
+                      <div>
+                        <strong>{a.title}:</strong> {a.message}
+                        <div className="small text-muted mt-1">
+                          {a.createdAt ? `Posted ${new Date(a.createdAt).toLocaleString()}` : ''}
+                        </div>
+                      </div>
+                      <div className="d-flex gap-2">
+                        <button className="btn btn-sm btn-outline-primary" onClick={()=>startEdit(a)}>Edit</button>
+                        <button className="btn btn-sm btn-outline-danger" onClick={()=>deleteAnn(a._id)}>Delete</button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
             </ul>
           </div>
         )}
