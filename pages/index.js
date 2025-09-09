@@ -41,14 +41,12 @@ export default function Home() {
             Enjoy seamless payments, real-time tracking, and verified sellers.
           </p>
 
-          {/* Buttons + Google Play in a 2×2 grid */}
+          {/* Buttons grid */}
           <div
             className="mb-4"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'auto auto',
-              columnGap: '0.5rem',
-              rowGap: '0.5rem',
+              gridTemplateColumns: 'auto',
               justifyContent: 'center',
             }}
           >
@@ -58,51 +56,7 @@ export default function Home() {
                 Browse Goats
               </a>
             </Link>
-
-            {/* Visit Sokomoja360 */}
-            <a
-              href="https://sokomoja360.co.ke/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-outline-light btn-lg px-2 px-md-4"
-              style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
-            >
-              Visit Sokomoja360
-            </a>
-
-            {/* empty cell */}
-            <div />
-
-            {/* SM360 label + badge under Visit button */}
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-              }}
-            >
-              <span className="text-white fw-bold mb-1">SM360</span>
-              <a
-                href="https://play.google.com/store/apps/details?id=ke.co.sokomoja360.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-outline-light btn-lg px-2 px-md-4"
-                style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
-              >
-                <img
-                  src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"
-                  alt="Get it on Google Play"
-                  style={{ height: '60px' }}
-                />
-              </a>
-            </div>
           </div>
-
-          <p className="lead mb-4">
-            Sokomoja360 is your all-in-one Kenyan marketplace for buying and
-            selling everything else—fresh produce, artisan crafts,
-            electronics, home goods, and more.
-          </p>
 
           {/* Upcoming Auctions button */}
           <div className="text-center mb-5">
