@@ -1,12 +1,19 @@
 // pages/index.js
 import Head from 'next/head'
 import Link from 'next/link'
+import Image from 'next/image'
 import dynamic from 'next/dynamic'
+import { useRouter } from 'next/router'
 
 // Homepage-only announcement (uses localStorage, so disable SSR)
 const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'), { ssr: false })
 
 export default function Home() {
+  const { basePath } = useRouter()  // handles deployments under a subpath
+
+  // Helper to prefix public assets when basePath is set
+  const asset = (p) => `${basePath || ''}${p}`
+
   return (
     <>
       <Head>
@@ -23,11 +30,24 @@ export default function Home() {
       <HomeAnnouncement />
 
       {/* Hero Section with background image */}
-      <section className="hero-section text-white">
+      <section
+        className="hero-section text-white"
+        // Inline style so we can use basePath-aware URL
+        style={{
+          backgroundImage: `url('${asset('/goats-hero.jpg')}')`,
+        }}
+      >
         <div className="overlay">
           {/* Top-left logo */}
           <div className="logo-container">
-            <img src="/logo.png" alt="EfarmerKE Logo" className="logo" />
+            <Image
+              src={asset('/logo.png')}
+              alt="EfarmerKE Logo"
+              width={160}
+              height={48}
+              priority
+              style={{ height: 'auto', width: 'auto', maxWidth: '160px' }}
+            />
           </div>
 
           {/* Centered content */}
@@ -44,17 +64,13 @@ export default function Home() {
             {/* Buttons */}
             <div className="mb-4 d-grid" style={{ justifyContent: 'center' }}>
               <Link href="/products" prefetch={false} legacyBehavior>
-                <a className="btn btn-success btn-lg px-3 px-md-4">
-                  Browse Goats
-                </a>
+                <a className="btn btn-success btn-lg px-3 px-md-4">Browse Goats</a>
               </Link>
             </div>
 
             <div className="text-center mb-5">
               <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-outline-light btn-lg px-3 px-md-4">
-                  Upcoming Auctions
-                </a>
+                <a className="btn btn-outline-light btn-lg px-3 px-md-4">Upcoming Auctions</a>
               </Link>
             </div>
           </div>
@@ -62,11 +78,7 @@ export default function Home() {
       </section>
 
       {/* Fixed-position call & WhatsApp icons */}
-      <a
-        href="tel:+254704155710"
-        className="call-icon text-white"
-        aria-label="Call us"
-      >
+      <a href="tel:+254704155710" className="call-icon text-white" aria-label="Call us">
         <i className="bi bi-telephone-fill"></i>
       </a>
       <a
@@ -80,17 +92,23 @@ export default function Home() {
       </a>
 
       <style jsx>{`
-        /* Hero background image */
+        /* Hero background image
+           - We add a gradient fallback under it so if the image 404s,
+             you still get a nice dark hero instead of a flat gray. */
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-image: url('/goats-hero.jpg'); /* 👈 replace with your goat image */
+          background-color: #001f3f; /* fallback color */
+          background-image:
+            linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.25)), /* subtle darkening underlay */
+            var(--bg); /* replaced via inline style above */
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
         }
 
-        /* Dark overlay */
+        /* We can’t reference CSS variables from inline style directly in styled-jsx,
+           so we just set backgroundImage inline and keep these properties here. */
         .overlay {
           background: rgba(0, 0, 0, 0.55);
           width: 100%;
@@ -105,10 +123,6 @@ export default function Home() {
           position: absolute;
           top: 1rem;
           left: 1rem;
-        }
-        .logo {
-          height: 60px;
-          width: auto;
         }
 
         /* Center content */
@@ -131,34 +145,17 @@ export default function Home() {
           font-size: 2.5rem;
           z-index: 1000;
         }
-        .call-icon {
-          left: 1rem;
-        }
-        .whatsapp-icon {
-          right: 1rem;
-          color: #25d366;
-        }
+        .call-icon { left: 1rem; }
+        .whatsapp-icon { right: 1rem; color: #25d366; }
 
         /* Responsive tweaks */
         @media (max-width: 576px) {
-          .display-4 {
-            font-size: 1.75rem;
-          }
-          .lead {
-            font-size: 1rem;
-          }
-          .btn-lg {
-            font-size: 1rem;
-            line-height: 1.4;
-          }
-          .logo {
-            height: 40px;
-          }
+          .display-4 { font-size: 1.75rem; }
+          .lead { font-size: 1rem; }
+          .btn-lg { font-size: 1rem; line-height: 1.4; }
         }
         @media (min-width: 577px) and (max-width: 768px) {
-          .display-4 {
-            font-size: 2.5rem;
-          }
+          .display-4 { font-size: 2.5rem; }
         }
       `}</style>
     </>
