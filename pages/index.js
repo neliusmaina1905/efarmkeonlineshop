@@ -3,7 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 
-// Lazy-load the homepage-only announcement bar (client-side only because it uses localStorage)
+// Homepage-only announcement (uses localStorage, so disable SSR)
 const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'), { ssr: false })
 
 export default function Home() {
@@ -22,49 +22,35 @@ export default function Home() {
       {/* Homepage-only announcement */}
       <HomeAnnouncement />
 
-      {/* Hero Section */}
-      <section
-        className="d-flex align-items-center justify-content-center text-center text-white"
-        style={{
-          background: 'linear-gradient(135deg, #0a2540 0%, #001f3f 100%)',
-          minHeight: 'calc(100vh - 56px)',
-          padding: '0 1rem',
-        }}
-      >
-        <div className="container-fluid px-3">
-          <h1 className="display-4 fw-bold mb-3 text-nowrap">
-            Welcome to EfarmerKE
-          </h1>
-          <p className="lead mb-4">
-            Kenya’s premier online marketplace for quality goats.
-            <br />
-            Enjoy seamless payments, real-time tracking, and verified sellers.
-          </p>
+      {/* Hero Section with background image */}
+      <section className="hero-section text-white">
+        <div className="overlay">
+          <div className="container-fluid px-3 text-center">
+            <h1 className="display-4 fw-bold mb-3 text-nowrap">
+              Welcome to EfarmerKE
+            </h1>
+            <p className="lead mb-4">
+              Kenya’s premier online marketplace for quality goats.
+              <br />
+              Enjoy seamless payments, real-time tracking, and verified sellers.
+            </p>
 
-          {/* Buttons grid */}
-          <div
-            className="mb-4"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'auto',
-              justifyContent: 'center',
-            }}
-          >
-            {/* Browse Goats */}
-            <Link href="/products" prefetch={false} legacyBehavior>
-              <a className="btn btn-success btn-lg px-2 px-md-4">
-                Browse Goats
-              </a>
-            </Link>
-          </div>
+            {/* Buttons */}
+            <div className="mb-4 d-grid" style={{ justifyContent: 'center' }}>
+              <Link href="/products" prefetch={false} legacyBehavior>
+                <a className="btn btn-success btn-lg px-3 px-md-4">
+                  Browse Goats
+                </a>
+              </Link>
+            </div>
 
-          {/* Upcoming Auctions button */}
-          <div className="text-center mb-5">
-            <Link href="/auctions" prefetch={false} legacyBehavior>
-              <a className="btn btn-outline-light btn-lg px-3 px-md-4">
-                Upcoming Auctions
-              </a>
-            </Link>
+            <div className="text-center mb-5">
+              <Link href="/auctions" prefetch={false} legacyBehavior>
+                <a className="btn btn-outline-light btn-lg px-3 px-md-4">
+                  Upcoming Auctions
+                </a>
+              </Link>
+            </div>
           </div>
         </div>
       </section>
@@ -88,9 +74,31 @@ export default function Home() {
       </a>
 
       <style jsx>{`
+        /* Hero background image (put your file in /public/images) */
+        .hero-section {
+          position: relative;
+          min-height: calc(100vh - 56px);
+          background-image: url('/images/goats-hero.jpg'); /* change path/name if needed */
+          background-size: cover;
+          background-position: center;
+          background-repeat: no-repeat;
+        }
+
+        /* Dark overlay for readability */
+        .overlay {
+          background: rgba(0, 0, 0, 0.55);
+          width: 100%;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0 1rem;
+        }
+
         .text-nowrap {
           white-space: nowrap;
         }
+
         .call-icon,
         .whatsapp-icon {
           position: fixed;
