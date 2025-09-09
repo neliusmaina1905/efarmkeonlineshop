@@ -25,7 +25,13 @@ export default function Home() {
       {/* Hero Section with background image */}
       <section className="hero-section text-white">
         <div className="overlay">
-          <div className="container-fluid px-3 text-center">
+          {/* Top-left logo */}
+          <div className="logo-container">
+            <img src="/logo.png" alt="EfarmerKE Logo" className="logo" />
+          </div>
+
+          {/* Centered content */}
+          <div className="container-fluid px-3 text-center hero-content">
             <h1 className="display-4 fw-bold mb-3 text-nowrap">
               Welcome to EfarmerKE
             </h1>
@@ -78,21 +84,40 @@ export default function Home() {
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-image: url('/logo.png'); /* 👈 use logo.png from /public */
+          background-image: url('/goats-hero.jpg'); /* 👈 replace with your goat image */
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
         }
 
-        /* Dark overlay for readability */
+        /* Dark overlay */
         .overlay {
           background: rgba(0, 0, 0, 0.55);
           width: 100%;
           height: 100%;
           display: flex;
-          align-items: center;
+          flex-direction: column;
+          position: relative;
+        }
+
+        /* Logo top-left */
+        .logo-container {
+          position: absolute;
+          top: 1rem;
+          left: 1rem;
+        }
+        .logo {
+          height: 60px;
+          width: auto;
+        }
+
+        /* Center content */
+        .hero-content {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
           justify-content: center;
-          padding: 0 1rem;
+          align-items: center;
         }
 
         .text-nowrap {
@@ -125,6 +150,9 @@ export default function Home() {
           .btn-lg {
             font-size: 1rem;
             line-height: 1.4;
+          }
+          .logo {
+            height: 40px;
           }
         }
         @media (min-width: 577px) and (max-width: 768px) {
