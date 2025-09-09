@@ -1,6 +1,10 @@
 // pages/index.js
 import Head from 'next/head'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
+
+// Lazy-load the homepage-only announcement bar (client-side only because it uses localStorage)
+const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'), { ssr: false })
 
 export default function Home() {
   return (
@@ -14,6 +18,9 @@ export default function Home() {
           href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css"
         />
       </Head>
+
+      {/* Homepage-only announcement */}
+      <HomeAnnouncement />
 
       {/* Hero Section */}
       <section
