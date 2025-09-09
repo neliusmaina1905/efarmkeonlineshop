@@ -11,10 +11,9 @@ export default function HomeAnnouncement() {
     async function load() {
       try {
         const res = await fetch('/api/promotions/announcements')
-        const data = await res.json() // expects [{ _id, title, message, createdAt? }]
+        const data = await res.json()
         if (!Array.isArray(data) || data.length === 0) return
 
-        // choose latest (if not already sorted by API)
         let latest = data[0]
         if (data[0]?.createdAt) {
           latest = [...data].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0]
@@ -36,12 +35,19 @@ export default function HomeAnnouncement() {
   if (!ann || hidden) return null
 
   return (
-    <div className="w-100" style={{ background: '#001f3f', color: '#fff' }}>
-      <div className="container d-flex align-items-center justify-content-between py-2">
-        <div className="me-3">
-          <strong className="me-2">{ann.title}:</strong>
-          <span>{ann.message}</span>
-        </div>
+    <div className="announcement-bar">
+      <div className="container d-flex align-items-center justify-content-between">
+        {/* Scrolling text */}
+        <marquee
+          behavior="scroll"
+          direction="left"
+          scrollamount="6"
+          className="flex-grow-1 me-3"
+        >
+          <strong>{ann.title}:</strong> {ann.message}
+        </marquee>
+
+        {/* Dismiss button */}
         <button
           className="btn btn-sm btn-outline-light"
           onClick={() => {
@@ -52,6 +58,18 @@ export default function HomeAnnouncement() {
           Dismiss
         </button>
       </div>
+
+      <style jsx>{`
+        .announcement-bar {
+          background: #001f3f;
+          color: #fff;
+          padding: 0.3rem 0;
+        }
+        marquee {
+          color: #fff;
+          font-weight: 500;
+        }
+      `}</style>
     </div>
   )
 }
