@@ -74,11 +74,11 @@ export default function Home() {
       </a>
 
       <style jsx>{`
-        /* Hero background image (put your file in /public/images) */
+        /* Hero background image */
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-image: url('/images/goats-hero.jpg'); /* change path/name if needed */
+          background-image: url('/logo.png'); /* 👈 use logo.png from /public */
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
