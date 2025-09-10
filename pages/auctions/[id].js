@@ -30,44 +30,73 @@ export default function AuctionDetail({ auction, products }) {
         </p>
         {auction.description && <p className="lead">{auction.description}</p>}
 
-        {/* READ-ONLY list of goats in this auction */}
-        <h4 className="mt-4 mb-3">Goats in this Auction</h4>
-        {products.length ? (
-          <div className="row">
-            {products.map((p) => (
-              <div key={p._id} className="col-md-4 mb-4">
-                <div className="card h-100 shadow-sm">
-                  {p.images?.[0] && (
-                    <img
-                      src={p.images[0]}
-                      className="card-img-top"
-                      alt={p.name}
-                      style={{ objectFit: 'cover', height: 220 }}
-                      onError={(e) => { e.currentTarget.style.display = 'none' }}
-                    />
-                  )}
-                  <div className="card-body d-flex flex-column">
-                    <h5 className="card-title">{p.name}</h5>
-                    <p className="card-text">
-                      <strong>Price:</strong> KSH {Number(p.price ?? 0).toLocaleString()}<br/>
-                      <strong>Available:</strong> {p.quantity ?? 'N/A'}<br/>
-                      <strong>Gender:</strong> {p.gender ?? 'N/A'}<br/>
-                      <strong>Age:</strong> {p.ageRange ?? 'N/A'}
-                    </p>
-                    <div className="mt-auto">
-                      <Link href={`/products/${p._id}`} className="btn btn-primary w-100">
-                        View Details
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+        {/* If an external marketplace link is set, show the button instead of the list */}
+        {auction.externalLink ? (
+          <div className="text-center my-4">
+            <a
+              href={auction.externalLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-auctions btn-lg px-4"
+            >
+              {auction.externalLinkLabel || 'View Products'}
+            </a>
           </div>
         ) : (
-          <p>No goats have been added to this auction yet.</p>
+          <>
+            {/* READ-ONLY list of goats in this auction */}
+            <h4 className="mt-4 mb-3">Goats in this Auction</h4>
+            {products.length ? (
+              <div className="row">
+                {products.map((p) => (
+                  <div key={p._id} className="col-md-4 mb-4">
+                    <div className="card h-100 shadow-sm">
+                      {p.images?.[0] && (
+                        <img
+                          src={p.images[0]}
+                          className="card-img-top"
+                          alt={p.name}
+                          style={{ objectFit: 'cover', height: 220 }}
+                          onError={(e) => { e.currentTarget.style.display = 'none' }}
+                        />
+                      )}
+                      <div className="card-body d-flex flex-column">
+                        <h5 className="card-title">{p.name}</h5>
+                        <p className="card-text">
+                          <strong>Price:</strong> KSH {Number(p.price ?? 0).toLocaleString()}<br/>
+                          <strong>Available:</strong> {p.quantity ?? 'N/A'}<br/>
+                          <strong>Gender:</strong> {p.gender ?? 'N/A'}<br/>
+                          <strong>Age:</strong> {p.ageRange ?? 'N/A'}
+                        </p>
+                        <div className="mt-auto">
+                          <Link href={`/products/${p._id}`} className="btn btn-primary w-100">
+                            View Details
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p>No goats have been added to this auction yet.</p>
+            )}
+          </>
         )}
       </main>
+
+      <style jsx>{`
+        .btn-auctions {
+          background-color: #ffb400; /* matches your homepage “Upcoming Auctions” button color */
+          color: #001f3f;
+          border: none;
+          font-weight: 600;
+        }
+        .btn-auctions:hover {
+          background-color: #e0a800;
+          color: #fff;
+        }
+      `}</style>
     </>
   )
 }
@@ -84,7 +113,7 @@ export async function getServerSideProps({ params }) {
     ? await Product.find({
         _id: { $in: aDoc.items },
         source: 'auction',
-        sold: { $ne: true },      // ⬅️ hide archived/“sold” items
+        sold: { $ne: true }, // hide archived/“sold” items
       }).lean()
     : []
 
@@ -107,6 +136,9 @@ export async function getServerSideProps({ params }) {
         location:    aDoc.location || '',
         startTime:   aDoc.startTime?.toISOString?.() ?? null,
         endTime:     aDoc.endTime?.toISOString?.() ?? null,
+        // NEW: expose external marketplace button data
+        externalLink: aDoc.externalLink || '',
+        externalLinkLabel: aDoc.externalLinkLabel || '',
       },
       products,
     },
