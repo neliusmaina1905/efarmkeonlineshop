@@ -41,15 +41,17 @@ export default function Home() {
               Enjoy seamless payments, real-time tracking, and verified sellers.
             </p>
 
+            {/* Browse Goats button */}
             <div className="mb-4 d-grid" style={{ justifyContent: 'center' }}>
               <Link href="/products" prefetch={false} legacyBehavior>
                 <a className="btn btn-success btn-lg px-3 px-md-4">Browse Goats</a>
               </Link>
             </div>
 
+            {/* Upcoming Auctions button with visible gold color */}
             <div className="text-center mb-5">
               <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-outline-light btn-lg px-3 px-md-4">Upcoming Auctions</a>
+                <a className="btn btn-auctions btn-lg px-3 px-md-4">Upcoming Auctions</a>
               </Link>
             </div>
           </div>
@@ -75,9 +77,7 @@ export default function Home() {
           position: relative;
           min-height: calc(100vh - 56px);
           background-color: #001f3f;      /* fallback behind the image */
-          background-size: contain;        /* 👈 zoomed-out: show whole image */
-          /* Alternative if you want it to still fill but be a bit less cropped:
-             background-size: 120% auto; */
+          background-size: contain;       /* zoomed-out: show more of the image */
           background-repeat: no-repeat;
           background-position: center top;
         }
@@ -97,6 +97,18 @@ export default function Home() {
           flex-direction: column;
           justify-content: center;
           align-items: center;
+        }
+
+        /* Custom gold button for Upcoming Auctions */
+        .btn-auctions {
+          background-color: #ffb400;
+          color: #001f3f;
+          font-weight: 600;
+          border: none;
+        }
+        .btn-auctions:hover {
+          background-color: #e0a800;
+          color: #fff;
         }
 
         .call-icon,
