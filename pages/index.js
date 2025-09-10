@@ -1,11 +1,10 @@
 // pages/index.js
 import Head from 'next/head'
 import Link from 'next/link'
-import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
 
-// Homepage-only announcement
+// Homepage-only announcement (uses localStorage, so disable SSR)
 const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'), { ssr: false })
 
 export default function Home() {
@@ -23,25 +22,10 @@ export default function Home() {
         />
       </Head>
 
-      {/* Top-left brand logo only */}
-      <div className="brand-top-left">
-        <Link href="/" legacyBehavior>
-          <a className="brand-link" aria-label="EfarmerKE Home">
-            <Image
-              src={asset('/logo.png')}
-              alt="EfarmerKE Logo"
-              width={28}
-              height={28}
-              priority
-            />
-          </a>
-        </Link>
-      </div>
-
       {/* Homepage-only announcement */}
       <HomeAnnouncement />
 
-      {/* Hero Section with background */}
+      {/* Hero Section with background image */}
       <section
         className="hero-section text-white"
         style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
@@ -65,16 +49,14 @@ export default function Home() {
 
             <div className="text-center mb-5">
               <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-outline-light btn-lg px-3 px-md-4">
-                  Upcoming Auctions
-                </a>
+                <a className="btn btn-outline-light btn-lg px-3 px-md-4">Upcoming Auctions</a>
               </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Fixed call & WhatsApp icons */}
+      {/* Fixed-position call & WhatsApp icons */}
       <a href="tel:+254704155710" className="call-icon text-white" aria-label="Call us">
         <i className="bi bi-telephone-fill"></i>
       </a>
@@ -89,24 +71,13 @@ export default function Home() {
       </a>
 
       <style jsx>{`
-        .brand-top-left {
-          position: fixed;
-          top: 8px;
-          left: 16px;
-          z-index: 2000;
-        }
-        .brand-link {
-          display: inline-flex;
-          align-items: center;
-          text-decoration: none;
-        }
-
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-color: #001f3f;
-          background-size: cover;
-          background-position: center;
+          background-color: #001f3f;        /* fallback */
+          /* 📸 “Zoomed out” look: show more of the image */
+          background-size: 100% auto;        /* less crop than 'cover' */
+          background-position: center top;
           background-repeat: no-repeat;
         }
 
@@ -127,8 +98,6 @@ export default function Home() {
           align-items: center;
         }
 
-        .text-nowrap { white-space: nowrap; }
-
         .call-icon,
         .whatsapp-icon {
           position: fixed;
@@ -143,9 +112,8 @@ export default function Home() {
           .display-4 { font-size: 1.75rem; }
           .lead { font-size: 1rem; }
           .btn-lg { font-size: 1rem; line-height: 1.4; }
-        }
-        @media (min-width: 577px) and (max-width: 768px) {
-          .display-4 { font-size: 2.5rem; }
+          /* On very small screens, keep a bit more crop to avoid letterboxing */
+          .hero-section { background-size: cover; background-position: center; }
         }
       `}</style>
     </>
