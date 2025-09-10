@@ -19,7 +19,6 @@ export default async function handler(req, res) {
 
     if (req.method === 'PUT' || req.method === 'PATCH') {
       const update = normalizeUpdate(req.body || {})
-      // runValidators to enforce schema; new:true to return updated doc
       const doc = await Auction.findByIdAndUpdate(id, update, {
         new: true,
         runValidators: true,
@@ -46,30 +45,45 @@ export default async function handler(req, res) {
  * Coerce/clean incoming fields from the admin form.
  * - Accepts ISO strings for startTime/endTime.
  * - Converts reservePrice to Number.
+ * - Includes externalLink + externalLinkLabel.
  * - Ignores undefined fields (PATCH-like behavior even for PUT).
  */
 function normalizeUpdate(body) {
   const out = {}
+
+  // basic strings
   if (typeof body.title === 'string') out.title = body.title.trim()
   if (typeof body.description === 'string') out.description = body.description
   if (typeof body.location === 'string') out.location = body.location
 
+  // dates
   if (body.startTime) {
-    const start = new Date(body.startTime)
-    if (!isNaN(start.getTime())) out.startTime = start
+    const d = new Date(body.startTime)
+    if (!isNaN(d.getTime())) out.startTime = d
   }
   if (body.endTime) {
-    const end = new Date(body.endTime)
-    if (!isNaN(end.getTime())) out.endTime = end
+    const d = new Date(body.endTime)
+    if (!isNaN(d.getTime())) out.endTime = d
   }
 
+  // numbers
   if (body.reservePrice !== undefined && body.reservePrice !== null) {
     const n = Number(body.reservePrice)
     if (!Number.isNaN(n)) out.reservePrice = n
   }
 
+  // arrays / misc
   if (Array.isArray(body.items)) out.items = body.items
   if (typeof body.status === 'string') out.status = body.status
+  if (typeof body.isActive === 'boolean') out.isActive = body.isActive
+
+  // NEW: external marketplace button
+  if (typeof body.externalLink === 'string') {
+    out.externalLink = body.externalLink.trim()
+  }
+  if (typeof body.externalLinkLabel === 'string') {
+    out.externalLinkLabel = body.externalLinkLabel.trim()
+  }
 
   return out
 }
