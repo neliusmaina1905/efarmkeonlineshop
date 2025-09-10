@@ -10,8 +10,6 @@ const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'),
 
 export default function Home() {
   const { basePath } = useRouter()  // handles deployments under a subpath
-
-  // Helper to prefix public assets when basePath is set
   const asset = (p) => `${basePath || ''}${p}`
 
   return (
@@ -26,30 +24,31 @@ export default function Home() {
         />
       </Head>
 
+      {/* Tiny brand cluster pinned top-left (logo + name) */}
+      <div className="brand-top-left">
+        <Link href="/" legacyBehavior>
+          <a className="brand-link" aria-label="EfarmerKE Home">
+            <Image
+              src={asset('/logo.png')}
+              alt="EfarmerKE Logo"
+              width={28}
+              height={28}
+              priority
+            />
+            <span className="brand-name">EfarmerKE</span>
+          </a>
+        </Link>
+      </div>
+
       {/* Homepage-only announcement */}
       <HomeAnnouncement />
 
       {/* Hero Section with background image */}
       <section
         className="hero-section text-white"
-        // Inline style so we can use basePath-aware URL
-        style={{
-          backgroundImage: `url('${asset('/goats-hero.jpg')}')`,
-        }}
+        style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
       >
         <div className="overlay">
-          {/* Top-left logo */}
-          <div className="logo-container">
-            <Image
-              src={asset('/logo.png')}
-              alt="EfarmerKE Logo"
-              width={160}
-              height={48}
-              priority
-              style={{ height: 'auto', width: 'auto', maxWidth: '160px' }}
-            />
-          </div>
-
           {/* Centered content */}
           <div className="container-fluid px-3 text-center hero-content">
             <h1 className="display-4 fw-bold mb-3 text-nowrap">
@@ -92,23 +91,40 @@ export default function Home() {
       </a>
 
       <style jsx>{`
-        /* Hero background image
-           - We add a gradient fallback under it so if the image 404s,
-             you still get a nice dark hero instead of a flat gray. */
+        /* Tiny brand (logo + name) pinned top-left */
+        .brand-top-left {
+          position: fixed;      /* sits at the very top-left of the viewport */
+          top: 8px;
+          left: 16px;
+          z-index: 2000;        /* above hero and behind any modal */
+        }
+        .brand-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          text-decoration: none;
+        }
+        .brand-name {
+          font-weight: 700;
+          color: #ffffff;
+          text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+          font-size: 1.1rem;    /* small; tweak as needed */
+          line-height: 1;
+        }
+
+        /* Hero background image + safe fallback */
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
           background-color: #001f3f; /* fallback color */
           background-image:
-            linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.25)), /* subtle darkening underlay */
-            var(--bg); /* replaced via inline style above */
+            linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.25)),
+            var(--bg); /* not used; inline backgroundImage is set above */
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
         }
 
-        /* We can’t reference CSS variables from inline style directly in styled-jsx,
-           so we just set backgroundImage inline and keep these properties here. */
         .overlay {
           background: rgba(0, 0, 0, 0.55);
           width: 100%;
@@ -118,14 +134,6 @@ export default function Home() {
           position: relative;
         }
 
-        /* Logo top-left */
-        .logo-container {
-          position: absolute;
-          top: 1rem;
-          left: 1rem;
-        }
-
-        /* Center content */
         .hero-content {
           flex: 1;
           display: flex;
@@ -134,9 +142,7 @@ export default function Home() {
           align-items: center;
         }
 
-        .text-nowrap {
-          white-space: nowrap;
-        }
+        .text-nowrap { white-space: nowrap; }
 
         .call-icon,
         .whatsapp-icon {
@@ -153,6 +159,7 @@ export default function Home() {
           .display-4 { font-size: 1.75rem; }
           .lead { font-size: 1rem; }
           .btn-lg { font-size: 1rem; line-height: 1.4; }
+          .brand-name { font-size: 1rem; }     /* even smaller on phones */
         }
         @media (min-width: 577px) and (max-width: 768px) {
           .display-4 { font-size: 2.5rem; }
