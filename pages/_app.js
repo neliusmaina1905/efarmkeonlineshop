@@ -1,22 +1,19 @@
 // pages/_app.js
 import 'bootstrap/dist/css/bootstrap.min.css'
-// no more: import 'bootstrap/dist/js/bootstrap.bundle.min'
 import { AuthProvider, AuthContext } from '../context/AuthContext'
 import { useContext, useState, useEffect } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { useRouter } from 'next/router'
 
-// 1. Import Stripe Elements and loader
+// Stripe
 import { Elements } from '@stripe/react-stripe-js'
 import { loadStripe } from '@stripe/stripe-js'
-
-// 2. Initialize Stripe promise with your publishable key
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
 
 function MyApp({ Component, pageProps }) {
   return (
     <AuthProvider>
-      {/* 3. Wrap your app in <Elements> */}
       <Elements stripe={stripePromise}>
         <Layout>
           <Component {...pageProps} />
@@ -32,7 +29,9 @@ function Layout({ children }) {
   const CART_KEY = 'efarmerke_cart'
   const router = useRouter()
 
-  // dynamically load Bootstrap JS only in the browser
+  // basePath-safe asset helper (in case you deploy under a subpath)
+  const asset = (p) => `${router.basePath || ''}${p}`
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       import('bootstrap/dist/js/bootstrap.bundle.min').catch(err =>
@@ -41,12 +40,10 @@ function Layout({ children }) {
     }
   }, [])
 
-  // 1) Record a "visit" on every initial page load
   useEffect(() => {
     fetch('/api/analytics/visit', { method: 'POST' }).catch(console.error)
   }, [])
 
-  // 2) Cart-count polling (existing)
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -59,7 +56,7 @@ function Layout({ children }) {
       } else {
         fetch('/api/products/release', {
           method: 'POST',
-          headers: { 'Content-Type':'application/json' },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: item.id })
         }).catch(console.error)
       }
@@ -71,7 +68,7 @@ function Layout({ children }) {
     }
 
     const total = Array.isArray(cart)
-      ? cart.reduce((s, i) => s + (i.quantity||0), 0)
+      ? cart.reduce((s, i) => s + (i.quantity || 0), 0)
       : 0
 
     setCartCount(total)
@@ -91,9 +88,22 @@ function Layout({ children }) {
         <div className="container-fluid">
           {!isAdminRoute && (
             <Link href="/" legacyBehavior>
-              <a className="navbar-brand text-white fw-bold">EfarmerKE</a>
+              <a className="navbar-brand text-white fw-bold d-inline-flex align-items-center">
+                <span>EfarmerKE</span>
+                {/* tiny logo placed AFTER the name */}
+                <span className="ms-2 d-inline-flex align-items-center">
+                  <Image
+                    src={asset('/logo.png')}
+                    alt="EfarmerKE Logo"
+                    width={20}
+                    height={20}
+                    priority
+                  />
+                </span>
+              </a>
             </Link>
           )}
+
           <div className="ms-auto d-flex align-items-center">
             {user ? (
               <>
@@ -109,9 +119,7 @@ function Layout({ children }) {
                   </a>
                 </Link>
                 <Link href="/orders" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">
-                    My Orders
-                  </a>
+                  <a className="btn btn-outline-light me-2">My Orders</a>
                 </Link>
                 <button className="btn btn-outline-danger" onClick={signOut}>
                   Sign Out
