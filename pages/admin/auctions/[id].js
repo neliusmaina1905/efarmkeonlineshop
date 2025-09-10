@@ -20,8 +20,32 @@ export default function AdminAuctionDetail({ auction, products }) {
   const [msg, setMsg]               = useState(null)
   const [err, setErr]               = useState(null)
 
-  // NEW: track button busy per-product when toggling archive
+  // NEW: per-product busy when toggling archive
   const [busyId, setBusyId] = useState(null)
+
+  // NEW: external marketplace link state
+  const [ext, setExt] = useState({
+    externalLink: auction.externalLink || '',
+    externalLinkLabel: auction.externalLinkLabel || 'View Products'
+  })
+  const [savingExt, setSavingExt] = useState(false)
+
+  async function saveExternalLink() {
+    setSavingExt(true); setErr(null); setMsg(null)
+    try {
+      const res = await fetch(`/api/auctions/${auction._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ext),
+      })
+      if (!res.ok) throw new Error(await res.text() || 'Failed to save link')
+      setMsg('Marketplace link saved.')
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setSavingExt(false)
+    }
+  }
 
   const onChange = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }))
   const onImages = e => setImageFiles(Array.from(e.target.files || []))
@@ -63,16 +87,13 @@ export default function AdminAuctionDetail({ auction, products }) {
             price: Number(form.price),
             quantity: Number(form.quantity),
             images, ...(video ? { video } : {}),
-            source: 'auction',       // keep it in auction scope
+            source: 'auction',
           }),
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Update failed')
 
-        setList(prev => prev.map(p => p._id === editingId ? {
-          ...p,
-          ...data, // API returns updated fields
-        } : p))
+        setList(prev => prev.map(p => p._id === editingId ? { ...p, ...data } : p))
         setMsg('Goat updated.')
         resetForm()
       } else {
@@ -115,7 +136,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // REPLACED: single-purpose archive with a toggle
+  // Archive / Unarchive toggle
   async function toggleArchive(prod) {
     try {
       setBusyId(prod._id)
@@ -123,13 +144,12 @@ export default function AdminAuctionDetail({ auction, products }) {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sold: !prod.sold,        // flip current state
-          source: 'auction',       // keep it scoped to auction
+          sold: !prod.sold,
+          source: 'auction',
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to update')
-      // reflect change locally
       setList(prev => prev.map(p => p._id === prod._id ? { ...p, sold: data.sold } : p))
       setMsg(!prod.sold ? 'Goat archived.' : 'Goat unarchived.')
     } catch (e) {
@@ -166,10 +186,58 @@ export default function AdminAuctionDetail({ auction, products }) {
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
 
-        <section className="mt-4 mb-5">
-          <h5 className="mb-3">{editingId ? 'Edit Goat in this Auction' : 'Add a Goat to this Auction'}</h5>
+        {/* External marketplace link */}
+        <section className="mb-4">
+          <h5 className="mb-2">External Marketplace Link</h5>
           {msg && <div className="alert alert-success">{msg}</div>}
           {err && <div className="alert alert-danger">{err}</div>}
+          <div className="row g-3">
+            <div className="col-md-8">
+              <label className="form-label">URL</label>
+              <input
+                type="url"
+                className="form-control"
+                placeholder="https://example.com/products?auction=123"
+                value={ext.externalLink}
+                onChange={e => setExt(s => ({ ...s, externalLink: e.target.value }))}
+              />
+            </div>
+            <div className="col-md-4">
+              <label className="form-label">Button Text</label>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="View Products"
+                value={ext.externalLinkLabel}
+                onChange={e => setExt(s => ({ ...s, externalLinkLabel: e.target.value }))}
+              />
+            </div>
+            <div className="col-12">
+              <button
+                type="button"
+                className="btn btn-warning"
+                onClick={saveExternalLink}
+                disabled={savingExt}
+              >
+                {savingExt ? 'Saving…' : 'Save Link'}
+              </button>
+              {(ext.externalLink || auction.externalLink) && (
+                <a
+                  href={ext.externalLink || auction.externalLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline-secondary ms-2"
+                >
+                  Open current
+                </a>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Add/Edit goat form */}
+        <section className="mt-4 mb-5">
+          <h5 className="mb-3">{editingId ? 'Edit Goat in this Auction' : 'Add a Goat to this Auction'}</h5>
 
           <form onSubmit={handleSubmit} className="row g-3" encType="multipart/form-data">
             <div className="col-md-6">
@@ -239,8 +307,6 @@ export default function AdminAuctionDetail({ auction, products }) {
                 </div>
                 <div className="btn-group">
                   <button className="btn btn-sm btn-outline-primary" onClick={() => startEdit(p)}>Edit</button>
-
-                  {/* NEW: Archive / Unarchive toggle */}
                   <button
                     className="btn btn-sm btn-outline-secondary"
                     disabled={busyId === p._id}
@@ -249,7 +315,6 @@ export default function AdminAuctionDetail({ auction, products }) {
                   >
                     {busyId === p._id ? 'Saving…' : toggleLabel}
                   </button>
-
                   <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(p._id)}>Delete</button>
                 </div>
               </li>
@@ -291,6 +356,10 @@ export async function getServerSideProps({ params }) {
         location: aDoc.location || '',
         startTime: aDoc.startTime?.toISOString?.() ?? null,
         endTime: aDoc.endTime?.toISOString?.() ?? null,
+
+        // NEW: pass external link + label
+        externalLink: aDoc.externalLink || '',
+        externalLinkLabel: aDoc.externalLinkLabel || '',
       },
       products,
     }
