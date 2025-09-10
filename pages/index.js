@@ -74,11 +74,12 @@ export default function Home() {
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-color: #001f3f;        /* fallback */
-          /* 📸 “Zoomed out” look: show more of the image */
-          background-size: 100% auto;        /* less crop than 'cover' */
-          background-position: center top;
+          background-color: #001f3f;      /* fallback behind the image */
+          background-size: contain;        /* 👈 zoomed-out: show whole image */
+          /* Alternative if you want it to still fill but be a bit less cropped:
+             background-size: 120% auto; */
           background-repeat: no-repeat;
+          background-position: center top;
         }
 
         .overlay {
@@ -108,11 +109,11 @@ export default function Home() {
         .call-icon { left: 1rem; }
         .whatsapp-icon { right: 1rem; color: #25d366; }
 
+        /* On very small screens, revert to cover to avoid empty bands */
         @media (max-width: 576px) {
           .display-4 { font-size: 1.75rem; }
           .lead { font-size: 1rem; }
           .btn-lg { font-size: 1rem; line-height: 1.4; }
-          /* On very small screens, keep a bit more crop to avoid letterboxing */
           .hero-section { background-size: cover; background-position: center; }
         }
       `}</style>
