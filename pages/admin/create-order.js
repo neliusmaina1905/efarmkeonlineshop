@@ -25,7 +25,9 @@ export default function AdminCreateOrder() {
   const [selected, setSelected] = useState([])
   const [isAuction, setIsAuction] = useState(false)
   const [county, setCounty] = useState('')
-  const [customer, setCustomer] = useState({ name: '', phone: '', town: '', constituency: '', ward: '' })
+  const [customer, setCustomer] = useState({
+    name: '', phone: '', town: '', constituency: '', ward: ''
+  })
   const [toast, setToast] = useState('')
   const [creating, setCreating] = useState(false)
   const [paymentLink, setPaymentLink] = useState('')
@@ -180,6 +182,7 @@ export default function AdminCreateOrder() {
     if (!selected.length) return showToast('Add at least one product.')
     if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
     if (!county) return showToast('Select the delivery county.')
+    if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
     if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
 
     setCreating(true)
@@ -217,6 +220,7 @@ export default function AdminCreateOrder() {
     if (!selected.length) return showToast('Add at least one product.')
     if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
     if (!county) return showToast('Select the delivery county.')
+    if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
     if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
 
     setCreating(true)
@@ -251,11 +255,13 @@ export default function AdminCreateOrder() {
           status: 'pending',
           placedAt: new Date().toISOString(),
           source: isAuction ? 'auction' : 'catalog',
-          paymentMethod:'mpesa',
+          paymentMethod: 'mpesa',
           transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
         })
       })
-      if (!create.ok) throw new Error('Order create failed')
+      const createJson = await create.json().catch(() => ({}))
+      if (!create.ok) throw new Error(createJson?.error || 'Order create failed')
+
       showToast('STK push sent to customer phone.')
     } catch (e) {
       showToast(e.message)
@@ -466,6 +472,7 @@ export default function AdminCreateOrder() {
             <div className="card">
               <div className="card-body">
                 <h5 className="mb-3">Customer & Delivery</h5>
+
                 <div className="mb-2">
                   <label className="form-label">Full Name</label>
                   <input
@@ -474,6 +481,7 @@ export default function AdminCreateOrder() {
                     onChange={e => setCustomer(c => ({ ...c, name: e.target.value }))}
                   />
                 </div>
+
                 <div className="mb-2">
                   <label className="form-label">Phone (M-Pesa)</label>
                   <input
@@ -483,6 +491,7 @@ export default function AdminCreateOrder() {
                     onChange={e => setCustomer(c => ({ ...c, phone: e.target.value }))}
                   />
                 </div>
+
                 <div className="mb-2">
                   <label className="form-label">Town (optional)</label>
                   <input
@@ -492,17 +501,41 @@ export default function AdminCreateOrder() {
                   />
                 </div>
 
+                {/* ✅ NEW: Constituency & Ward (required by backend) */}
+                <div className="mb-2">
+                  <label className="form-label">Constituency</label>
+                  <input
+                    className="form-control"
+                    value={customer.constituency}
+                    onChange={e => setCustomer(c => ({ ...c, constituency: e.target.value }))}
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label">Ward</label>
+                  <input
+                    className="form-control"
+                    value={customer.ward}
+                    onChange={e => setCustomer(c => ({ ...c, ward: e.target.value }))}
+                  />
+                </div>
+
                 <div className="d-flex gap-2 mt-3">
                   <button
                     className="btn btn-outline-primary"
-                    disabled={!selected.length || creating || !county || minNotMet}
+                    disabled={
+                      !selected.length || creating || !county || minNotMet ||
+                      !customer.constituency || !customer.ward
+                    }
                     onClick={createPaymentLink}
                   >
                     Generate Payment Link
                   </button>
                   <button
                     className="btn btn-success"
-                    disabled={!selected.length || creating || !county || minNotMet}
+                    disabled={
+                      !selected.length || creating || !county || minNotMet ||
+                      !customer.constituency || !customer.ward
+                    }
                     onClick={sendStkPush}
                   >
                     Send STK Prompt
