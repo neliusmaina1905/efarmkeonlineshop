@@ -1,6 +1,6 @@
 // pages/api/orders/index.js
 import dbConnect from '../../../lib/mongodb'
-import Order      from '../../../models/Order'
+import Order from '../../../models/Order'
 
 export default async function handler(req, res) {
   await dbConnect()
@@ -33,7 +33,11 @@ export default async function handler(req, res) {
           placedAt,
           total,
           paid,
-          balance
+          balance,
+          // capture optional extras you send from the UI
+          source,
+          paymentMethod,
+          transportMeta,
         } = body
 
         // basic validations
@@ -43,30 +47,44 @@ export default async function handler(req, res) {
         if (typeof total !== 'number' || typeof balance !== 'number') {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
-        if (!county || !constituency || !ward || !town) {
-          return res.status(400).json({ error: 'Missing address parts' })
+        // Only county & town are mandatory; allow empty constituency/ward
+        if (!county || !town) {
+          return res.status(400).json({ error: 'County and town are required' })
+        }
+        if (!Array.isArray(cart) || cart.length === 0) {
+          return res.status(400).json({ error: 'Cart must contain at least one item' })
         }
 
-        // compose a single address string
-        const address = `${town}, ${ward}, ${constituency}, ${county}`
+        // normalize/trim optionals
+        const cs = (constituency || '').trim()
+        const wd = (ward || '').trim()
+        const tw = (town || '').trim()
+
+        // compose a single address string (skip blanks cleanly)
+        const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
         const orderData = {
           customerName,
           phone,
           address,
           county,
-          constituency,
-          ward,
-          town,
+          constituency: cs,
+          ward: wd,
+          town: tw,
           cart,
           tracking,
-          status,
+          status: status || 'pending',
           placedAt: placedAt ? new Date(placedAt) : new Date(),
           total,
           paid,
-          balance
+          balance,
         }
+
+        // persist optional fields if provided
         if (user) orderData.user = user
+        if (source) orderData.source = source
+        if (paymentMethod) orderData.paymentMethod = paymentMethod
+        if (transportMeta) orderData.transportMeta = transportMeta
 
         const order = await Order.create(orderData)
         return res.status(201).json(order)
