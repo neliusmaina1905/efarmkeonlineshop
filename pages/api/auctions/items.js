@@ -2,57 +2,71 @@
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
+import mongoose from 'mongoose'
+
+function toObjectId(x) {
+  try { return new mongoose.Types.ObjectId(x) } catch { return null }
+}
+function strip(p) {
+  return {
+    _id: p._id,
+    name: p.name || p.title || 'Goat',
+    price: Number(p.price || 0),
+    quantity: Number.isFinite(p.quantity) ? p.quantity
+          : Number.isFinite(p.stock) ? p.stock
+          : Number.isFinite(p.available) ? p.available : 0,
+    images: p.images || p.photos || [],
+    gender: p.gender || '',
+    ageRange: p.ageRange || p.age || '',
+    sold: !!p.sold,
+    source: 'auction' // force-tag for the admin picker
+  }
+}
 
 export default async function handler(req, res) {
-  try {
-    await dbConnect()
-    const now = new Date()
+  await dbConnect()
+  const { auctionId, active } = req.query
+  const now = new Date()
 
-    // Find the CURRENT or NEXT upcoming auction
-    const auction = await Auction.findOne({
+  // 1) Pick the auction: explicit id > active
+  let auction = null
+  if (auctionId) {
+    auction = await Auction.findById(auctionId).lean()
+  } else if (active) {
+    auction = await Auction.findOne({
+      isPublished: { $ne: false },
       $or: [
-        { startTime: { $lte: now }, endTime: { $gte: now } }, // currently active
-        { startTime: { $gte: now } }                           // next upcoming
-      ],
-      isPublished: { $ne: false }
-    })
-      .sort({ startTime: 1 })
-      .lean()
-
-    if (!auction) {
-      return res.status(200).json({ items: [], note: 'No active auctions found' })
-    }
-
-    // Fetch goats linked to this auction
-    let products = []
-    if (auction.items?.length) {
-      products = await Product.find({
-        _id: { $in: auction.items },
-        sold: { $ne: true },
-      }).lean()
-    } else {
-      // fallback: any product explicitly marked as auction
-      products = await Product.find({
-        source: 'auction',
-        sold: { $ne: true },
-      }).lean()
-    }
-
-    // Format for frontend
-    const items = products.map((p) => ({
-      _id: p._id.toString(),
-      name: p.name || p.title || 'Goat',
-      price: Number(p.price || 0),
-      quantity: p.quantity || 0,
-      gender: p.gender || '',
-      ageRange: p.ageRange || '',
-      images: p.images || [],
-      source: 'auction',
-    }))
-
-    return res.status(200).json({ auctionId: auction._id, items })
-  } catch (err) {
-    console.error('Error fetching auction items:', err)
-    return res.status(500).json({ items: [] })
+        { startTime: { $lte: now }, endTime: { $gte: now } }, // live
+        { startTime: { $gte: now } }                          // next upcoming
+      ]
+    }).sort({ startTime: 1 }).lean()
   }
+
+  if (!auction) {
+    return res.status(200).json({ items: [], note: 'No active/selected auction' })
+  }
+
+  // 2) If auction has specific items, use them (ignore product.source)
+  let products = []
+  const ids = Array.isArray(auction.items) ? auction.items.map(toObjectId).filter(Boolean) : []
+  if (ids.length) {
+    products = await Product.find({ _id: { $in: ids }, sold: { $ne: true }, archived: { $ne: true } }).lean()
+    return res.status(200).json({ auctionId: auction._id, items: products.map(strip) })
+  }
+
+  // 3) Linked-to-catalog auctions: pull goats from the marketplace
+  //    🔧 Tune this filter to your schema (category/tag/collection)
+  products = await Product.find({
+    sold: { $ne: true },
+    archived: { $ne: true },
+    // Example optional filters if you have them:
+    // category: 'Goats',
+    // type: 'goat',
+    // visibility: 'public',
+  })
+  .sort({ createdAt: -1 })
+  .limit(200)
+  .lean()
+
+  return res.status(200).json({ auctionId: auction._id, items: products.map(strip) })
 }
