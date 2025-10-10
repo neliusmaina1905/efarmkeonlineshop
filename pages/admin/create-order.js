@@ -30,10 +30,10 @@ export default function AdminCreateOrder() {
   const [creating, setCreating] = useState(false)
   const [paymentLink, setPaymentLink] = useState('')
 
-  // ✅ Simplified fetcher for auction goats
+  // ✅ Updated: Fetch goats from the currently active auction
   async function fetchAuctionItems() {
     try {
-      const res = await fetch(`/api/auctions/items?ts=${Date.now()}`)
+      const res = await fetch(`/api/auctions/items?active=1&ts=${Date.now()}`)
       if (!res.ok) return []
       const json = await res.json()
       if (Array.isArray(json)) return json
@@ -45,6 +45,7 @@ export default function AdminCreateOrder() {
     }
   }
 
+  // Regular marketplace fetcher
   async function fetchMarketProducts() {
     try {
       const res = await fetch(`/api/products?ts=${Date.now()}`)
@@ -56,6 +57,7 @@ export default function AdminCreateOrder() {
     }
   }
 
+  // Load products based on mode (auction vs catalog)
   useEffect(() => {
     (async () => {
       setLoading(true)
@@ -63,7 +65,7 @@ export default function AdminCreateOrder() {
       try {
         const raw = isAuction ? await fetchAuctionItems() : await fetchMarketProducts()
 
-        // Normalize
+        // Normalize product data
         const normalized = (Array.isArray(raw) ? raw : []).map(p => {
           const id = p._id || p.id
           const qty =
@@ -86,7 +88,7 @@ export default function AdminCreateOrder() {
           }
         })
 
-        // Filter out held/sold items
+        // Filter out invalid/held/sold entries
         const now = Date.now()
         const filtered = normalized.filter(p => {
           const notHeld = !p.reservedUntil || new Date(p.reservedUntil).getTime() <= now
@@ -95,7 +97,7 @@ export default function AdminCreateOrder() {
 
         setAllProducts(filtered)
         if (isAuction && filtered.length === 0) {
-          setLoadNote('No auction items found. If goats exist in an auction, ensure /api/auctions/items returns them.')
+          setLoadNote('No auction items found. Ensure /api/auctions/items returns active auction goats.')
         }
       } finally {
         setLoading(false)
@@ -114,10 +116,7 @@ export default function AdminCreateOrder() {
   }, [allProducts, isAuction])
 
   const addToSelection = (p) => {
-    if (!county) {
-      showToast('Select the customer’s delivery county first.')
-      return
-    }
+    if (!county) return showToast('Select the customer’s delivery county first.')
     setSelected(prev => {
       if (prev.find(i => i.id === p._id)) return prev
       return [...prev, {
@@ -334,8 +333,7 @@ export default function AdminCreateOrder() {
             </div>
           </div>
 
-          {/* Right: selected items & checkout */}
-          {/* ... (unchanged from your current version) ... */}
+          {/* Right side (Selected Items + Customer Details) remains unchanged */}
         </div>
       </main>
 
