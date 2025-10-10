@@ -3,10 +3,6 @@ import dbConnect from '../../../../lib/mongodb'
 import Order     from '../../../../models/Order'
 import Product   from '../../../../models/Product'
 
-export const config = {
-  api: { bodyParser: { sizeLimit: '1mb' } }
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
@@ -14,104 +10,81 @@ export default async function handler(req, res) {
   }
 
   try {
-    const stk = req.body?.Body?.stkCallback
-    if (!stk) {
-      console.warn('❗ Missing stkCallback in payload:', req.body)
-      // Still ACK to avoid retries; but signal failure
-      return res.status(200).json({ ResultCode: 1, ResultDesc: 'Bad payload' })
+    const cb = req.body?.Body?.stkCallback
+    if (!cb) {
+      console.warn('No stkCallback in payload:', req.body)
+      return res.status(400).end('Bad Request')
     }
 
-    const {
-      CheckoutRequestID,
-      ResultCode,
-      ResultDesc,
-      CallbackMetadata
-    } = stk
+    const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
 
-    // Flatten metadata items -> { Amount, MpesaReceiptNumber, PhoneNumber, TransactionDate, ... }
-    const meta = Object.fromEntries(
-      (CallbackMetadata?.Item || []).map(i => [i.Name, i.Value])
-    )
-
-    const amount  = Number(meta.Amount || 0)
-    const receipt = meta.MpesaReceiptNumber || ''
-    const phone   = String(meta.PhoneNumber || '')
-    const paidAt  = meta.TransactionDate
-      ? new Date(
-          String(meta.TransactionDate).replace(
-            /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
-            '$1-$2-$3T$4:$5:$6'
-          )
-        )
-      : new Date()
+    // Flatten metadata -> { Amount, MpesaReceiptNumber, PhoneNumber, ... }
+    const meta = (CallbackMetadata?.Item || []).reduce((acc, it) => {
+      acc[it.Name] = it.Value
+      return acc
+    }, {})
 
     await dbConnect()
 
-    // Find the order created when STK was initiated
-    const order = await Order.findOne({ tracking: CheckoutRequestID })
+    // Find order by tracking (we saved CheckoutRequestID as `tracking`)
+    let order = await Order.findOne({ tracking: CheckoutRequestID })
     if (!order) {
-      console.warn('⚠️ Order not found for tracking:', CheckoutRequestID)
-      return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK (no matching order)' })
+      console.warn('Order not found for tracking:', CheckoutRequestID)
+      // ACK anyway so Daraja doesn’t retry forever
+      return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // Keep a small mpesa sub-doc for traceability
-    order.mpesa = {
-      ...(order.mpesa || {}),
-      lastResultCode: Number(ResultCode),
-      lastResultDesc: ResultDesc,
-      lastReceipt: receipt,
-      lastPhone: phone,
-      lastAmount: amount,
-      lastAt: paidAt
-    }
-
-    if (Number(ResultCode) === 0) {
-      // Payment success -> add to paid, recompute balance
-      const priorPaid  = Number(order.paid || 0)
-      const newPaid    = priorPaid + amount
-      const total      = Number(order.total || 0)
-      const newBalance = Math.max(0, total - newPaid)
-
-      order.paid    = newPaid
-      order.balance = newBalance
-      order.status  = newBalance === 0 ? 'paid' : 'partial'
-      order.paymentMethod = 'mpesa'
-
-      // Append payment record (create the array if missing)
-      order.payments = Array.isArray(order.payments) ? order.payments : []
-      order.payments.push({
-        method: 'mpesa',
-        amount,
-        receipt,
-        phone,
-        at: paidAt
-      })
-
-      // If fully paid, mark items as sold
-      if (newBalance === 0 && Array.isArray(order.cart)) {
-        await Promise.all(
-          order.cart.map(item =>
-            // Some carts store id, some _id—normalize:
-            Product.findByIdAndUpdate(item.id || item._id, {
-              sold: true,
-              reservedUntil: null
-            }).catch(() => null)
-          )
-        )
-      }
-
-      await order.save()
-    } else {
-      // Failed/cancelled payment; do not mark as sold
+    if (ResultCode !== 0) {
+      // Payment failed
       order.status = 'failed'
+      order.failedReason = ResultDesc || 'STK failed'
       await order.save()
+      return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // ACK Daraja (must be 200 with ResultCode 0 for success)
-    return res.status(200).json({ ResultCode: 0, ResultDesc: 'Success' })
+    // ---- Success path ----
+    const amount = Number(meta.Amount || 0)
+    const receipt = meta.MpesaReceiptNumber
+
+    // Idempotency: if receipt already applied, do nothing
+    // (Optional: keep a receipts array on the order; here we use a simple guard)
+    if (order.receipt && order.receipt === receipt) {
+      return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
+    }
+
+    // Add payment and recompute balance
+    order.paid = Number(order.paid || 0) + amount
+    const total = Number(order.total || 0)
+    order.balance = Math.max(0, total - order.paid)
+
+    // Mark timestamps / receipt
+    order.paidAt = new Date()
+    order.receipt = receipt
+
+    // If fully paid (or overpaid), set status=paid
+    if (order.paid >= total) {
+      order.status = 'paid'
+    }
+
+    await order.save()
+
+    // If fully paid, mark products as sold and release holds
+    if (order.status === 'paid' && Array.isArray(order.cart) && order.cart.length) {
+      await Promise.all(
+        order.cart.map((item) =>
+          Product.findByIdAndUpdate(item.id, {
+            sold: true,
+            reservedUntil: null,
+          })
+        )
+      )
+    }
+
+    // Always ACK Safaricom with HTTP 200
+    return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   } catch (err) {
-    console.error('MPESA CALLBACK ERROR:', err)
-    // ACK anyway so Daraja doesn’t retry forever
-    return res.status(200).json({ ResultCode: 1, ResultDesc: 'Server error' })
+    console.error('Callback handler error:', err)
+    // Still ACK; Daraja treats 200 as received and won’t spam retries
+    return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   }
 }
