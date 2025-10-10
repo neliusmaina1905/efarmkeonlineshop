@@ -30,7 +30,7 @@ export default function AdminCreateOrder() {
   const [creating, setCreating] = useState(false)
   const [paymentLink, setPaymentLink] = useState('')
 
-  // ✅ Updated: Fetch goats from the currently active auction
+  // ✅ Fetch goats from the currently active (or next upcoming) auction
   async function fetchAuctionItems() {
     try {
       const res = await fetch(`/api/auctions/items?active=1&ts=${Date.now()}`)
@@ -45,7 +45,6 @@ export default function AdminCreateOrder() {
     }
   }
 
-  // Regular marketplace fetcher
   async function fetchMarketProducts() {
     try {
       const res = await fetch(`/api/products?ts=${Date.now()}`)
@@ -57,7 +56,6 @@ export default function AdminCreateOrder() {
     }
   }
 
-  // Load products based on mode (auction vs catalog)
   useEffect(() => {
     (async () => {
       setLoading(true)
@@ -65,7 +63,7 @@ export default function AdminCreateOrder() {
       try {
         const raw = isAuction ? await fetchAuctionItems() : await fetchMarketProducts()
 
-        // Normalize product data
+        // Normalize incoming shape
         const normalized = (Array.isArray(raw) ? raw : []).map(p => {
           const id = p._id || p.id
           const qty =
@@ -83,12 +81,12 @@ export default function AdminCreateOrder() {
             ageRange: p.ageRange || p.age || '',
             reservedUntil: p.reservedUntil || null,
             sold: !!p.sold,
-            // ✅ Always tag as "auction" when in auction mode
+            // ✅ Force-tag as "auction" when auction mode is ON so it shows in the left list
             source: isAuction ? 'auction' : (p.source || 'catalog')
           }
         })
 
-        // Filter out invalid/held/sold entries
+        // Filter out held/sold/invalid items
         const now = Date.now()
         const filtered = normalized.filter(p => {
           const notHeld = !p.reservedUntil || new Date(p.reservedUntil).getTime() <= now
@@ -104,6 +102,7 @@ export default function AdminCreateOrder() {
       }
     })()
 
+    // Restore last-used county
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(COUNTY_KEY) || ''
       if (saved) setCounty(saved)
@@ -115,8 +114,16 @@ export default function AdminCreateOrder() {
     return allProducts.filter(p => (p.source === srcWanted))
   }, [allProducts, isAuction])
 
+  const showToast = (m) => {
+    setToast(m)
+    setTimeout(() => setToast(''), 3000)
+  }
+
   const addToSelection = (p) => {
-    if (!county) return showToast('Select the customer’s delivery county first.')
+    if (!county) {
+      showToast('Select the customer’s delivery county first.')
+      return
+    }
     setSelected(prev => {
       if (prev.find(i => i.id === p._id)) return prev
       return [...prev, {
@@ -155,6 +162,10 @@ export default function AdminCreateOrder() {
   const minRequired = useMemo(() => (hops === 0 ? 1 : 25), [hops])
   const lorries = useMemo(() => (hops >= 4 ? Math.ceil(totalQty / LORRY_CAP) : 0), [hops, totalQty])
 
+  // Transport rules:
+  // - 0 hops: 300/goat (min 1)
+  // - 1–3 hops: 300/goat (min 25)
+  // - 4+ hops: 40,000 per 100 goats (ceil) (min 25)
   const transportCost = useMemo(() => {
     if (!selected.length || !county) return 0
     if (hops <= 3) return PER_GOAT * totalQty
@@ -164,11 +175,6 @@ export default function AdminCreateOrder() {
   const grandTotal = itemsTotal + transportCost
   const depositAmount = isAuction ? grandTotal : Math.round(grandTotal * 0.5)
   const minNotMet = selected.length > 0 && totalQty < minRequired
-
-  const showToast = (m) => {
-    setToast(m)
-    setTimeout(() => setToast(''), 3000)
-  }
 
   const createPaymentLink = async () => {
     if (!selected.length) return showToast('Add at least one product.')
@@ -215,6 +221,7 @@ export default function AdminCreateOrder() {
 
     setCreating(true)
     try {
+      // 1) Initiate STK with depositAmount
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
@@ -224,6 +231,7 @@ export default function AdminCreateOrder() {
       const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0') throw new Error('STK Push failed')
 
+      // 2) Create the order record
       const create = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
@@ -258,10 +266,15 @@ export default function AdminCreateOrder() {
 
   return (
     <>
-      <Head><title>Create Order • Admin • EfarmerKE</title></Head>
+      <Head>
+        <title>Create Order • Admin • EfarmerKE</title>
+      </Head>
+
       <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
-          <Link href="/admin" className="navbar-brand text-white">← Back to Admin</Link>
+          <Link href="/admin" className="navbar-brand text-white">
+            ← Back to Admin
+          </Link>
         </div>
       </nav>
 
@@ -281,9 +294,14 @@ export default function AdminCreateOrder() {
                       type="checkbox"
                       id="isAuction"
                       checked={isAuction}
-                      onChange={e => { setIsAuction(e.target.checked); setSelected([]); }}
+                      onChange={e => {
+                        setIsAuction(e.target.checked)
+                        setSelected([])
+                      }}
                     />
-                    <label className="form-check-label" htmlFor="isAuction">Auction order</label>
+                    <label className="form-check-label" htmlFor="isAuction">
+                      Auction order
+                    </label>
                   </div>
                 </div>
 
@@ -292,9 +310,14 @@ export default function AdminCreateOrder() {
                   {isAuction && <span>(county required for transport)</span>}
                 </div>
 
+                {/* County must be selected before Add */}
                 <div className="mb-3">
                   <label className="form-label">County (delivery)</label>
-                  <select className="form-select" value={county} onChange={e => setCounty(e.target.value)}>
+                  <select
+                    className="form-select"
+                    value={county}
+                    onChange={e => setCounty(e.target.value)}
+                  >
                     <option value="">-- Select County --</option>
                     {COUNTIES.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
@@ -303,29 +326,74 @@ export default function AdminCreateOrder() {
                 {county && (
                   <div className="alert alert-info">
                     <strong>Delivery via {HUB_NAME}.</strong>{' '}
-                    {hops === 0 && <>0 hops: Transport <strong>KSh {PER_GOAT.toLocaleString()}</strong> per goat, minimum <strong>1</strong>.</>}
-                    {hops >= 1 && hops <= 3 && <>{hops} hop{hops > 1 ? 's' : ''}: Transport <strong>KSh {PER_GOAT.toLocaleString()}</strong> per goat, minimum <strong>25</strong>.</>}
-                    {hops >= 4 && <>{hops} hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (ceil), minimum <strong>25</strong>. Lorries needed: <strong>{lorries}</strong>.</>}
+                    {hops === 0 && (
+                      <>0 hops: Transport <strong>KSh {PER_GOAT.toLocaleString()}</strong> per goat, minimum <strong>1</strong>.</>
+                    )}
+                    {hops >= 1 && hops <= 3 && (
+                      <>
+                        {hops} hop{hops > 1 ? 's' : ''}: Transport <strong>KSh {PER_GOAT.toLocaleString()}</strong> per goat, minimum <strong>25</strong>.
+                      </>
+                    )}
+                    {hops >= 4 && (
+                      <>
+                        {hops} hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>), minimum <strong>25</strong>.{' '}
+                        Lorries needed: <strong>{lorries}</strong>.
+                      </>
+                    )}
                   </div>
                 )}
 
                 <div style={{ maxHeight: 360, overflow: 'auto' }}>
                   <table className="table table-sm align-middle">
                     <thead>
-                      <tr><th></th><th>Name</th><th>Price</th><th>Stock</th><th></th></tr>
+                      <tr>
+                        <th></th>
+                        <th>Name</th>
+                        <th>Price</th>
+                        <th>Stock</th>
+                        <th></th>
+                      </tr>
                     </thead>
                     <tbody>
-                      {loading && <tr><td colSpan={5}>Loading…</td></tr>}
+                      {loading && (
+                        <tr><td colSpan={5}>Loading…</td></tr>
+                      )}
                       {!loading && visibleProducts.map(p => (
                         <tr key={p._id}>
-                          <td style={{ width: 64 }}>{p.images?.[0] && <img src={p.images[0]} alt={p.name} width={54} height={54} style={{ objectFit:'cover', borderRadius:4 }}/>}</td>
+                          <td style={{ width: 64 }}>
+                            {p.images?.[0] && (
+                              <img
+                                src={p.images[0]}
+                                alt={p.name}
+                                width={54}
+                                height={54}
+                                style={{ objectFit:'cover', borderRadius:4 }}
+                              />
+                            )}
+                          </td>
                           <td>{p.name}</td>
                           <td>KSH {Number(p.price || 0).toLocaleString()}</td>
                           <td>{Number.isFinite(p.quantity) ? p.quantity : '—'}</td>
-                          <td><button className="btn btn-sm btn-outline-primary" onClick={() => addToSelection(p)} disabled={!county}>Add</button></td>
+                          <td>
+                            <button
+                              className="btn btn-sm btn-outline-primary"
+                              onClick={() => addToSelection(p)}
+                              disabled={!county}
+                              title={county ? 'Add' : 'Select county first'}
+                            >
+                              Add
+                            </button>
+                          </td>
                         </tr>
                       ))}
-                      {!loading && visibleProducts.length === 0 && <tr><td colSpan={5}>No products.{loadNote && <div className="small text-muted mt-1">{loadNote}</div>}</td></tr>}
+                      {!loading && visibleProducts.length === 0 && (
+                        <tr>
+                          <td colSpan={5}>
+                            No products.
+                            {loadNote && <div className="small text-muted mt-1">{loadNote}</div>}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -333,7 +401,132 @@ export default function AdminCreateOrder() {
             </div>
           </div>
 
-          {/* Right side (Selected Items + Customer Details) remains unchanged */}
+          {/* Right: cart and customer */}
+          <div className="col-md-5">
+            <div className="card mb-3">
+              <div className="card-body">
+                <h5 className="mb-3">Selected Items</h5>
+                {selected.length === 0 ? (
+                  <p className="text-muted">No items selected.</p>
+                ) : (
+                  <>
+                    <table className="table table-sm">
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th>Qty</th>
+                          <th>Subtotal</th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selected.map(item => (
+                          <tr key={item.id}>
+                            <td>{item.name}</td>
+                            <td>
+                              <div className="d-flex align-items-center">
+                                <button className="btn btn-light btn-sm" onClick={() => changeQty(item.id, -1)}>–</button>
+                                <span className="mx-2">{item.quantity}</span>
+                                <button className="btn btn-light btn-sm" onClick={() => changeQty(item.id, +1)}>+</button>
+                              </div>
+                            </td>
+                            <td>KSH {(Number(item.price||0) * Number(item.quantity||0)).toLocaleString()}</td>
+                            <td>
+                              <button className="btn btn-sm btn-outline-danger" onClick={() => removeItem(item.id)}>✕</button>
+                            </td>
+                          </tr>
+                        ))}
+                        <tr>
+                          <td colSpan={2} className="text-end fw-bold">Transport</td>
+                          <td colSpan={2} className="fw-bold">KSH {transportCost.toLocaleString()}</td>
+                        </tr>
+                        <tr>
+                          <td colSpan={2} className="text-end fs-5 fw-bold">Grand Total</td>
+                          <td colSpan={2} className="fs-5 fw-bold">KSH {grandTotal.toLocaleString()}</td>
+                        </tr>
+                        <tr>
+                          <td colSpan={2} className="text-end">Amount to collect now</td>
+                          <td colSpan={2}>
+                            <strong>KSH {depositAmount.toLocaleString()}</strong>{' '}
+                            {isAuction ? '(full)' : '(50% deposit)'}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    {minNotMet && (
+                      <div className="alert alert-warning mt-2">
+                        Minimum quantity for this route is <strong>{minRequired}</strong> goats.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="card">
+              <div className="card-body">
+                <h5 className="mb-3">Customer & Delivery</h5>
+                <div className="mb-2">
+                  <label className="form-label">Full Name</label>
+                  <input
+                    className="form-control"
+                    value={customer.name}
+                    onChange={e => setCustomer(c => ({ ...c, name: e.target.value }))}
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label">Phone (M-Pesa)</label>
+                  <input
+                    className="form-control"
+                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                    value={customer.phone}
+                    onChange={e => setCustomer(c => ({ ...c, phone: e.target.value }))}
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label">Town (optional)</label>
+                  <input
+                    className="form-control"
+                    value={customer.town}
+                    onChange={e => setCustomer(c => ({ ...c, town: e.target.value }))}
+                  />
+                </div>
+
+                <div className="d-flex gap-2 mt-3">
+                  <button
+                    className="btn btn-outline-primary"
+                    disabled={!selected.length || creating || !county || minNotMet}
+                    onClick={createPaymentLink}
+                  >
+                    Generate Payment Link
+                  </button>
+                  <button
+                    className="btn btn-success"
+                    disabled={!selected.length || creating || !county || minNotMet}
+                    onClick={sendStkPush}
+                  >
+                    Send STK Prompt
+                  </button>
+                </div>
+
+                {paymentLink && (
+                  <div className="alert alert-success mt-3">
+                    Payment link created:{' '}
+                    <a href={paymentLink} target="_blank" rel="noreferrer">{paymentLink}</a>
+                    <div className="mt-2">
+                      <button
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => navigator.clipboard?.writeText(paymentLink)}
+                      >
+                        Copy link
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+          </div>
         </div>
       </main>
 
