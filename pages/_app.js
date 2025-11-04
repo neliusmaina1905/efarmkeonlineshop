@@ -6,20 +6,41 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { useRouter } from 'next/router'
 
-// Stripe
+// It is fine to import Elements; do NOT load Stripe here
 import { Elements } from '@stripe/react-stripe-js'
-import { loadStripe } from '@stripe/stripe-js'
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
 
 function MyApp({ Component, pageProps }) {
-  return (
+  const [stripePromise, setStripePromise] = useState(null) // Promise | null
+
+  // Lazy + guarded Stripe init (only once, only if key exists)
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      try {
+        const { default: getStripe } = await import('@/lib/getStripe')
+        const p = getStripe() // returns Promise or null
+        if (mounted) setStripePromise(p || null)
+      } catch {
+        // If lib not available or any issue, run without Stripe
+        if (mounted) setStripePromise(null)
+      }
+    })()
+    return () => { mounted = false }
+  }, [])
+
+  const appTree = (
     <AuthProvider>
-      <Elements stripe={stripePromise}>
-        <Layout>
-          <Component {...pageProps} />
-        </Layout>
-      </Elements>
+      <Layout>
+        <Component {...pageProps} />
+      </Layout>
     </AuthProvider>
+  )
+
+  // Only wrap with <Elements> when we actually have a Stripe promise
+  return stripePromise ? (
+    <Elements stripe={stripePromise}>{appTree}</Elements>
+  ) : (
+    appTree
   )
 }
 
@@ -29,7 +50,6 @@ function Layout({ children }) {
   const CART_KEY = 'efarmerke_cart'
   const router = useRouter()
 
-  // basePath-safe asset helper (in case you deploy under a subpath)
   const asset = (p) => `${router.basePath || ''}${p}`
 
   useEffect(() => {
@@ -90,7 +110,6 @@ function Layout({ children }) {
             <Link href="/" legacyBehavior>
               <a className="navbar-brand text-white fw-bold d-inline-flex align-items-center">
                 <span>EfarmerKE</span>
-                {/* tiny logo placed AFTER the name */}
                 <span className="ms-2 d-inline-flex align-items-center">
                   <Image
                     src={asset('/logo.png')}
@@ -114,9 +133,7 @@ function Layout({ children }) {
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
                 <Link href="/cart" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">
-                    Cart ({cartCount})
-                  </a>
+                  <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
                 </Link>
                 <Link href="/orders" legacyBehavior>
                   <a className="btn btn-outline-light me-2">My Orders</a>
@@ -132,7 +149,7 @@ function Layout({ children }) {
                     <a className="nav-link text-info me-2">Sign In</a>
                   </Link>
                   <Link href="/signup" legacyBehavior>
-                    <a className="btn btn-success">Sign Up</a>
+                    <a className="btn btn(success">Sign Up</a>
                   </Link>
                 </>
               )
