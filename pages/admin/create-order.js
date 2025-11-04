@@ -291,45 +291,39 @@ export default function AdminCreateOrder() {
 // Cash order creation (robust >= validation)
 // ———————————————————————————
 const createCashOrder = async () => {
-  // basic UI validations (keep these)
-  if (!selected.length) return showToast('Add at least one product.')
-  if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
-  if (!county) return showToast('Select the delivery county.')
-  if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
+  if (!selected.length) return showToast('Add at least one product.');
+  if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.');
+  if (!county) return showToast('Select the delivery county.');
+  if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.');
 
-  // Route minimum is advisory for cash
-  if (selected.length > 0 && totalQty < minRequired) {
-    showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`)
+  // Advisory note only
+  if (totalQty < minRequired) {
+    showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`);
   }
 
-  // ---- FIXED CASH VALIDATION (≥) ----
-  // Parse any style: "13600", "13,600", "KSh 13,600"
-  const rawCash = String(cashNow ?? '').trim()
-  const paidNow = Number(rawCash.replace(/[^\d.-]/g, '')) // strip non-numeric
-  const mustPay = Number(isAuction ? grandTotal : depositAmount)
+  // ——— robust parsing ———
+  const rawCash = String(cashNow ?? '').trim();
+  const paidNow = Number(rawCash.replace(/[^\d.-]/g, ''));     // "13,600" -> 13600
+  const mustPay = Number(isAuction ? grandTotal : depositAmount);
 
-  // Coerce to whole shillings and guard against NaN
-  const paidRounded = Number.isFinite(paidNow) ? Math.round(paidNow) : NaN
-  const mustRounded = Number.isFinite(mustPay) ? Math.round(mustPay) : NaN
+  const paidRounded = Number.isFinite(paidNow) ? Math.round(paidNow) : NaN;
+  const mustRounded = Number.isFinite(mustPay) ? Math.round(mustPay) : NaN;
 
-  // DEBUG: open DevTools and check these if the toast still shows
-  console.debug('[cash]', { rawCash, paidNow, paidRounded, mustPay, mustRounded, grandTotal })
+  console.debug('[cash-check]', { rawCash, paidNow, paidRounded, mustPay, mustRounded });
 
   if (!Number.isFinite(paidRounded) || !Number.isFinite(mustRounded)) {
-    return showToast('Invalid cash amount. Enter numbers only, e.g. 13600.')
+    return showToast('Invalid cash amount. Enter numbers only, e.g. 13600.');
   }
 
-  // ✅ Accept when cash is GREATER THAN OR EQUAL TO required
+  // ✅ allow equal
   if (paidRounded < mustRounded) {
-    return showToast(`Cash must be at least KSh ${mustRounded.toLocaleString()} for this order.`)
+    return showToast(`Cash must be at least KSh ${mustRounded.toLocaleString()} for this order.`);
   }
-  // ---- END FIX ----
 
-  const status =
-    paidRounded >= Math.round(Number(grandTotal) || 0) ? 'paid' :
-    'partial'
+  const totalRounded = Math.round(Number(grandTotal) || 0);
+  const status = paidRounded >= totalRounded ? 'paid' : 'partial';
 
-  setCreating(true)
+  setCreating(true);
   try {
     const res = await fetch('/api/orders', {
       method: 'POST',
@@ -343,10 +337,10 @@ const createCashOrder = async () => {
         ward: customer.ward || '',
         town: customer.town || '',
         cart: selected,
-        total: Number(grandTotal) || 0,
+        total: totalRounded,
         paid: paidRounded,
-        balance: Math.max(0, Math.round((Number(grandTotal) || 0)) - paidRounded),
-        tracking: null,                      // cash has no STK tracking
+        balance: Math.max(0, totalRounded - paidRounded),
+        tracking: null,
         status,
         placedAt: new Date().toISOString(),
         source: isAuction ? 'auction' : 'catalog',
@@ -354,23 +348,23 @@ const createCashOrder = async () => {
         cashMeta: { note: cashNote || '', collectedAt: new Date().toISOString() },
         transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
       })
-    })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(json?.error || 'Order create failed')
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || 'Order create failed');
 
-    setCreatedOrderId(json?.id || json?._id || '')
-    setOrderStatus(status)
-    setOrderPaid(paidRounded)
-    setOrderBalance(Math.max(0, Math.round((Number(grandTotal) || 0)) - paidRounded))
-    setTrackingId('') // no polling for cash
-    showToast(status === 'paid' ? 'Cash received. Order paid.' : 'Cash deposit recorded.')
+    setCreatedOrderId(json?.id || json?._id || '');
+    setOrderStatus(status);
+    setOrderPaid(paidRounded);
+    setOrderBalance(Math.max(0, totalRounded - paidRounded));
+    setTrackingId(''); // no STK polling for cash
+    showToast(status === 'paid' ? 'Cash received. Order paid.' : 'Cash deposit recorded.');
   } catch (e) {
-    console.error('Cash order error:', e)
-    showToast(e.message)
+    console.error('Cash order error:', e);
+    showToast(e.message);
   } finally {
-    setCreating(false)
+    setCreating(false);
   }
-}
+};
   // ———————————————————————————
   // Polling effect for STK
   // ———————————————————————————
