@@ -287,7 +287,7 @@ export default function AdminCreateOrder() {
   }
 
   // ———————————————————————————
-  // Cash order creation (Option A + robust validation)
+  // Cash order creation (Option A + robust >= validation)
   // ———————————————————————————
   const createCashOrder = async () => {
     if (!selected.length) return showToast('Add at least one product.')
@@ -300,21 +300,21 @@ export default function AdminCreateOrder() {
       showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`)
     }
 
-    // >>> FIXED CASH VALIDATION <<<
+    // Parse any style: "13600", "13,600", "KSh 13,600"
     const rawCash = String(cashNow || '').trim()
     const paidNow = Number(rawCash.replace(/[^\d.-]/g, '')) || 0
+
+    // Required: full for auction, deposit for marketplace
     const mustPay = isAuction ? grandTotal : depositAmount
 
+    // Compare as whole shillings (allow equality)
     const paidRounded = Math.round(paidNow)
     const mustRounded = Math.round(mustPay)
 
-    // Debug (optional)
-    console.debug('Cash paid:', paidRounded, 'Required:', mustRounded, 'GrandTotal:', Math.round(grandTotal))
-
+    // Accept when >= ; block only if strictly less than
     if (paidRounded < mustRounded) {
       return showToast(`Cash must be at least KSh ${mustRounded.toLocaleString()} for this order.`)
     }
-    // <<< END FIX >>>
 
     const status =
       paidRounded >= Math.round(grandTotal) ? 'paid' :
