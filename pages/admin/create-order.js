@@ -287,83 +287,90 @@ export default function AdminCreateOrder() {
   }
 
   // ———————————————————————————
-  // Cash order creation (Option A + robust >= validation)
   // ———————————————————————————
-  const createCashOrder = async () => {
-    if (!selected.length) return showToast('Add at least one product.')
-    if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
-    if (!county) return showToast('Select the delivery county.')
-    if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
+// Cash order creation (robust >= validation)
+// ———————————————————————————
+const createCashOrder = async () => {
+  // basic UI validations (keep these)
+  if (!selected.length) return showToast('Add at least one product.')
+  if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
+  if (!county) return showToast('Select the delivery county.')
+  if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
 
-    // Do not block on route minimum — warn instead
-    if (minNotMet) {
-      showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`)
-    }
-
-    // Parse any style: "13600", "13,600", "KSh 13,600"
-    const rawCash = String(cashNow || '').trim()
-    const paidNow = Number(rawCash.replace(/[^\d.-]/g, '')) || 0
-
-    // Required: full for auction, deposit for marketplace
-    const mustPay = isAuction ? grandTotal : depositAmount
-
-    // Compare as whole shillings (allow equality)
-    const paidRounded = Math.round(paidNow)
-    const mustRounded = Math.round(mustPay)
-
-    // Accept when >= ; block only if strictly less than
-    if (paidRounded < mustRounded) {
-      return showToast(`Cash must be at least KSh ${mustRounded.toLocaleString()} for this order.`)
-    }
-
-    const status =
-      paidRounded >= Math.round(grandTotal) ? 'paid' :
-      paidRounded >= mustRounded            ? 'partial' : 'pending'
-
-    setCreating(true)
-    try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type':'application/json' },
-        body: JSON.stringify({
-          user: null,
-          customerName: customer.name,
-          phone: customer.phone,
-          county,
-          constituency: customer.constituency || '',
-          ward: customer.ward || '',
-          town: customer.town || '',
-          cart: selected,
-          total: grandTotal,
-          paid: paidRounded,
-          balance: Math.max(0, Math.round(grandTotal) - paidRounded),
-          tracking: null,
-          status,
-          placedAt: new Date().toISOString(),
-          source: isAuction ? 'auction' : 'catalog',
-          paymentMethod: 'cash',
-          cashMeta: { note: cashNote || '', collectedAt: new Date().toISOString() },
-          transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
-        })
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json?.error || 'Order create failed')
-
-      setCreatedOrderId(json?.id || json?._id || '')
-      setOrderStatus(status)
-      setOrderPaid(paidRounded)
-      setOrderBalance(Math.max(0, Math.round(grandTotal) - paidRounded))
-      setTrackingId('') // no polling for cash
-      showToast(status === 'paid' ? 'Cash received. Order paid.' : 'Cash deposit recorded.')
-      if (typeof window !== 'undefined') localStorage.setItem(COUNTY_KEY, county)
-    } catch (e) {
-      showToast(e.message)
-      console.error('Cash order error:', e)
-    } finally {
-      setCreating(false)
-    }
+  // Route minimum is advisory for cash
+  if (selected.length > 0 && totalQty < minRequired) {
+    showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`)
   }
 
+  // ---- FIXED CASH VALIDATION (≥) ----
+  // Parse any style: "13600", "13,600", "KSh 13,600"
+  const rawCash = String(cashNow ?? '').trim()
+  const paidNow = Number(rawCash.replace(/[^\d.-]/g, '')) // strip non-numeric
+  const mustPay = Number(isAuction ? grandTotal : depositAmount)
+
+  // Coerce to whole shillings and guard against NaN
+  const paidRounded = Number.isFinite(paidNow) ? Math.round(paidNow) : NaN
+  const mustRounded = Number.isFinite(mustPay) ? Math.round(mustPay) : NaN
+
+  // DEBUG: open DevTools and check these if the toast still shows
+  console.debug('[cash]', { rawCash, paidNow, paidRounded, mustPay, mustRounded, grandTotal })
+
+  if (!Number.isFinite(paidRounded) || !Number.isFinite(mustRounded)) {
+    return showToast('Invalid cash amount. Enter numbers only, e.g. 13600.')
+  }
+
+  // ✅ Accept when cash is GREATER THAN OR EQUAL TO required
+  if (paidRounded < mustRounded) {
+    return showToast(`Cash must be at least KSh ${mustRounded.toLocaleString()} for this order.`)
+  }
+  // ---- END FIX ----
+
+  const status =
+    paidRounded >= Math.round(Number(grandTotal) || 0) ? 'paid' :
+    'partial'
+
+  setCreating(true)
+  try {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        user: null,
+        customerName: customer.name,
+        phone: customer.phone,
+        county,
+        constituency: customer.constituency || '',
+        ward: customer.ward || '',
+        town: customer.town || '',
+        cart: selected,
+        total: Number(grandTotal) || 0,
+        paid: paidRounded,
+        balance: Math.max(0, Math.round((Number(grandTotal) || 0)) - paidRounded),
+        tracking: null,                      // cash has no STK tracking
+        status,
+        placedAt: new Date().toISOString(),
+        source: isAuction ? 'auction' : 'catalog',
+        paymentMethod: 'cash',
+        cashMeta: { note: cashNote || '', collectedAt: new Date().toISOString() },
+        transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
+      })
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(json?.error || 'Order create failed')
+
+    setCreatedOrderId(json?.id || json?._id || '')
+    setOrderStatus(status)
+    setOrderPaid(paidRounded)
+    setOrderBalance(Math.max(0, Math.round((Number(grandTotal) || 0)) - paidRounded))
+    setTrackingId('') // no polling for cash
+    showToast(status === 'paid' ? 'Cash received. Order paid.' : 'Cash deposit recorded.')
+  } catch (e) {
+    console.error('Cash order error:', e)
+    showToast(e.message)
+  } finally {
+    setCreating(false)
+  }
+}
   // ———————————————————————————
   // Polling effect for STK
   // ———————————————————————————
