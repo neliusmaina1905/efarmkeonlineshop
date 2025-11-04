@@ -37,7 +37,7 @@ export default function AdminCreateOrder() {
   const [orderBalance, setOrderBalance] = useState(0)
   const pollTimerRef                    = useRef(null)
 
-  // new: payment method state for cash flow
+  // new: payment method and cash inputs
   const [paymentMethod, setPaymentMethod] = useState('mpesa') // mpesa | link | cash
   const [cashNow, setCashNow]             = useState('')
   const [cashNote, setCashNote]           = useState('')
@@ -287,14 +287,18 @@ export default function AdminCreateOrder() {
   }
 
   // ———————————————————————————
-  // Cash order creation (new)
+  // Cash order creation (Option A: always clickable)
   // ———————————————————————————
   const createCashOrder = async () => {
     if (!selected.length) return showToast('Add at least one product.')
     if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
     if (!county) return showToast('Select the delivery county.')
     if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
-    if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
+
+    // Do not block on route minimum — warn instead
+    if (minNotMet) {
+      showToast(`Below route minimum (${minRequired}). Order will be pooled for transport.`)
+    }
 
     const paidNow = Math.max(0, Number(cashNow || 0))
     const mustPay = isAuction ? grandTotal : depositAmount
@@ -344,6 +348,7 @@ export default function AdminCreateOrder() {
       if (typeof window !== 'undefined') localStorage.setItem(COUNTY_KEY, county)
     } catch (e) {
       showToast(e.message)
+      console.error('Cash order error:', e)
     } finally {
       setCreating(false)
     }
@@ -369,11 +374,11 @@ export default function AdminCreateOrder() {
           clearInterval(pollTimerRef.current)
           pollTimerRef.current = null
 
-          if (data.status === 'paid')      showToast('Payment received. Order fully paid.')
+          if (data.status === 'paid')         showToast('Payment received. Order fully paid.')
           else if (data.status === 'partial') showToast('Deposit received. Balance remaining.')
           else if (data.status === 'failed' || data.status === 'cancelled') showToast('Payment failed or was cancelled.')
         }
-      } catch { }
+      } catch { /* ignore transient */ }
     }
 
     if (pollTimerRef.current) {
@@ -562,7 +567,7 @@ export default function AdminCreateOrder() {
 
             <div className="card">
               <div className="card-body">
-                <h5 className="mb-3">Customer and Delivery</h5>
+                <h5 className="mb-3">Customer & Delivery</h5>
 
                 {/* live payment banner (for STK) */}
                 {trackingId && (
@@ -641,7 +646,7 @@ export default function AdminCreateOrder() {
                   />
                 </div>
 
-                {/* Payment method */}
+                {/* Payment method + cash fields */}
                 <hr className="my-3" />
                 <h6 className="mb-2">Payment Method</h6>
                 <div className="d-flex gap-3 mb-2">
@@ -711,15 +716,11 @@ export default function AdminCreateOrder() {
                   </div>
                 )}
 
-                {/* Action buttons */}
+                {/* Action buttons — Option A: cash button always clickable */}
                 <div className="d-flex flex-wrap gap-2 mt-3">
                   {paymentMethod === 'link' && (
                     <button
                       className="btn btn-outline-primary"
-                      disabled={
-                        !selected.length || creating || !county || minNotMet ||
-                        !customer.constituency || !customer.ward
-                      }
                       onClick={createPaymentLink}
                     >
                       Generate Payment Link
@@ -729,10 +730,6 @@ export default function AdminCreateOrder() {
                   {paymentMethod === 'mpesa' && (
                     <button
                       className="btn btn-success"
-                      disabled={
-                        !selected.length || creating || !county || minNotMet ||
-                        !customer.constituency || !customer.ward
-                      }
                       onClick={sendStkPush}
                     >
                       Send STK Prompt
@@ -742,12 +739,8 @@ export default function AdminCreateOrder() {
                   {paymentMethod === 'cash' && (
                     <button
                       className="btn btn-warning"
-                      disabled={
-                        !selected.length || creating || !county || minNotMet ||
-                        !customer.constituency || !customer.ward ||
-                        Number(cashNow || 0) <= 0
-                      }
                       onClick={createCashOrder}
+                      title="Will validate required fields on click"
                     >
                       Record Cash Payment
                     </button>
