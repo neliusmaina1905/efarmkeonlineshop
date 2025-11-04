@@ -30,12 +30,18 @@ export default function AdminCreateOrder() {
   const [creating, setCreating]         = useState(false)
   const [paymentLink, setPaymentLink]   = useState('')
 
-  // 🔔 live payment state (after STK)
+  // live payment state (after STK)
   const [trackingId, setTrackingId]     = useState('')
   const [orderStatus, setOrderStatus]   = useState('')   // pending | partial | paid | failed | cancelled
   const [orderPaid, setOrderPaid]       = useState(0)
   const [orderBalance, setOrderBalance] = useState(0)
   const pollTimerRef                    = useRef(null)
+
+  // new: payment method state for cash flow
+  const [paymentMethod, setPaymentMethod] = useState('mpesa') // mpesa | link | cash
+  const [cashNow, setCashNow]             = useState('')
+  const [cashNote, setCashNote]           = useState('')
+  const [createdOrderId, setCreatedOrderId] = useState('')
 
   // ———————————————————————————
   // Data fetchers
@@ -181,7 +187,7 @@ export default function AdminCreateOrder() {
   // ———————————————————————————
   const createPaymentLink = async () => {
     if (!selected.length) return showToast('Add at least one product.')
-    if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
+    if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
     if (!county) return showToast('Select the delivery county.')
     if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
     if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
@@ -222,7 +228,7 @@ export default function AdminCreateOrder() {
   // ———————————————————————————
   const sendStkPush = async () => {
     if (!selected.length) return showToast('Add at least one product.')
-    if (!customer.name || !customer.phone) return showToast('Customer name & phone are required.')
+    if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
     if (!county) return showToast('Select the delivery county.')
     if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
     if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
@@ -281,6 +287,69 @@ export default function AdminCreateOrder() {
   }
 
   // ———————————————————————————
+  // Cash order creation (new)
+  // ———————————————————————————
+  const createCashOrder = async () => {
+    if (!selected.length) return showToast('Add at least one product.')
+    if (!customer.name || !customer.phone) return showToast('Customer name and phone are required.')
+    if (!county) return showToast('Select the delivery county.')
+    if (!customer.constituency || !customer.ward) return showToast('Please fill Constituency and Ward.')
+    if (minNotMet) return showToast(`Minimum ${minRequired} goats required for this route.`)
+
+    const paidNow = Math.max(0, Number(cashNow || 0))
+    const mustPay = isAuction ? grandTotal : depositAmount
+    if (paidNow < mustPay) {
+      return showToast(`Cash must be at least KSh ${mustPay.toLocaleString()} for this order.`)
+    }
+
+    const status =
+      paidNow >= grandTotal ? 'paid' :
+      paidNow >= mustPay     ? 'partial' : 'pending'
+
+    setCreating(true)
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type':'application/json' },
+        body: JSON.stringify({
+          user: null,
+          customerName: customer.name,
+          phone: customer.phone,
+          county,
+          constituency: customer.constituency || '',
+          ward: customer.ward || '',
+          town: customer.town || '',
+          cart: selected,
+          total: grandTotal,
+          paid: paidNow,
+          balance: Math.max(0, grandTotal - paidNow),
+          tracking: null,
+          status,
+          placedAt: new Date().toISOString(),
+          source: isAuction ? 'auction' : 'catalog',
+          paymentMethod: 'cash',
+          cashMeta: { note: cashNote || '', collectedAt: new Date().toISOString() },
+          transportMeta: { hub: HUB_NAME, hops, lorries, perLorry: FLAT_4PLUS, minRequired }
+        })
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json?.error || 'Order create failed')
+
+      setCreatedOrderId(json?.id || json?._id || '')
+      setOrderStatus(status)
+      setOrderPaid(paidNow)
+      setOrderBalance(Math.max(0, grandTotal - paidNow))
+      setTrackingId('') // no polling for cash
+      showToast(status === 'paid' ? 'Cash received. Order paid.' : 'Cash deposit recorded.')
+      if (typeof window !== 'undefined') localStorage.setItem(COUNTY_KEY, county)
+    } catch (e) {
+      showToast(e.message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  // ———————————————————————————
   // Polling effect (every 3s while trackingId is set)
   // ———————————————————————————
   useEffect(() => {
@@ -296,32 +365,23 @@ export default function AdminCreateOrder() {
         if (Number.isFinite(data?.paid)) setOrderPaid(Number(data.paid))
         if (Number.isFinite(data?.balance)) setOrderBalance(Number(data.balance))
 
-        // Stop when the order is no longer pending
         if (data?.status && stopStatuses.has(data.status)) {
           clearInterval(pollTimerRef.current)
           pollTimerRef.current = null
 
-          if (data.status === 'paid') {
-            showToast('Payment received. Order fully paid.')
-          } else if (data.status === 'partial') {
-            showToast('Deposit received. Balance remaining.')
-          } else if (data.status === 'failed' || data.status === 'cancelled') {
-            showToast('Payment failed or was cancelled.')
-          }
+          if (data.status === 'paid')      showToast('Payment received. Order fully paid.')
+          else if (data.status === 'partial') showToast('Deposit received. Balance remaining.')
+          else if (data.status === 'failed' || data.status === 'cancelled') showToast('Payment failed or was cancelled.')
         }
-      } catch {
-        // ignore transient errors
-      }
+      } catch { }
     }
 
-    // Clean any prior timer
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current)
       pollTimerRef.current = null
     }
 
     if (trackingId) {
-      // start immediately, then interval
       tick()
       pollTimerRef.current = setInterval(tick, 3000)
     }
@@ -342,7 +402,6 @@ export default function AdminCreateOrder() {
         clearInterval(pollTimerRef.current)
         pollTimerRef.current = null
       } else {
-        // restart
         pollTimerRef.current = setInterval(async () => {
           try {
             const res = await fetch(`/api/orders/track?tracking=${encodeURIComponent(trackingId)}&ts=${Date.now()}`)
@@ -503,9 +562,9 @@ export default function AdminCreateOrder() {
 
             <div className="card">
               <div className="card-body">
-                <h5 className="mb-3">Customer & Delivery</h5>
+                <h5 className="mb-3">Customer and Delivery</h5>
 
-                {/* Live payment banner */}
+                {/* live payment banner (for STK) */}
                 {trackingId && (
                   <div className={`alert ${orderStatus === 'paid' ? 'alert-success' :
                                          orderStatus === 'partial' ? 'alert-info' :
@@ -515,12 +574,25 @@ export default function AdminCreateOrder() {
                       <span>
                         Status: <strong className="text-uppercase">{orderStatus || 'pending'}</strong>
                         {orderStatus && (orderStatus === 'paid' || orderStatus === 'partial') && (
-                          <> • Paid: <strong>KSH {orderPaid.toLocaleString()}</strong>
-                             • Balance: <strong>KSH {orderBalance.toLocaleString()}</strong></>
+                          <> • Paid: <strong>KSh {orderPaid.toLocaleString()}</strong>
+                             • Balance: <strong>KSh {orderBalance.toLocaleString()}</strong></>
                         )}
                       </span>
                       <code className="small">#{trackingId.slice(-8)}</code>
                     </div>
+                  </div>
+                )}
+
+                {/* success banner for cash */}
+                {createdOrderId && paymentMethod === 'cash' && (
+                  <div className="alert alert-success mb-3">
+                    Order created by cash.
+                    {orderStatus && (
+                      <> Status: <strong className="text-uppercase">{orderStatus}</strong>
+                         • Paid: <strong>KSh {orderPaid.toLocaleString()}</strong>
+                         • Balance: <strong>KSh {orderBalance.toLocaleString()}</strong></>
+                    )}
+                    <div className="small mt-1"><code>Order ID: {createdOrderId}</code></div>
                   </div>
                 )}
 
@@ -552,7 +624,6 @@ export default function AdminCreateOrder() {
                   />
                 </div>
 
-                {/* Required by backend */}
                 <div className="mb-2">
                   <label className="form-label">Constituency</label>
                   <input
@@ -570,30 +641,120 @@ export default function AdminCreateOrder() {
                   />
                 </div>
 
-                <div className="d-flex gap-2 mt-3">
-                  <button
-                    className="btn btn-outline-primary"
-                    disabled={
-                      !selected.length || creating || !county || minNotMet ||
-                      !customer.constituency || !customer.ward
-                    }
-                    onClick={createPaymentLink}
-                  >
-                    Generate Payment Link
-                  </button>
-                  <button
-                    className="btn btn-success"
-                    disabled={
-                      !selected.length || creating || !county || minNotMet ||
-                      !customer.constituency || !customer.ward
-                    }
-                    onClick={sendStkPush}
-                  >
-                    Send STK Prompt
-                  </button>
+                {/* Payment method */}
+                <hr className="my-3" />
+                <h6 className="mb-2">Payment Method</h6>
+                <div className="d-flex gap-3 mb-2">
+                  <div className="form-check">
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="paymethod"
+                      id="pm-mpesa"
+                      value="mpesa"
+                      checked={paymentMethod === 'mpesa'}
+                      onChange={() => setPaymentMethod('mpesa')}
+                    />
+                    <label className="form-check-label" htmlFor="pm-mpesa">M-Pesa STK</label>
+                  </div>
+                  <div className="form-check">
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="paymethod"
+                      id="pm-link"
+                      value="link"
+                      checked={paymentMethod === 'link'}
+                      onChange={() => setPaymentMethod('link')}
+                    />
+                    <label className="form-check-label" htmlFor="pm-link">Payment link</label>
+                  </div>
+                  <div className="form-check">
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="paymethod"
+                      id="pm-cash"
+                      value="cash"
+                      checked={paymentMethod === 'cash'}
+                      onChange={() => setPaymentMethod('cash')}
+                    />
+                    <label className="form-check-label" htmlFor="pm-cash">Cash</label>
+                  </div>
                 </div>
 
-                {paymentLink && (
+                {paymentMethod === 'cash' && (
+                  <div className="row g-2 mb-2">
+                    <div className="col-6">
+                      <label className="form-label">Cash received now</label>
+                      <input
+                        type="number"
+                        min="0"
+                        className="form-control"
+                        value={cashNow}
+                        onChange={e => setCashNow(e.target.value)}
+                        placeholder={String(depositAmount)}
+                      />
+                      <div className="form-text">
+                        Minimum to accept is {isAuction ? 'full amount' : 'the deposit'}.
+                      </div>
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label">Receipt or note (optional)</label>
+                      <input
+                        className="form-control"
+                        value={cashNote}
+                        onChange={e => setCashNote(e.target.value)}
+                        placeholder="Receipt number or note"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Action buttons */}
+                <div className="d-flex flex-wrap gap-2 mt-3">
+                  {paymentMethod === 'link' && (
+                    <button
+                      className="btn btn-outline-primary"
+                      disabled={
+                        !selected.length || creating || !county || minNotMet ||
+                        !customer.constituency || !customer.ward
+                      }
+                      onClick={createPaymentLink}
+                    >
+                      Generate Payment Link
+                    </button>
+                  )}
+
+                  {paymentMethod === 'mpesa' && (
+                    <button
+                      className="btn btn-success"
+                      disabled={
+                        !selected.length || creating || !county || minNotMet ||
+                        !customer.constituency || !customer.ward
+                      }
+                      onClick={sendStkPush}
+                    >
+                      Send STK Prompt
+                    </button>
+                  )}
+
+                  {paymentMethod === 'cash' && (
+                    <button
+                      className="btn btn-warning"
+                      disabled={
+                        !selected.length || creating || !county || minNotMet ||
+                        !customer.constituency || !customer.ward ||
+                        Number(cashNow || 0) <= 0
+                      }
+                      onClick={createCashOrder}
+                    >
+                      Record Cash Payment
+                    </button>
+                  )}
+                </div>
+
+                {paymentLink && paymentMethod === 'link' && (
                   <div className="alert alert-success mt-3">
                     Payment link created:{' '}
                     <a href={paymentLink} target="_blank" rel="noreferrer">{paymentLink}</a>
