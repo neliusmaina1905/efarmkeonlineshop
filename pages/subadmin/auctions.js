@@ -24,7 +24,7 @@ export default function SubadminAuctions({ auctions }) {
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
 
-  // NEW: farmers list + loading flag
+  // farmers list + loading flag
   const [farmers, setFarmers] = useState([])
   const [loadingFarmers, setLoadingFarmers] = useState(false)
 
@@ -33,7 +33,7 @@ export default function SubadminAuctions({ auctions }) {
     setForm((f) => ({ ...f, [name]: value }))
   }
 
-  // NEW: load farmers for an auction
+  // load farmers for an auction
   async function loadFarmers(auctionId) {
     if (!auctionId) return
     try {
@@ -114,7 +114,6 @@ export default function SubadminAuctions({ auctions }) {
         goatsSupplied: '',
         pricePerGoat: '',
       })
-      // optional: force reload (effect will also do this because success changes)
       await loadFarmers(selectedAuction)
     } catch (err) {
       console.error(err)
@@ -124,7 +123,7 @@ export default function SubadminAuctions({ auctions }) {
     }
   }
 
-  // NEW: retract/remove a farmer entry
+  // retract/remove a farmer entry
   async function handleRetract(index) {
     if (!selectedAuction) return
     if (!window.confirm('Remove this farmer entry?')) return
@@ -153,6 +152,16 @@ export default function SubadminAuctions({ auctions }) {
       console.error(err)
       setError(err.message || 'Server error, please try again.')
     }
+  }
+
+  // NEW: open PDF export in a new tab
+  function handleExportPdf() {
+    if (!selectedAuction) return
+    if (typeof window === 'undefined') return
+    window.open(
+      `/api/subadmins/auctions/${selectedAuction}/farmers-pdf`,
+      '_blank'
+    )
   }
 
   return (
@@ -283,8 +292,18 @@ export default function SubadminAuctions({ auctions }) {
           </div>
         </form>
 
-        {/* Farmers list with Retract actions */}
-        <h4 className="mt-5 mb-3">Farmers Recorded for this Auction</h4>
+        {/* Farmers list with Retract actions + Export PDF */}
+        <div className="d-flex align-items-center mt-5 mb-3">
+          <h4 className="mb-0">Farmers Recorded for this Auction</h4>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary ms-auto"
+            onClick={handleExportPdf}
+            disabled={!selectedAuction || farmers.length === 0}
+          >
+            Export as PDF
+          </button>
+        </div>
 
         {loadingFarmers && <p>Loading farmers…</p>}
 
