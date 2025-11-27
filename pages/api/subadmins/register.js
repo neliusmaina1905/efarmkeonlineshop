@@ -5,73 +5,92 @@ import User from '../../../models/User'
 import bcrypt from 'bcryptjs'
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', ['POST'])
-    return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
-  }
-
   await dbConnect()
 
-  const { token, name, email, password } = req.body || {}
+  // --------- VALIDATE TOKEN (GET) ----------
+  if (req.method === 'GET') {
+    const { token } = req.query || {}
 
-  if (!token || typeof token !== 'string') {
-    return res.status(400).json({ error: 'Missing invite token' })
-  }
-  if (!name || typeof name !== 'string') {
-    return res.status(400).json({ error: 'Name is required' })
-  }
-  if (!email || typeof email !== 'string') {
-    return res.status(400).json({ error: 'Valid email is required' })
-  }
-  if (!password || password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters' })
-  }
-
-  try {
-    const invite = await SubadminInvite.findOne({ token }).lean()
-    if (!invite) {
-      return res.status(400).json({ error: 'Invalid or expired invite token' })
-    }
-    if (invite.used) {
-      return res.status(400).json({ error: 'This invite link has already been used' })
+    if (!token || typeof token !== 'string') {
+      return res.status(400).json({ error: 'Missing invite token' })
     }
 
-    // enforce same email as in invite
-    if (invite.email.toLowerCase() !== email.toLowerCase()) {
-      return res.status(400).json({
-        error: `This invite is for ${invite.email}. Please use that email.`,
+    try {
+      const invite = await SubadminInvite.findOne({ token }).lean()
+      if (!invite) {
+        return res.status(404).json({ error: 'Invite not found' })
+      }
+
+      // Optional: handle used / expired invites
+      if (invite.used) {
+        return res.status(410).json({ error: 'Invite already used' })
+      }
+      if (invite.expiresAt && invite.expiresAt < new Date()) {
+        return res.status(410).json({ error: 'Invite has expired' })
+      }
+
+      return res.status(200).json({ email: invite.email })
+    } catch (err) {
+      console.error('GET /api/subadmins/register error:', err)
+      return res.status(500).json({ error: 'Server error' })
+    }
+  }
+
+  // --------- CREATE SUB-ADMIN (POST) ----------
+  if (req.method === 'POST') {
+    const { token, name, phone, password } = req.body || {}
+
+    if (!token || typeof token !== 'string') {
+      return res.status(400).json({ error: 'Missing invite token' })
+    }
+    if (!password || password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' })
+    }
+
+    try {
+      const invite = await SubadminInvite.findOne({ token })
+      if (!invite) {
+        return res.status(404).json({ error: 'Invite not found' })
+      }
+
+      if (invite.used) {
+        return res.status(410).json({ error: 'Invite already used' })
+      }
+      if (invite.expiresAt && invite.expiresAt < new Date()) {
+        return res.status(410).json({ error: 'Invite has expired' })
+      }
+
+      // Make sure the email is not already taken
+      const existing = await User.findOne({ email: invite.email })
+      if (existing) {
+        return res.status(409).json({ error: 'An account with this email already exists' })
+      }
+
+      const hash = await bcrypt.hash(password, 10)
+
+      const user = await User.create({
+        name: name || invite.email.split('@')[0],
+        email: invite.email,
+        phone: phone || null,
+        role: 'subadmin',
+        password: hash, // adjust this field name if your User schema uses something else
       })
-    }
 
-    // make sure user doesn't already exist
-    const existing = await User.findOne({ email: email.toLowerCase() })
-    if (existing) {
-      return res.status(400).json({
-        error: 'An account with this email already exists. Please log in instead.',
+      invite.used = true
+      invite.usedAt = new Date()
+      await invite.save()
+
+      return res.status(201).json({
+        ok: true,
+        userId: user._id.toString(),
+        email: user.email,
       })
+    } catch (err) {
+      console.error('POST /api/subadmins/register error:', err)
+      return res.status(500).json({ error: 'Server error' })
     }
-
-    const hashed = await bcrypt.hash(password, 10)
-
-    const user = await User.create({
-      name,
-      email: email.toLowerCase(),
-      password: hashed,
-      role: 'subadmin',
-    })
-
-    await SubadminInvite.updateOne(
-      { token },
-      { $set: { used: true } }
-    )
-
-    return res.status(201).json({
-      ok: true,
-      message: 'Sub-admin account created. You can now log in.',
-      userId: user._id.toString(),
-    })
-  } catch (e) {
-    console.error('POST /api/subadmins/register error:', e)
-    return res.status(500).json({ error: 'Server error' })
   }
+
+  res.setHeader('Allow', ['GET', 'POST'])
+  return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
 }
