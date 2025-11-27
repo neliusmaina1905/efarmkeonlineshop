@@ -1,4 +1,4 @@
-// pages/subadmin/auctions.js
+// pages/subadmins/auctions.js
 import { useState } from 'react'
 import Head from 'next/head'
 import { getServerSession } from 'next-auth/next'
