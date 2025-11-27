@@ -6,8 +6,6 @@ import { authOptions } from '../api/auth/[...nextauth]'
 import dbConnect from '../../lib/mongodb'
 import Auction from '../../models/Auction'
 
-const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
-
 export default function SubadminAuctions({ auctions }) {
   const [selectedAuction, setSelectedAuction] = useState(
     auctions[0]?._id || ''
@@ -16,9 +14,9 @@ export default function SubadminAuctions({ auctions }) {
   const [form, setForm] = useState({
     farmerName: '',
     farmerPhone: '',
-    farmerConstituency: '',
-    farmerWard: '',
-    farmerGoatCount: '',
+    constituency: '',
+    ward: '',
+    goatsSupplied: '',
   })
 
   const [saving, setSaving] = useState(false)
@@ -42,32 +40,29 @@ export default function SubadminAuctions({ auctions }) {
       return
     }
 
+    const goats = Number(form.goatsSupplied)
+
+    if (!goats || goats < 1) {
+      setError('Number of goats supplied must be at least 1.')
+      setSaving(false)
+      return
+    }
+
     try {
-      const goatCount = Number(form.farmerGoatCount || 1)
-
-      // We still have to send the product fields the API expects,
-      // but they are auto-derived / generic and hidden from the UI.
-      const payload = {
-        name: `${form.farmerName || 'Farmer'} batch`,
-        price: 0,
-        quantity: goatCount,
-        gender: 'Buck',
-        ageRange: AGE_RANGES[0],
-        description: `Batch recorded by field officer for ${form.farmerName || 'farmer'}.`,
-        images: [],
-
-        farmerName: form.farmerName,
-        farmerPhone: form.farmerPhone,
-        farmerConstituency: form.farmerConstituency,
-        farmerWard: form.farmerWard,
-        farmerGoatCount: goatCount,
-      }
-
-      const res = await fetch(`/api/auctions/${selectedAuction}/items`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const res = await fetch(
+        `/api/subadmin/auctions/${selectedAuction}/farmers`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            farmerName: form.farmerName,
+            farmerPhone: form.farmerPhone,
+            constituency: form.constituency,
+            ward: form.ward,
+            goatsSupplied: goats,
+          }),
+        }
+      )
 
       const data = await res.json()
       if (!res.ok) {
@@ -78,9 +73,9 @@ export default function SubadminAuctions({ auctions }) {
       setForm({
         farmerName: '',
         farmerPhone: '',
-        farmerConstituency: '',
-        farmerWard: '',
-        farmerGoatCount: '',
+        constituency: '',
+        ward: '',
+        goatsSupplied: '',
       })
     } catch (err) {
       console.error(err)
@@ -162,8 +157,8 @@ export default function SubadminAuctions({ auctions }) {
           <div className="col-md-6">
             <label className="form-label">Constituency</label>
             <input
-              name="farmerConstituency"
-              value={form.farmerConstituency}
+              name="constituency"
+              value={form.constituency}
               onChange={onChange}
               className="form-control"
               required
@@ -173,8 +168,8 @@ export default function SubadminAuctions({ auctions }) {
           <div className="col-md-6">
             <label className="form-label">Ward</label>
             <input
-              name="farmerWard"
-              value={form.farmerWard}
+              name="ward"
+              value={form.ward}
               onChange={onChange}
               className="form-control"
               required
@@ -186,8 +181,8 @@ export default function SubadminAuctions({ auctions }) {
             <input
               type="number"
               min="1"
-              name="farmerGoatCount"
-              value={form.farmerGoatCount}
+              name="goatsSupplied"
+              value={form.goatsSupplied}
               onChange={onChange}
               className="form-control"
               required
