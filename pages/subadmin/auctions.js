@@ -14,13 +14,6 @@ export default function SubadminAuctions({ auctions }) {
   )
 
   const [form, setForm] = useState({
-    name: '',
-    price: '',
-    quantity: '1',
-    gender: 'Buck',
-    ageRange: '',
-    description: '',
-
     farmerName: '',
     farmerPhone: '',
     farmerConstituency: '',
@@ -50,22 +43,24 @@ export default function SubadminAuctions({ auctions }) {
     }
 
     try {
+      const goatCount = Number(form.farmerGoatCount || 1)
+
+      // We still have to send the product fields the API expects,
+      // but they are auto-derived / generic and hidden from the UI.
       const payload = {
-        name: form.name,
-        price: Number(form.price),
-        quantity: Number(form.quantity || 1),
-        gender: form.gender,
-        ageRange: form.ageRange,
-        description: form.description || '',
-        images: [], // sub-admins are not uploading files for now
+        name: `${form.farmerName || 'Farmer'} batch`,
+        price: 0,
+        quantity: goatCount,
+        gender: 'Buck',
+        ageRange: AGE_RANGES[0],
+        description: `Batch recorded by field officer for ${form.farmerName || 'farmer'}.`,
+        images: [],
 
         farmerName: form.farmerName,
         farmerPhone: form.farmerPhone,
         farmerConstituency: form.farmerConstituency,
         farmerWard: form.farmerWard,
-        farmerGoatCount: Number(
-          form.farmerGoatCount || form.quantity || 1
-        ),
+        farmerGoatCount: goatCount,
       }
 
       const res = await fetch(`/api/auctions/${selectedAuction}/items`, {
@@ -76,17 +71,11 @@ export default function SubadminAuctions({ auctions }) {
 
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to save goat')
+        throw new Error(data.error || 'Failed to save entry')
       }
 
-      setSuccess('Goat entry recorded successfully.')
+      setSuccess('Farmer entry recorded successfully.')
       setForm({
-        name: '',
-        price: '',
-        quantity: '1',
-        gender: 'Buck',
-        ageRange: '',
-        description: '',
         farmerName: '',
         farmerPhone: '',
         farmerConstituency: '',
@@ -119,7 +108,7 @@ export default function SubadminAuctions({ auctions }) {
       </nav>
 
       <main className="container py-4" style={{ maxWidth: 900 }}>
-        <h2 className="mb-4">Record Goats for Auction</h2>
+        <h2 className="mb-4">Record Farmers for Auction</h2>
 
         <div className="mb-4">
           <label className="form-label fw-bold">Select Auction</label>
@@ -145,10 +134,9 @@ export default function SubadminAuctions({ auctions }) {
         {error && <div className="alert alert-danger">{error}</div>}
         {success && <div className="alert alert-success">{success}</div>}
 
-        <h4 className="mt-4 mb-3">Farmer & Goat Details</h4>
+        <h4 className="mt-4 mb-3">Farmer Details</h4>
 
         <form onSubmit={handleSubmit} className="row g-3">
-          {/* Farmer details */}
           <div className="col-md-6">
             <label className="form-label">Farmer Name</label>
             <input
@@ -159,6 +147,7 @@ export default function SubadminAuctions({ auctions }) {
               required
             />
           </div>
+
           <div className="col-md-6">
             <label className="form-label">Farmer Phone</label>
             <input
@@ -169,6 +158,7 @@ export default function SubadminAuctions({ auctions }) {
               required
             />
           </div>
+
           <div className="col-md-6">
             <label className="form-label">Constituency</label>
             <input
@@ -179,6 +169,7 @@ export default function SubadminAuctions({ auctions }) {
               required
             />
           </div>
+
           <div className="col-md-6">
             <label className="form-label">Ward</label>
             <input
@@ -189,6 +180,7 @@ export default function SubadminAuctions({ auctions }) {
               required
             />
           </div>
+
           <div className="col-md-4">
             <label className="form-label">Number of Goats Supplied</label>
             <input
@@ -199,86 +191,6 @@ export default function SubadminAuctions({ auctions }) {
               onChange={onChange}
               className="form-control"
               required
-            />
-          </div>
-
-          {/* Goat details */}
-          <div className="col-md-8" />
-
-          <div className="col-md-6">
-            <label className="form-label">Goat Name / Tag</label>
-            <input
-              name="name"
-              value={form.name}
-              onChange={onChange}
-              className="form-control"
-              required
-            />
-          </div>
-          <div className="col-md-3">
-            <label className="form-label">Price (KSH)</label>
-            <input
-              type="number"
-              name="price"
-              value={form.price}
-              onChange={onChange}
-              className="form-control"
-              required
-            />
-          </div>
-          <div className="col-md-3">
-            <label className="form-label">Quantity</label>
-            <input
-              type="number"
-              min="1"
-              name="quantity"
-              value={form.quantity}
-              onChange={onChange}
-              className="form-control"
-              required
-            />
-          </div>
-
-          <div className="col-md-4">
-            <label className="form-label">Gender</label>
-            <select
-              name="gender"
-              value={form.gender}
-              onChange={onChange}
-              className="form-select"
-              required
-            >
-              <option value="Buck">Buck</option>
-              <option value="Doe">Doe</option>
-            </select>
-          </div>
-
-          <div className="col-md-4">
-            <label className="form-label">Age Range</label>
-            <select
-              name="ageRange"
-              value={form.ageRange}
-              onChange={onChange}
-              className="form-select"
-              required
-            >
-              <option value="">-- Select --</option>
-              {AGE_RANGES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="col-12">
-            <label className="form-label">Description (optional)</label>
-            <textarea
-              name="description"
-              rows={3}
-              value={form.description}
-              onChange={onChange}
-              className="form-control"
             />
           </div>
 
@@ -297,7 +209,7 @@ export default function SubadminAuctions({ auctions }) {
   )
 }
 
-// SERVER-SIDE: protect route and load auctions
+// Protect route & load auctions
 export async function getServerSideProps(ctx) {
   const session = await getServerSession(ctx.req, ctx.res, authOptions)
 
@@ -310,7 +222,6 @@ export async function getServerSideProps(ctx) {
     }
   }
 
-  // Only allow sub-admins (and optionally admins)
   const role = session.user?.role || 'user'
   if (role !== 'subadmin' && role !== 'admin') {
     return {
@@ -322,9 +233,7 @@ export async function getServerSideProps(ctx) {
   }
 
   await dbConnect()
-  const docs = await Auction.find({})
-    .sort({ startTime: 1 })
-    .lean()
+  const docs = await Auction.find({}).sort({ startTime: 1 }).lean()
 
   const auctions = docs.map((a) => ({
     _id: a._id.toString(),
