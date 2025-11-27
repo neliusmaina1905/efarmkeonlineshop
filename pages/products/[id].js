@@ -11,18 +11,18 @@ const HUB_NAME = 'Baringo Hub'
 
 // Counties for the selector (you can expand this list)
 const COUNTIES = [
-  'Samburu','Marsabit','Turkana','Isiolo','Garissa','Wajir','Mandera',
-  'Baringo','West Pokot','Elgeyo Marakwet','Laikipia','Nakuru','Trans-Nzoia','Uasin Gishu',
-  'Nandi','Kericho','Bomet','Kisumu','Siaya','Homa Bay','Kisii','Nyamira','Migori',
-  'Nairobi','Machakos','Kiambu','Murang’a','Kajiado','Makueni','Tharaka Nithi','Nyandarua',
-  'Embu','Meru','Kirinyaga','Kitui','Taita Taveta','Nyeri','Tana River','Kwale','Kilifi','Lamu'
+  'Samburu', 'Marsabit', 'Turkana', 'Isiolo', 'Garissa', 'Wajir', 'Mandera',
+  'Baringo', 'West Pokot', 'Elgeyo Marakwet', 'Laikipia', 'Nakuru', 'Trans-Nzoia', 'Uasin Gishu',
+  'Nandi', 'Kericho', 'Bomet', 'Kisumu', 'Siaya', 'Homa Bay', 'Kisii', 'Nyamira', 'Migori',
+  'Nairobi', 'Machakos', 'Kiambu', 'Murang\'a', 'Kajiado', 'Makueni', 'Tharaka Nithi', 'Nyandarua',
+  'Embu', 'Meru', 'Kirinyaga', 'Kitui', 'Taita Taveta', 'Nyeri', 'Tana River', 'Kwale', 'Kilifi', 'Lamu'
 ]
 
 // LocalStorage keys (align with cart)
 const CART_KEY   = 'efarmerke_cart'
 const COUNTY_KEY = 'efarmerke_auction_county'
 
-// --- keep your constants as-is ---
+// Transport / capacity constants
 const PER_GOAT_FEE   = 300
 const FLAT_1_TO_3    = 7500 // (unused now, kept as requested)
 const FLAT_4PLUS     = 40000
@@ -43,7 +43,6 @@ export default function ProductDetail({ product }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    // restore last chosen auction county
     const saved = localStorage.getItem(COUNTY_KEY) || ''
     setCounty(saved)
   }, [])
@@ -55,14 +54,10 @@ export default function ProductDetail({ product }) {
   const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
 
   // Lookup logistics for the selected county (auctions)
-  // Fallback when no county selected: hops=Infinity, min=1, cost=0 (will force county modal)
   const info = isAuction && county ? getNearestHub(county) : { hops: Infinity, minGoats: 1, cost: 0 }
-  const activeHops    = isAuction ? info.hops : 0
+  const activeHops = isAuction ? info.hops : 0
 
-  // NEW: minimums by hops
-  // 0 hops  -> min 1
-  // 1–3 hops -> min 25
-  // 4+ hops -> use county minGoats (existing behavior)
+  // Minimum order logic
   const baseMinForCounty = isAuction ? (Number.isFinite(info.minGoats) ? info.minGoats : 1) : 1
   const minForCounty =
     isAuction && Number.isFinite(activeHops)
@@ -74,6 +69,7 @@ export default function ProductDetail({ product }) {
       : 1
 
   const [quantity, setQuantity] = useState(minForCounty)
+
   useEffect(() => {
     setQuantity(q => Math.max(minForCounty, Math.min(q, limit)))
   }, [minForCounty, limit])
@@ -89,7 +85,10 @@ export default function ProductDetail({ product }) {
     ? Math.ceil(quantity / LORRY_CAPACITY)
     : 0
 
-  const perGoatBand = isAuction && Number.isFinite(activeHops) && (activeHops === 0 || activeHops <= 3)
+  const perGoatBand =
+    isAuction &&
+    Number.isFinite(activeHops) &&
+    (activeHops === 0 || activeHops <= 3)
 
   const transportFee = isAuction
     ? (perGoatBand
@@ -106,15 +105,9 @@ export default function ProductDetail({ product }) {
     setCounty(val)
   }
 
-  // NEW: inline county change from banner
-  function handleCountyInline(e) {
-    const val = e.target.value
-    persistCounty(val)
-    // quantity will auto-adjust via the useEffect that watches minForCounty
-  }
-
   async function addToCartCore() {
-    // update local cart
+    if (typeof window === 'undefined') return
+
     const raw  = localStorage.getItem(CART_KEY) || '[]'
     const cart = JSON.parse(raw)
     const idx  = cart.findIndex(i => i.id === product._id)
@@ -127,22 +120,18 @@ export default function ProductDetail({ product }) {
       price:     product.price,
       image:     product.images?.[0] || '',
       quantity,
-      // save transport details so cart shows the SAME math
       transportFee,
       transportMeta: {
         hub: HUB_NAME,
         hops: activeHops,
         county,
         minRequired: minForCounty,
-        // For transparency (not strictly needed by cart):
         baseCost: info.cost || 0,
-        // 4+ hops clarity
         lorries,
         perLorry: FLAT_4PLUS,
       },
-      // top-level fields the cart reads:
-      source:       product.source || 'catalog',
-      auctionHops:  activeHops,
+      source:        product.source || 'catalog',
+      auctionHops:   activeHops,
       auctionCounty: county,
     }
 
@@ -165,19 +154,11 @@ export default function ProductDetail({ product }) {
       console.error('reserve failed', err)
     }
 
-    const ruleText =
-      !Number.isFinite(activeHops)
-        ? `Select county to see transport.`
-        : activeHops === 0
-          ? `0 hops: KSh ${PER_GOAT_FEE.toLocaleString()} × ${quantity} = KSh ${(quantity * PER_GOAT_FEE).toLocaleString()} • Min ${minForCounty}`
-          : activeHops <= 3
-            ? `1–3 hops: KSh ${PER_GOAT_FEE.toLocaleString()} × ${quantity} = KSh ${(quantity * PER_GOAT_FEE).toLocaleString()} • Min ${minForCounty}`
-            : `4+ hops: KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil) • Lorries ${lorries} • Fee KSh ${(lorries * FLAT_4PLUS).toLocaleString()} • Min ${minForCounty}`
-
     alert(
       `Added ${quantity} goat(s) to cart.\n` +
-      `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${Number.isFinite(activeHops) ? activeHops : '—'}\n` +
-      `${ruleText}\n` +
+      `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${
+        Number.isFinite(activeHops) ? activeHops : '—'
+      }\n` +
       `Transport: KSh ${transportFee.toLocaleString()}`
     )
   }
@@ -196,12 +177,15 @@ export default function ProductDetail({ product }) {
       return
     }
 
-    // Enforce min/max
     if (quantity < minForCounty) {
-      return alert(`Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`)
+      return alert(
+        `Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`
+      )
     }
     if (quantity > limit) {
-      return alert(`You can add at most ${limit} goat(s) (based on available stock).`)
+      return alert(
+        `You can add at most ${limit} goat(s) (based on available stock).`
+      )
     }
 
     await addToCartCore()
@@ -211,7 +195,7 @@ export default function ProductDetail({ product }) {
     if (!county) return
     persistCounty(county)
     setAskCounty(false)
-    // Quantity may be below new min; bump it now
+
     const newInfo = getNearestHub(county)
     const hops = newInfo.hops
     const baseMin = Number.isFinite(newInfo.minGoats) ? newInfo.minGoats : 1
@@ -220,6 +204,7 @@ export default function ProductDetail({ product }) {
         ? (hops === 0 ? 1 : hops <= 3 ? 25 : baseMin)
         : 1
     setQuantity(q => Math.max(newMin, q))
+
     setTimeout(() => addToCartCore(), 0)
   }
 
@@ -235,67 +220,28 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* Auction-only banner with inline county selector */}
+        {/* Auction banner with explicit “Select county” button */}
         {isAuction && (
-          <div className="alert alert-info">
-            <div className="fw-bold">Auction Delivery via {HUB_NAME}</div>
-
-            {county && Number.isFinite(activeHops) ? (
-              <>
-                {activeHops === 0 && (
-                  <div>
-                    <strong>0 hops</strong>: Transport{' '}
-                    <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat,
-                    minimum <strong>1</strong>.
-                  </div>
-                )}
-                {activeHops >= 1 && activeHops <= 3 && (
-                  <div>
-                    <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>:{' '}
-                    Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong>{' '}
-                    per goat, minimum <strong>25</strong> goats.
-                  </div>
-                )}
-                {activeHops >= 4 && (
-                  <div>
-                    <strong>{activeHops} hops</strong>: Transport{' '}
-                    <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>),
-                    minimum <strong>{minForCounty}</strong> goats.<br />
-                    Lorries needed: <strong>{lorries}</strong> • Fee:{' '}
-                    <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
-                  </div>
-                )}
-              </>
-            ) : (
+          <div className="alert alert-info d-flex justify-content-between align-items-center">
+            <div>
+              <div className="fw-bold">Auction Delivery via {HUB_NAME}</div>
               <div className="mt-1">
-                <em>Choose your county to see transport rules and minimum order.</em>
-              </div>
-            )}
-
-            <div className="mt-2">
-              <label className="form-label mb-1 small">County of delivery</label>
-              <div className="d-flex flex-wrap align-items-center gap-2">
-                <select
-                  className="form-select form-select-sm"
-                  value={county}
-                  onChange={handleCountyInline}
-                >
-                  <option value="">-- Choose County --</option>
-                  {COUNTIES.map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-                {county && Number.isFinite(activeHops) && (
-                  <span className="small text-muted">
-                    Hops: {activeHops} • Min {minForCounty} goat
-                    {minForCounty > 1 ? 's' : ''} • Transport:{' '}
-                    {perGoatBand
-                      ? `KSh ${PER_GOAT_FEE.toLocaleString()} per goat`
-                      : `KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil)`}
-                  </span>
+                Select your county of delivery to determine the cost of
+                transportation.
+                {county && (
+                  <>
+                    {' '}Current county: <strong>{county}</strong>
+                  </>
                 )}
               </div>
             </div>
+            <button
+              type="button"
+              className="btn btn-outline-primary btn-sm"
+              onClick={() => setAskCounty(true)}
+            >
+              {county ? 'Change county' : 'Select county'}
+            </button>
           </div>
         )}
 
@@ -316,10 +262,20 @@ export default function ProductDetail({ product }) {
               </div>
               {product.images.length > 1 && (
                 <>
-                  <button className="carousel-control-prev" type="button" data-bs-target="#prodCarousel" data-bs-slide="prev">
+                  <button
+                    className="carousel-control-prev"
+                    type="button"
+                    data-bs-target="#prodCarousel"
+                    data-bs-slide="prev"
+                  >
                     <span className="carousel-control-prev-icon" />
                   </button>
-                  <button className="carousel-control-next" type="button" data-bs-target="#prodCarousel" data-bs-slide="next">
+                  <button
+                    className="carousel-control-next"
+                    type="button"
+                    data-bs-target="#prodCarousel"
+                    data-bs-slide="next"
+                  >
                     <span className="carousel-control-next-icon" />
                   </button>
                 </>
@@ -327,7 +283,11 @@ export default function ProductDetail({ product }) {
             </div>
 
             {product.video && (
-              <video controls className="w-100 rounded mt-3" style={{ maxHeight: '300px' }}>
+              <video
+                controls
+                className="w-100 rounded mt-3"
+                style={{ maxHeight: '300px' }}
+              >
                 <source src={product.video} type="video/mp4" />
                 Your browser does not support the video tag.
               </video>
@@ -340,7 +300,10 @@ export default function ProductDetail({ product }) {
               KSH {product.price.toLocaleString()}
             </p>
             <small className="text-muted mb-4">
-              In stock: <strong>{Number.isFinite(product.quantity) ? product.quantity : '—'}</strong>
+              In stock:{' '}
+              <strong>
+                {Number.isFinite(product.quantity) ? product.quantity : '—'}
+              </strong>
             </small>
 
             <p className="flex-grow-1">{product.description}</p>
@@ -350,7 +313,9 @@ export default function ProductDetail({ product }) {
                 type="button"
                 className="btn btn-outline-secondary"
                 disabled={quantity <= minForCounty}
-                onClick={() => setQuantity(q => Math.max(minForCounty, q - 1))}
+                onClick={() =>
+                  setQuantity(q => Math.max(minForCounty, q - 1))
+                }
                 title={`Minimum ${minForCounty}`}
               >
                 –
@@ -360,32 +325,42 @@ export default function ProductDetail({ product }) {
                 type="button"
                 className="btn btn-outline-secondary"
                 disabled={quantity >= limit}
-                onClick={() => setQuantity(q => Math.min(limit, q + 1))}
+                onClick={() =>
+                  setQuantity(q => Math.min(limit, q + 1))
+                }
                 title={`Max ${limit} (stock)`}
               >
                 +
               </button>
             </div>
 
-            {/* Updated rule text below +/- */}
             <small className="text-muted mb-3 d-block">
               {isAuction ? (
                 Number.isFinite(activeHops) ? (
                   activeHops === 0 ? (
                     <>
-                      0 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> × {quantity} =
-                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong> • Min <strong>{minForCounty}</strong>
+                      0 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong>{' '}
+                      × {quantity} =
+                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong>{' '}
+                      • Min <strong>{minForCounty}</strong>
                     </>
                   ) : activeHops <= 3 ? (
                     <>
-                      1–3 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> × {quantity} =
-                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong> • Min <strong>{minForCounty}</strong>
+                      1–3 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong>{' '}
+                      × {quantity} =
+                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong>{' '}
+                      • Min <strong>{minForCounty}</strong>
                     </>
                   ) : (
                     <>
-                      4+ hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>) • Min <strong>{minForCounty}</strong><br/>
-                      Lorries needed: <strong>{lorries}</strong> •
-                      Fee: <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
+                      4+ hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong>{' '}
+                      per 100 goats (<em>ceil</em>) • Min{' '}
+                      <strong>{minForCounty}</strong>
+                      <br />
+                      Lorries needed: <strong>{lorries}</strong> • Fee:{' '}
+                      <strong>
+                        KSh {(lorries * FLAT_4PLUS).toLocaleString()}
+                      </strong>
                     </>
                   )
                 ) : (
@@ -400,7 +375,9 @@ export default function ProductDetail({ product }) {
             <div className="card mb-3">
               <div className="card-body">
                 <div className="d-flex justify-content-between">
-                  <span>Items ({quantity} × KSh {product.price.toLocaleString()})</span>
+                  <span>
+                    Items ({quantity} × KSh {product.price.toLocaleString()})
+                  </span>
                   <strong>KSh {itemsTotal.toLocaleString()}</strong>
                 </div>
                 {isAuction && Number.isFinite(activeHops) && (
@@ -439,8 +416,13 @@ export default function ProductDetail({ product }) {
       {askCounty && (
         <div
           style={{
-            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.4)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1050,
           }}
         >
           <div className="card shadow" style={{ width: 460, maxWidth: '95%' }}>
@@ -452,10 +434,14 @@ export default function ProductDetail({ product }) {
               <select
                 className="form-select mb-3"
                 value={county}
-                onChange={(e) => setCounty(e.target.value)}
+                onChange={e => setCounty(e.target.value)}
               >
                 <option value="">-- Choose County --</option>
-                {COUNTIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {COUNTIES.map(c => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
               </select>
               <div className="d-flex gap-2">
                 <button
@@ -465,18 +451,26 @@ export default function ProductDetail({ product }) {
                 >
                   Continue
                 </button>
-                <button className="btn btn-outline-secondary" onClick={() => setAskCounty(false)}>
+                <button
+                  className="btn btn-outline-secondary"
+                  onClick={() => setAskCounty(false)}
+                >
                   Cancel
                 </button>
               </div>
               {county && (() => {
                 const preview = getNearestHub(county)
                 const h = preview.hops
-                const baseMin = Number.isFinite(preview.minGoats) ? preview.minGoats : 1
-                const minText = Number.isFinite(h) ? (h === 0 ? 1 : h <= 3 ? 25 : baseMin) : 1
+                const baseMin = Number.isFinite(preview.minGoats)
+                  ? preview.minGoats
+                  : 1
+                const minText = Number.isFinite(h)
+                  ? (h === 0 ? 1 : h <= 3 ? 25 : baseMin)
+                  : 1
                 return (
                   <div className="mt-3 small text-muted">
-                    Hops for <strong>{county}</strong>: <strong>{preview.hops}</strong> —{' '}
+                    Hops for <strong>{county}</strong>:{' '}
+                    <strong>{preview.hops}</strong> —{' '}
                     {preview.hops === 0
                       ? `KSh ${PER_GOAT_FEE.toLocaleString()} per goat, min ${minText}.`
                       : preview.hops <= 3
@@ -495,8 +489,15 @@ export default function ProductDetail({ product }) {
 
 export async function getServerSideProps({ params, req }) {
   const protocol = req.headers['x-forwarded-proto'] || 'http'
-  const host     = req.headers['host']
-  const baseUrl  = `${protocol}://${host}`
+  const host = req.headers['host']
+  const baseUrl = `${protocol}://${host}`
 
   const res = await fetch(`${baseUrl}/api/products/${params.id}`)
+  if (!res.ok) {
+    return { notFound: true }
+  }
+  const product = await res.json()
 
+  if (!product.source) product.source = 'catalog'
+  return { props: { product } }
+}
