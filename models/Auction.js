@@ -14,10 +14,16 @@ const AuctionSchema = new mongoose.Schema(
 
     items:        [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
+    // running total of all goats recorded for this auction
+    totalGoatsSupplied: {
+      type: Number,
+      default: 0,
+    },
+
     isActive:     { type: Boolean, default: true },
 
-    // NEW: optional external marketplace link and label
-    externalLink: { type: String, default: '', trim: true },
+    // optional external marketplace link and label
+    externalLink:      { type: String, default: '', trim: true },
     externalLinkLabel: { type: String, default: '', trim: true }, // e.g. "View Products"
   },
   { timestamps: true }
