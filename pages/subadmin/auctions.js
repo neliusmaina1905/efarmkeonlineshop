@@ -50,7 +50,7 @@ export default function SubadminAuctions({ auctions }) {
 
     try {
       const res = await fetch(
-        `/api/subadmin/auctions/${selectedAuction}/farmers`,
+        `/api/subadmins/auctions/${selectedAuction}/farmers`, // 👈 plural “subadmins”
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
