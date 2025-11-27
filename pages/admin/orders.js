@@ -1,60 +1,98 @@
 // pages/admin/orders.js
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
 
-// define order status sequence
+// Order status sequence (includes "partial" for cash deposits)
 const STEPS = [
-  'pending',
+  'partial',            // deposit taken
+  'pending',            // waiting to be processed / pooled
   'paid',
   'packed',
   'out_for_delivery',
   'delivered'
 ]
 
-export default function AdminOrders() {
-  const [orders, setOrders]       = useState([])
-  const [loading, setLoading]     = useState(true)
-  const [updating, setUpdating]   = useState(false)
-  const [expanded, setExpanded]   = useState(null) // tracking of expanded order
+// helper to get a stable order id for API + keys
+const getOrderId = (o) => o._id || o.id || null
 
-  // fetch all orders on mount
+// helper to show something as "tracking" in the table
+const getTrackingLabel = (o) => {
+  if (o.tracking) return o.tracking
+  const id = getOrderId(o)
+  if (id) return id.slice(-8)   // last 8 chars of Mongo id
+  return '—'
+}
+
+export default function AdminOrders() {
+  const [orders, setOrders]     = useState([])
+  const [loading, setLoading]   = useState(true)
+  const [updating, setUpdating] = useState(false)
+  const [expanded, setExpanded] = useState(null) // stores orderId of expanded row
+
+  // Fetch all orders on mount
   useEffect(() => {
-    fetch('/api/orders')
-      .then(r => r.json())
-      .then(data => {
-        setOrders(data)
+    async function loadOrders() {
+      setLoading(true)
+      try {
+        const res = await fetch('/api/orders')
+        if (!res.ok) throw new Error('Failed to load orders')
+        const data = await res.json()
+        const list = Array.isArray(data)
+          ? data
+          : (data.items || data.orders || [])
+        setOrders(list || [])
+      } catch (e) {
+        console.error('Error loading orders:', e)
+        setOrders([])
+      } finally {
         setLoading(false)
-      })
-      .catch(err => {
-        console.error(err)
-        setLoading(false)
-      })
+      }
+    }
+    loadOrders()
   }, [])
 
-  // advance order status
-  const updateStatus = async (tracking, nextStatus) => {
+  // Advance order status – uses orderId (Mongo _id / id), not tracking
+  const updateStatus = async (orderId, nextStatus) => {
+    if (!orderId) {
+      console.error('Missing orderId for status update')
+      return
+    }
+
     setUpdating(true)
     try {
-      const res = await fetch(`/api/orders/${tracking}`, {
+      const res = await fetch(`/api/orders/${orderId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus })
       })
       if (!res.ok) throw new Error('Failed to update status')
-      const updated = await fetch('/api/orders').then(r => r.json())
-      setOrders(updated)
+
+      // refresh list after update
+      const refreshed = await fetch('/api/orders')
+      const data = await refreshed.json()
+      const list = Array.isArray(data)
+        ? data
+        : (data.items || data.orders || [])
+      setOrders(list || [])
     } catch (e) {
-      console.error(e)
+      console.error('Update status error:', e)
     } finally {
       setUpdating(false)
     }
   }
 
-  // toggle detail view
-  const toggleDetails = tracking =>
-    setExpanded(prev => (prev === tracking ? null : tracking))
+  // Toggle detail view (by orderId)
+  const toggleDetails = (orderId) => {
+    setExpanded(prev => (prev === orderId ? null : orderId))
+  }
+
+  // small helper for badge classes
+  const statusBadgeClass = (status) => {
+    if (status === 'paid' || status === 'delivered') return 'badge bg-success'
+    if (status === 'packed' || status === 'out_for_delivery') return 'badge bg-info text-dark'
+    return 'badge bg-warning text-dark' // partial, pending, others
+  }
 
   return (
     <>
@@ -112,18 +150,22 @@ export default function AdminOrders() {
               </thead>
               <tbody>
                 {orders.map(o => {
-                  const idx       = STEPS.indexOf(o.status)
-                  const next      = STEPS[idx + 1]
-                  const isExpanded = expanded === o.tracking
+                  const orderId      = getOrderId(o)
+                  const trackingText = getTrackingLabel(o)
+
+                  const idx  = STEPS.indexOf(o.status)
+                  const next = idx === -1 ? null : STEPS[idx + 1]
+
+                  const isExpanded = expanded === orderId
 
                   return (
-                    <React.Fragment key={o.tracking}>
+                    <React.Fragment key={orderId || trackingText}>
                       <tr>
-                        <td>{o.tracking}</td>
+                        <td>{trackingText}</td>
                         <td>{o.customerName}</td>
                         <td>{o.phone}</td>
 
-                        {/* Option B: single two-line address */}
+                        {/* Delivery address – two lines */}
                         <td>
                           {o.county}, {o.constituency}
                           <br />
@@ -131,23 +173,23 @@ export default function AdminOrders() {
                         </td>
 
                         <td>
-                          <span
-                            className={
-                              o.status === 'paid'
-                                ? 'badge bg-success'
-                                : 'badge bg-warning text-dark'
-                            }
-                          >
-                            {o.status.replace(/_/g, ' ')}
+                          <span className={statusBadgeClass(o.status)}>
+                            {String(o.status || '').replace(/_/g, ' ') || 'unknown'}
                           </span>
                         </td>
-                        <td>{new Date(o.placedAt).toLocaleString()}</td>
+
+                        <td>
+                          {o.placedAt
+                            ? new Date(o.placedAt).toLocaleString()
+                            : '—'}
+                        </td>
+
                         <td>
                           {next ? (
                             <button
                               className="btn btn-sm btn-primary"
                               disabled={updating}
-                              onClick={() => updateStatus(o.tracking, next)}
+                              onClick={() => updateStatus(orderId, next)}
                             >
                               Mark “{next.replace(/_/g, ' ')}”
                             </button>
@@ -155,10 +197,11 @@ export default function AdminOrders() {
                             <span>—</span>
                           )}
                         </td>
+
                         <td>
                           <button
                             className="btn btn-sm btn-secondary"
-                            onClick={() => toggleDetails(o.tracking)}
+                            onClick={() => toggleDetails(orderId)}
                           >
                             {isExpanded ? 'Hide Details' : 'View Details'}
                           </button>
@@ -181,15 +224,20 @@ export default function AdminOrders() {
                                 </tr>
                               </thead>
                               <tbody>
-                                {o.cart.map((item, i) => (
+                                {(o.cart || []).map((item, i) => (
                                   <tr key={i}>
                                     <td>{item.name}</td>
                                     <td>{item.gender}</td>
                                     <td>{item.ageRange}</td>
                                     <td>{item.quantity}</td>
-                                    <td>KSH {item.price.toLocaleString()}</td>
                                     <td>
-                                      KSH {(item.price * item.quantity).toLocaleString()}
+                                      KSH {Number(item.price || 0).toLocaleString()}
+                                    </td>
+                                    <td>
+                                      KSH {(
+                                        Number(item.price || 0) *
+                                        Number(item.quantity || 0)
+                                      ).toLocaleString()}
                                     </td>
                                   </tr>
                                 ))}
