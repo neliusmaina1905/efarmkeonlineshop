@@ -1,6 +1,18 @@
 // models/Auction.js
 import mongoose from 'mongoose'
 
+const FarmerSubSchema = new mongoose.Schema(
+  {
+    name:          { type: String, required: true, trim: true },
+    phone:         { type: String, required: true, trim: true },
+    constituency:  { type: String, default: '', trim: true },
+    ward:          { type: String, default: '', trim: true },
+    goatsSupplied: { type: Number, required: true, min: 1 },
+    createdAt:     { type: Date, default: Date.now },
+  },
+  { _id: false }
+)
+
 const AuctionSchema = new mongoose.Schema(
   {
     title:        { type: String, required: true, trim: true },
@@ -14,17 +26,14 @@ const AuctionSchema = new mongoose.Schema(
 
     items:        [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
-    // running total of all goats recorded for this auction
-    totalGoatsSupplied: {
-      type: Number,
-      default: 0,
-    },
+    // NEW
+    totalGoatsSupplied: { type: Number, default: 0 },
+    farmers:            { type: [FarmerSubSchema], default: [] },
 
     isActive:     { type: Boolean, default: true },
 
-    // optional external marketplace link and label
     externalLink:      { type: String, default: '', trim: true },
-    externalLinkLabel: { type: String, default: '', trim: true }, // e.g. "View Products"
+    externalLinkLabel: { type: String, default: '', trim: true },
   },
   { timestamps: true }
 )
