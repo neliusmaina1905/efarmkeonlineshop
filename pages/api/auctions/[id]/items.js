@@ -13,24 +13,34 @@ export default async function handler(req, res) {
   if (!isId(id)) return res.status(400).json({ error: 'Invalid auction id' })
 
   const bypass = process.env.ADMIN_BYPASS === 'true'
+
+  // get session + role + userId once
+  let session = null
+  let role = 'guest'
+  let userId = null
+
   if (!bypass) {
-    const session = await getServerSession(req, res, authOptions)
-    if (!session || session.user?.role !== 'admin') {
-      return res.status(401).json({ error: 'Unauthorized' })
-    }
+    session = await getServerSession(req, res, authOptions)
+    role = session?.user?.role || 'guest'
+    userId = session?.user?.id || session?.user?._id || null
   }
 
   await dbConnect()
 
   // ---------- READ: list items in this auction ----------
   if (req.method === 'GET') {
+    // allow admin + subadmin (unless bypass)
+    if (!bypass && !['admin', 'subadmin'].includes(role)) {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+
     try {
       const auction = await Auction.findById(id)
         .populate({
           path: 'items',
           model: Product,
           select:
-            'name price quantity gender ageRange images video description reservedUntil sold source',
+            'name price quantity gender ageRange images video description reservedUntil sold source farmer createdBy',
         })
         .lean()
 
@@ -38,7 +48,12 @@ export default async function handler(req, res) {
 
       const now = Date.now()
       const items = (auction.items || [])
-        .filter(p => !p?.sold && (!p?.reservedUntil || new Date(p.reservedUntil).getTime() <= now))
+        .filter(
+          p =>
+            !p?.sold &&
+            (!p?.reservedUntil ||
+              new Date(p.reservedUntil).getTime() <= now)
+        )
         .map(p => ({
           _id: p._id.toString(),
           name: p.name,
@@ -50,6 +65,9 @@ export default async function handler(req, res) {
           ...(p.video ? { video: p.video } : {}),
           source: p.source || 'auction',
           sold: !!p.sold,
+          // extra info now available if you need it later
+          farmer: p.farmer || null,
+          createdBy: p.createdBy ? p.createdBy.toString?.() || p.createdBy : null,
         }))
 
       return res.status(200).json({ items })
@@ -61,10 +79,27 @@ export default async function handler(req, res) {
 
   // ---------- CREATE: add an item to this auction ----------
   if (req.method === 'POST') {
+    // admin + subadmin can create (unless bypass)
+    if (!bypass && !['admin', 'subadmin'].includes(role)) {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+
     try {
       const {
-        name, price, quantity, gender, ageRange,
-        description = '', images = [], video
+        name,
+        price,
+        quantity,
+        gender,
+        ageRange,
+        description = '',
+        images = [],
+        video,
+        // NEW: farmer fields from sub-admin UI
+        farmerName,
+        farmerPhone,
+        farmerConstituency,
+        farmerWard,
+        farmerGoatsSupplied,
       } = req.body || {}
 
       if (!name || typeof name !== 'string')
@@ -78,10 +113,33 @@ export default async function handler(req, res) {
       if (!ageRange)
         return res.status(400).json({ error: 'ageRange is required' })
       if (!Array.isArray(images))
-        return res.status(400).json({ error: 'images must be an array of URLs' })
+        return res
+          .status(400)
+          .json({ error: 'images must be an array of URLs' })
+
+      // For sub-admins, farmer details are required
+      if (!bypass && role === 'subadmin') {
+        if (
+          !farmerName ||
+          !farmerPhone ||
+          !farmerConstituency ||
+          !farmerWard
+        ) {
+          return res.status(400).json({
+            error:
+              'farmerName, farmerPhone, farmerConstituency and farmerWard are required for auction entries',
+          })
+        }
+      }
 
       const auction = await Auction.findById(id)
-      if (!auction) return res.status(404).json({ error: 'Auction not found' })
+      if (!auction)
+        return res.status(404).json({ error: 'Auction not found' })
+
+      const goatsSuppliedNumber =
+        farmerGoatsSupplied != null && !isNaN(Number(farmerGoatsSupplied))
+          ? Number(farmerGoatsSupplied)
+          : Number(quantity)
 
       const product = await Product.create({
         name,
@@ -93,9 +151,25 @@ export default async function handler(req, res) {
         images,
         ...(video ? { video } : {}),
         source: 'auction',
+        // NEW: attach farmer + creator if provided
+        ...(farmerName || farmerPhone || farmerConstituency || farmerWard
+          ? {
+              farmer: {
+                name: farmerName || '',
+                phone: farmerPhone || '',
+                constituency: farmerConstituency || '',
+                ward: farmerWard || '',
+                goatsSupplied: goatsSuppliedNumber,
+              },
+            }
+          : {}),
+        ...(userId && !bypass ? { createdBy: userId } : {}),
       })
 
-      await Auction.updateOne({ _id: id }, { $addToSet: { items: product._id } })
+      await Auction.updateOne(
+        { _id: id },
+        { $addToSet: { items: product._id } }
+      )
 
       return res.status(201).json({
         ok: true,
@@ -111,6 +185,10 @@ export default async function handler(req, res) {
           ...(product.video ? { video: product.video } : {}),
           sold: !!product.sold,
           source: 'auction',
+          farmer: product.farmer || null,
+          createdBy: product.createdBy
+            ? product.createdBy.toString?.() || product.createdBy
+            : null,
         },
       })
     } catch (err) {
@@ -121,10 +199,17 @@ export default async function handler(req, res) {
 
   // ---------- DELETE: detach/remove an item ----------
   if (req.method === 'DELETE') {
+    // only admins can delete (unless bypass)
+    if (!bypass && role !== 'admin') {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+
     try {
       const { productId, hardDelete = false } = req.body || {}
       if (!productId || !isId(productId)) {
-        return res.status(400).json({ error: 'Missing or invalid productId' })
+        return res
+          .status(400)
+          .json({ error: 'Missing or invalid productId' })
       }
 
       await Auction.updateOne(
@@ -144,5 +229,7 @@ export default async function handler(req, res) {
   }
 
   res.setHeader('Allow', ['GET', 'POST', 'DELETE'])
-  return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
+  return res
+    .status(405)
+    .json({ error: `Method ${req.method} Not Allowed` })
 }
