@@ -17,6 +17,7 @@ export default function SubadminAuctions({ auctions }) {
     constituency: '',
     ward: '',
     goatsSupplied: '',
+    pricePerGoat: '',          // 👈 NEW
   })
 
   const [saving, setSaving] = useState(false)
@@ -41,9 +42,16 @@ export default function SubadminAuctions({ auctions }) {
     }
 
     const goats = Number(form.goatsSupplied)
+    const price = Number(form.pricePerGoat)
 
     if (!goats || goats < 1) {
       setError('Number of goats supplied must be at least 1.')
+      setSaving(false)
+      return
+    }
+
+    if (!price || price <= 0) {
+      setError('Price per goat must be greater than 0.')
       setSaving(false)
       return
     }
@@ -60,6 +68,7 @@ export default function SubadminAuctions({ auctions }) {
             constituency: form.constituency,
             ward: form.ward,
             goatsSupplied: goats,
+            pricePerGoat: price,   // 👈 send price to API
           }),
         }
       )
@@ -76,6 +85,7 @@ export default function SubadminAuctions({ auctions }) {
         constituency: '',
         ward: '',
         goatsSupplied: '',
+        pricePerGoat: '',       // 👈 reset
       })
     } catch (err) {
       console.error(err)
@@ -183,6 +193,19 @@ export default function SubadminAuctions({ auctions }) {
               min="1"
               name="goatsSupplied"
               value={form.goatsSupplied}
+              onChange={onChange}
+              className="form-control"
+              required
+            />
+          </div>
+
+          <div className="col-md-4">
+            <label className="form-label">Price per goat (KSH)</label>
+            <input
+              type="number"
+              min="1"
+              name="pricePerGoat"
+              value={form.pricePerGoat}
               onChange={onChange}
               className="form-control"
               required
