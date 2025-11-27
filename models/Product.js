@@ -24,6 +24,14 @@ const ProductSchema = new mongoose.Schema(
       index: true,
     },
 
+    // 🔗 NEW: which auction this product/lot belongs to (if any)
+    auction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Auction',
+      default: null,
+      index: true,
+    },
+
     reservedUntil: { type: Date, default: null },
     sold:          { type: Boolean, default: false },
 
