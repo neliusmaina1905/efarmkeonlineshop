@@ -1,5 +1,5 @@
 // pages/subadmins/auctions.js
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '../api/auth/[...nextauth]'
@@ -17,17 +17,44 @@ export default function SubadminAuctions({ auctions }) {
     constituency: '',
     ward: '',
     goatsSupplied: '',
-    pricePerGoat: '',          // 👈 NEW
+    pricePerGoat: '',
   })
 
   const [saving, setSaving] = useState(false)
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
 
+  // NEW: farmers list + loading flag
+  const [farmers, setFarmers] = useState([])
+  const [loadingFarmers, setLoadingFarmers] = useState(false)
+
   const onChange = (e) => {
     const { name, value } = e.target
     setForm((f) => ({ ...f, [name]: value }))
   }
+
+  // NEW: load farmers for an auction
+  async function loadFarmers(auctionId) {
+    if (!auctionId) return
+    try {
+      setLoadingFarmers(true)
+      const res = await fetch(`/api/subadmins/auctions/${auctionId}/farmers`)
+      if (!res.ok) return
+      const data = await res.json()
+      if (data && Array.isArray(data.farmers)) {
+        setFarmers(data.farmers)
+      }
+    } catch (err) {
+      console.error('Failed to load farmers', err)
+    } finally {
+      setLoadingFarmers(false)
+    }
+  }
+
+  // Load farmers when auction changes or after a successful add
+  useEffect(() => {
+    loadFarmers(selectedAuction)
+  }, [selectedAuction, success])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -58,7 +85,7 @@ export default function SubadminAuctions({ auctions }) {
 
     try {
       const res = await fetch(
-        `/api/subadmins/auctions/${selectedAuction}/farmers`, // 👈 plural “subadmins”
+        `/api/subadmins/auctions/${selectedAuction}/farmers`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -68,7 +95,7 @@ export default function SubadminAuctions({ auctions }) {
             constituency: form.constituency,
             ward: form.ward,
             goatsSupplied: goats,
-            pricePerGoat: price,   // 👈 send price to API
+            pricePerGoat: price,
           }),
         }
       )
@@ -85,13 +112,46 @@ export default function SubadminAuctions({ auctions }) {
         constituency: '',
         ward: '',
         goatsSupplied: '',
-        pricePerGoat: '',       // 👈 reset
+        pricePerGoat: '',
       })
+      // optional: force reload (effect will also do this because success changes)
+      await loadFarmers(selectedAuction)
     } catch (err) {
       console.error(err)
       setError(err.message || 'Server error, please try again.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // NEW: retract/remove a farmer entry
+  async function handleRetract(index) {
+    if (!selectedAuction) return
+    if (!window.confirm('Remove this farmer entry?')) return
+
+    setError('')
+    setSuccess('')
+
+    try {
+      const res = await fetch(
+        `/api/subadmins/auctions/${selectedAuction}/farmers`,
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ index }),
+        }
+      )
+
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to remove entry')
+      }
+
+      setSuccess('Farmer entry removed.')
+      await loadFarmers(selectedAuction)
+    } catch (err) {
+      console.error(err)
+      setError(err.message || 'Server error, please try again.')
     }
   }
 
@@ -222,6 +282,54 @@ export default function SubadminAuctions({ auctions }) {
             </button>
           </div>
         </form>
+
+        {/* Farmers list with Retract actions */}
+        <h4 className="mt-5 mb-3">Farmers Recorded for this Auction</h4>
+
+        {loadingFarmers && <p>Loading farmers…</p>}
+
+        {!loadingFarmers && farmers.length === 0 && (
+          <p className="text-muted">No farmers recorded yet.</p>
+        )}
+
+        {farmers.length > 0 && (
+          <div className="table-responsive">
+            <table className="table table-sm align-middle">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Name</th>
+                  <th>Phone</th>
+                  <th>Constituency</th>
+                  <th>Ward</th>
+                  <th>Goats</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {farmers.map((f) => (
+                  <tr key={f.index}>
+                    <td>{f.index + 1}</td>
+                    <td>{f.name}</td>
+                    <td>{f.phone}</td>
+                    <td>{f.constituency}</td>
+                    <td>{f.ward}</td>
+                    <td>{f.goatsSupplied}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => handleRetract(f.index)}
+                      >
+                        Retract
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </main>
     </>
   )
