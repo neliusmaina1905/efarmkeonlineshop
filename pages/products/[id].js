@@ -106,6 +106,13 @@ export default function ProductDetail({ product }) {
     setCounty(val)
   }
 
+  // NEW: inline county change from banner
+  function handleCountyInline(e) {
+    const val = e.target.value
+    persistCounty(val)
+    // quantity will auto-adjust via the useEffect that watches minForCounty
+  }
+
   async function addToCartCore() {
     // update local cart
     const raw  = localStorage.getItem(CART_KEY) || '[]'
@@ -228,42 +235,66 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* Auction-only banner with updated hops rule */}
+        {/* Auction-only banner with inline county selector */}
         {isAuction && (
-          <div className="alert alert-info d-flex justify-content-between align-items-start">
-            <div>
-              <div className="fw-bold">Auction Delivery via {HUB_NAME}</div>
-              {Number.isFinite(activeHops) ? (
-                <>
-                  {activeHops === 0 && (
-                    <div>
-                      <strong>0 hops</strong>: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat, minimum <strong>1</strong>.
-                    </div>
-                  )}
-                  {activeHops >= 1 && activeHops <= 3 && (
-                    <div>
-                      <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat, minimum <strong>25</strong> goats.
-                    </div>
-                  )}
-                  {activeHops >= 4 && (
-                    <div>
-                      <strong>{activeHops} hops</strong>: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>), minimum <strong>{minForCounty}</strong> goats.<br/>
-                      Lorries needed: <strong>{lorries}</strong> • Fee: <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
-                    </div>
-                  )}
-                  <div className="mt-1">
-                    County: <strong>{county || '—'}</strong>{' '}
-                    {Number.isFinite(activeHops) && `(hops: ${activeHops})`}
-                    <button type="button" className="btn btn-link p-0 ms-2" onClick={() => setAskCounty(true)}>
-                      Change
-                    </button>
+          <div className="alert alert-info">
+            <div className="fw-bold">Auction Delivery via {HUB_NAME}</div>
+
+            {county && Number.isFinite(activeHops) ? (
+              <>
+                {activeHops === 0 && (
+                  <div>
+                    <strong>0 hops</strong>: Transport{' '}
+                    <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> per goat,
+                    minimum <strong>1</strong>.
                   </div>
-                </>
-              ) : (
-                <div className="mt-1">
-                  <em>Select your county of delivery to determine the cost of transportation.</em>
-                </div>
-              )}
+                )}
+                {activeHops >= 1 && activeHops <= 3 && (
+                  <div>
+                    <strong>{activeHops} hop{activeHops > 1 ? 's' : ''}</strong>:{' '}
+                    Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong>{' '}
+                    per goat, minimum <strong>25</strong> goats.
+                  </div>
+                )}
+                {activeHops >= 4 && (
+                  <div>
+                    <strong>{activeHops} hops</strong>: Transport{' '}
+                    <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (<em>ceil</em>),
+                    minimum <strong>{minForCounty}</strong> goats.<br />
+                    Lorries needed: <strong>{lorries}</strong> • Fee:{' '}
+                    <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="mt-1">
+                <em>Choose your county to see transport rules and minimum order.</em>
+              </div>
+            )}
+
+            <div className="mt-2">
+              <label className="form-label mb-1 small">County of delivery</label>
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <select
+                  className="form-select form-select-sm"
+                  value={county}
+                  onChange={handleCountyInline}
+                >
+                  <option value="">-- Choose County --</option>
+                  {COUNTIES.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                {county && Number.isFinite(activeHops) && (
+                  <span className="small text-muted">
+                    Hops: {activeHops} • Min {minForCounty} goat
+                    {minForCounty > 1 ? 's' : ''} • Transport:{' '}
+                    {perGoatBand
+                      ? `KSh ${PER_GOAT_FEE.toLocaleString()} per goat`
+                      : `KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil)`}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -468,9 +499,4 @@ export async function getServerSideProps({ params, req }) {
   const baseUrl  = `${protocol}://${host}`
 
   const res = await fetch(`${baseUrl}/api/products/${params.id}`)
-  if (!res.ok) return { notFound: true }
-  const product = await res.json()
 
-  if (!product.source) product.source = 'catalog'
-  return { props: { product } }
-}
