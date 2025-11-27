@@ -1,48 +1,64 @@
 // pages/subadmin/register.js
 import { useRouter } from 'next/router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Head from 'next/head'
+import Link from 'next/link'
 
 export default function SubadminRegister() {
   const router = useRouter()
-  const { token } = router.query
+  const { token: queryToken } = router.query
 
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    password: '',
-    confirm: '',
-  })
+  const [token, setToken] = useState('')
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+
+  const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const [error, setError] = useState(null)
+  const [success, setSuccess] = useState(null)
 
-  const onChange = (e) =>
-    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
+  // Validate token and load invite email
+  useEffect(() => {
+    if (!router.isReady) return
+    if (!queryToken || typeof queryToken !== 'string') {
+      setError('Missing invite token. Please open the full link you received.')
+      setLoading(false)
+      return
+    }
 
-  const handleSubmit = async (e) => {
+    const t = queryToken
+    setToken(t)
+
+    async function validate() {
+      setLoading(true)
+      setError(null)
+      try {
+        const res = await fetch(`/api/subadmins/register?token=${encodeURIComponent(t)}`)
+        const data = await res.json()
+        if (!res.ok) {
+          throw new Error(data.error || 'Invalid or expired invite link')
+        }
+        setEmail(data.email)
+      } catch (err) {
+        setError(err.message)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    validate()
+  }, [router.isReady, queryToken])
+
+  async function handleSubmit(e) {
     e.preventDefault()
-    setError('')
-    setSuccess('')
+    setError(null)
+    setSuccess(null)
 
-    if (!token) {
-      setError('Invalid or missing invite token. Please use the invite link you were sent.')
-      return
-    }
-    if (!form.name.trim()) {
-      setError('Name is required.')
-      return
-    }
-    if (!form.email.trim()) {
-      setError('Email is required.')
-      return
-    }
-    if (!form.password) {
-      setError('Password is required.')
-      return
-    }
-    if (form.password !== form.confirm) {
-      setError('Passwords do not match.')
+    if (password !== confirmPassword) {
+      setError('Passwords do not match')
       return
     }
 
@@ -53,20 +69,21 @@ export default function SubadminRegister() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token,
-          name: form.name.trim(),
-          email: form.email.trim(),
-          password: form.password,
+          name,
+          phone,
+          password,
         }),
       })
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Registration failed')
+        throw new Error(data.error || 'Could not complete registration')
       }
-      setSuccess(data.message || 'Account created. You can now log in.')
-      setForm({ name: '', email: '', password: '', confirm: '' })
-    } catch (e) {
-      console.error(e)
-      setError(e.message)
+
+      setSuccess('Account created successfully. You can now log in.')
+      // Optional: redirect to your login page after a short delay
+      // setTimeout(() => router.push('/auth/signin'), 2000)
+    } catch (err) {
+      setError(err.message)
     } finally {
       setSubmitting(false)
     }
@@ -82,81 +99,98 @@ export default function SubadminRegister() {
         />
       </Head>
 
-      <main className="container py-5" style={{ maxWidth: 600 }}>
-        <h2 className="mb-3">Sub-admin Registration</h2>
+      <main className="container py-5" style={{ maxWidth: '600px' }}>
+        <h2 className="mb-4 text-center">Field / Sub-admin Signup</h2>
 
-        {!token && (
-          <div className="alert alert-warning">
-            No invite token found in the URL. Make sure you opened the link sent by the admin.
+        {loading ? (
+          <p>Validating invitation…</p>
+        ) : error ? (
+          <div className="alert alert-danger">
+            {error}
           </div>
+        ) : (
+          <>
+            {success && (
+              <div className="alert alert-success">
+                {success}{' '}
+                {/* Adjust this link if your login page path is different */}
+                <span>
+                  Go to{' '}
+                  <Link href="/auth/signin" className="alert-link">
+                    login
+                  </Link>
+                  .
+                </span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate>
+              <div className="mb-3">
+                <label className="form-label">Email (from invite)</label>
+                <input
+                  type="email"
+                  className="form-control"
+                  value={email}
+                  disabled
+                  readOnly
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Full Name</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  required
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Phone Number</label>
+                <input
+                  type="tel"
+                  className="form-control"
+                  value={phone}
+                  onChange={e => setPhone(e.target.value)}
+                  placeholder="e.g. 07xx xxx xxx"
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Password</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="mb-4">
+                <label className="form-label">Confirm Password</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary w-100"
+                disabled={submitting}
+              >
+                {submitting ? 'Creating account…' : 'Create Account'}
+              </button>
+            </form>
+          </>
         )}
-
-        {error && <div className="alert alert-danger">{error}</div>}
-        {success && (
-          <div className="alert alert-success">
-            {success}
-            <div className="mt-2 small">
-              You can now log in using the normal login page.
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-3">
-          <div className="mb-3">
-            <label className="form-label">Full name</label>
-            <input
-              name="name"
-              className="form-control"
-              value={form.name}
-              onChange={onChange}
-              required
-            />
-          </div>
-
-          <div className="mb-3">
-            <label className="form-label">Email (must match invite)</label>
-            <input
-              type="email"
-              name="email"
-              className="form-control"
-              value={form.email}
-              onChange={onChange}
-              required
-            />
-          </div>
-
-          <div className="mb-3">
-            <label className="form-label">Password</label>
-            <input
-              type="password"
-              name="password"
-              className="form-control"
-              value={form.password}
-              onChange={onChange}
-              required
-            />
-          </div>
-
-          <div className="mb-3">
-            <label className="form-label">Confirm password</label>
-            <input
-              type="password"
-              name="confirm"
-              className="form-control"
-              value={form.confirm}
-              onChange={onChange}
-              required
-            />
-          </div>
-
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={submitting}
-          >
-            {submitting ? 'Creating account…' : 'Register as Sub-admin'}
-          </button>
-        </form>
       </main>
     </>
   )
