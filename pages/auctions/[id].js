@@ -1,9 +1,12 @@
 // pages/auctions/[id].js
 import Head from 'next/head'
+import Link from 'next/link'
 import dbConnect from '../../lib/mongodb'
 import Auction from '../../models/Auction'
+import Product from '../../models/Product'
+import mongoose from 'mongoose'
 
-export default function AuctionDetail({ auction }) {
+export default function AuctionDetail({ auction, products }) {
   if (!auction) {
     return (
       <main className="container py-5">
@@ -11,8 +14,6 @@ export default function AuctionDetail({ auction }) {
       </main>
     )
   }
-
-  const availableGoats = auction.totalGoatsSupplied ?? 0
 
   return (
     <>
@@ -23,9 +24,8 @@ export default function AuctionDetail({ auction }) {
 
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
-
         <p className="text-muted">
-          <strong>Location:</strong> {auction.location || 'TBA'}
+          <strong>Location:</strong> {auction.location}
           <br />
           <strong>Starts:</strong>{' '}
           {auction.startTime
@@ -37,12 +37,9 @@ export default function AuctionDetail({ auction }) {
             ? new Date(auction.endTime).toLocaleString()
             : 'TBA'}
         </p>
+        {auction.description && <p className="lead">{auction.description}</p>}
 
-        {auction.description && (
-          <p className="lead">{auction.description}</p>
-        )}
-
-        {/* Optional external link to the general marketplace */}
+        {/* Optional external marketplace link, if you set one on the auction */}
         {auction.externalLink && (
           <div className="text-center my-4">
             <a
@@ -56,15 +53,62 @@ export default function AuctionDetail({ auction }) {
           </div>
         )}
 
-        <hr />
-
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
-        <p>
-          <strong>Total available goats:</strong> {availableGoats}
+
+        {/* Public aggregate – comes from farmer capture */}
+        <p className="mb-4">
+          <strong>Total available goats:</strong>{' '}
+          {auction.totalGoatsSupplied ?? 0}
         </p>
 
-        {/* If in future you want an admin-only breakdown, you can add it here,
-            but keep farmer names out of the public UI. */}
+        {/* Purchase lots – these are normal marketplace products linked via items[] */}
+        {products.length ? (
+          <>
+            <h5 className="mb-3">Purchase from this auction</h5>
+            <div className="row">
+              {products.map((p) => (
+                <div key={p._id} className="col-md-4 mb-4">
+                  <div className="card h-100 shadow-sm">
+                    {p.images?.[0] && (
+                      <img
+                        src={p.images[0]}
+                        className="card-img-top"
+                        alt={p.name}
+                        style={{ objectFit: 'cover', height: 220 }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                        }}
+                      />
+                    )}
+                    <div className="card-body d-flex flex-column">
+                      <h5 className="card-title">{p.name}</h5>
+                      <p className="card-text">
+                        <strong>Price:</strong> KSH{' '}
+                        {Number(p.price ?? 0).toLocaleString()}
+                        <br />
+                        <strong>Available:</strong> {p.quantity ?? 'N/A'}
+                        <br />
+                        <strong>Gender:</strong> {p.gender ?? 'N/A'}
+                        <br />
+                        <strong>Age:</strong> {p.ageRange ?? 'N/A'}
+                      </p>
+                      <div className="mt-auto">
+                        <Link
+                          href={`/products/${p._id}`}
+                          className="btn btn-primary w-100"
+                        >
+                          View Details
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p>No specific sale lots have been published for this auction yet.</p>
+        )}
       </main>
 
       <style jsx>{`
@@ -87,29 +131,52 @@ export default function AuctionDetail({ auction }) {
 export async function getServerSideProps({ params }) {
   await dbConnect()
 
-  const doc = await Auction.findById(params.id)
-    .select(
-      'title description location startTime endTime externalLink externalLinkLabel totalGoatsSupplied'
-    )
-    .lean()
+  const aDoc = await Auction.findById(params.id).lean()
+  if (!aDoc) return { notFound: true }
 
-  if (!doc) {
-    return { props: { auction: null } }
-  }
+  // Build IDs array robustly (accept strings or ObjectIds)
+  const ids = Array.isArray(aDoc.items) ? aDoc.items : []
+  const objectIds = ids
+    .map((x) => {
+      try {
+        return new mongoose.Types.ObjectId(x)
+      } catch {
+        return null
+      }
+    })
+    .filter(Boolean)
+
+  const pDocs = objectIds.length
+    ? await Product.find({
+        _id: { $in: objectIds },
+        sold: { $ne: true },
+      }).lean()
+    : []
+
+  const products = pDocs.map((p) => ({
+    _id: p._id.toString(),
+    name: p.name || p.title || 'Goat',
+    price: p.price ?? 0,
+    quantity: p.quantity ?? p.stock ?? p.available ?? null,
+    gender: p.gender || null,
+    ageRange: p.ageRange || p.age || null,
+    images: p.images || p.photos || [],
+  }))
 
   return {
     props: {
       auction: {
-        _id: doc._id.toString(),
-        title: doc.title ?? '',
-        description: doc.description || '',
-        location: doc.location || '',
-        startTime: doc.startTime?.toISOString?.() ?? null,
-        endTime: doc.endTime?.toISOString?.() ?? null,
-        externalLink: doc.externalLink || '',
-        externalLinkLabel: doc.externalLinkLabel || '',
-        totalGoatsSupplied: doc.totalGoatsSupplied ?? 0,
+        _id: aDoc._id.toString(),
+        title: aDoc.title ?? '',
+        description: aDoc.description || null,
+        location: aDoc.location || '',
+        startTime: aDoc.startTime?.toISOString?.() ?? null,
+        endTime: aDoc.endTime?.toISOString?.() ?? null,
+        externalLink: aDoc.externalLink || '',
+        externalLinkLabel: aDoc.externalLinkLabel || '',
+        totalGoatsSupplied: aDoc.totalGoatsSupplied ?? 0,
       },
+      products,
     },
   }
 }
