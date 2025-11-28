@@ -8,6 +8,13 @@ const FarmerSubSchema = new mongoose.Schema(
     constituency:  { type: String, default: '', trim: true },
     ward:          { type: String, default: '', trim: true },
     goatsSupplied: { type: Number, required: true, min: 1 },
+
+    // NEW: optional price per goat (used by sub-admin form / lot price)
+    pricePerGoat:  { type: Number },
+
+    // NEW: base64 PNG string captured from the signature canvas
+    signature:     { type: String, default: '' },
+
     createdAt:     { type: Date, default: Date.now },
   },
   { _id: false }
@@ -26,7 +33,6 @@ const AuctionSchema = new mongoose.Schema(
 
     items:        [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
-    // NEW
     totalGoatsSupplied: { type: Number, default: 0 },
     farmers:            { type: [FarmerSubSchema], default: [] },
 
