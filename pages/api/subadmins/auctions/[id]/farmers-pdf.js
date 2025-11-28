@@ -70,7 +70,7 @@ export default async function handler(req, res) {
 
     doc.moveDown(1)
 
-    // ── TABLE HEADER ──────────────────────────────────────────────────────
+    // ── TABLE HEADER (no KSh/goat column) ─────────────────────────────────
     const tableTop = doc.y
     const rowHeight = 18
 
@@ -81,7 +81,6 @@ export default async function handler(req, res) {
       constituency: 300,
       ward: 390,
       goats: 470,
-      price: 520,
     }
 
     doc.fontSize(10).font('Helvetica-Bold')
@@ -91,20 +90,16 @@ export default async function handler(req, res) {
     doc.text('Constituency', col.constituency, tableTop)
     doc.text('Ward', col.ward, tableTop)
     doc.text('Goats', col.goats, tableTop, { width: 40, align: 'right' })
-    doc.text('KSh/goat', col.price, tableTop, { width: 60, align: 'right' })
 
     doc
       .moveTo(50, tableTop + rowHeight - 4)
       .lineTo(545, tableTop + rowHeight - 4)
       .stroke()
 
-    // ── TABLE BODY (no totals & no signature) ─────────────────────────────
+    // ── TABLE BODY (only goats count, no price) ───────────────────────────
     doc.font('Helvetica').fontSize(9)
 
     let y = tableTop + rowHeight
-
-    const formatMoney = (v) =>
-      (v || 0).toLocaleString('en-KE', { maximumFractionDigits: 0 })
 
     farmers.forEach((f, idx) => {
       // Simple page break handling
@@ -114,7 +109,6 @@ export default async function handler(req, res) {
       }
 
       const goats = Number(f.goatsSupplied || 0)
-      const pricePerGoat = Number(f.pricePerGoat || 0)
 
       doc.text(String(idx + 1), col.index, y)
       doc.text(f.name || '', col.name, y, { width: 120 })
@@ -125,12 +119,6 @@ export default async function handler(req, res) {
         width: 40,
         align: 'right',
       })
-      doc.text(
-        pricePerGoat ? formatMoney(pricePerGoat) : '',
-        col.price,
-        y,
-        { width: 60, align: 'right' }
-      )
 
       y += rowHeight
     })
