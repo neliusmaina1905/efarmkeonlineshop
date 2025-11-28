@@ -1,20 +1,13 @@
 // pages/api/subadmins/auctions/[id]/farmers-pdf.js
-import { getServerSession } from 'next-auth/next'
-import { authOptions } from '../../../auth/[...nextauth]'
+import PDFDocument from 'pdfkit'
+import fs from 'fs'
+import path from 'path'
 import dbConnect from '../../../../../lib/mongodb'
 import Auction from '../../../../../models/Auction'
-import PDFDocument from 'pdfkit'
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
-    return res.status(405).send('Method not allowed')
-  }
-
-  // Auth: only admin / subadmin
-  const session = await getServerSession(req, res, authOptions)
-  const role = session?.user?.role || 'user'
-  if (!session || (role !== 'admin' && role !== 'subadmin')) {
-    return res.status(401).send('Unauthorized')
+    return res.status(405).json({ error: 'Method not allowed' })
   }
 
   try {
@@ -23,88 +16,164 @@ export default async function handler(req, res) {
 
     const auction = await Auction.findById(id).lean()
     if (!auction) {
-      return res.status(404).send('Auction not found')
+      return res.status(404).json({ error: 'Auction not found' })
     }
 
-    const farmers = (auction.farmers || []).map((f, idx) => ({
-      index: idx + 1,
-      name: f.name || '',
-      phone: f.phone || '',
-      constituency: f.constituency || '',
-      ward: f.ward || '',
-      goatsSupplied: f.goatsSupplied || 0,
-    }))
+    const farmers = Array.isArray(auction.farmers) ? auction.farmers : []
 
-    // Prepare response as PDF download
+    // HTTP headers for PDF
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="auction-${id}-farmers.pdf"`
+      `inline; filename="farmers-${auction._id.toString()}.pdf"`
     )
 
-    const doc = new PDFDocument({ size: 'A4', margin: 40 })
+    const doc = new PDFDocument({ margin: 50, size: 'A4' })
     doc.pipe(res)
 
-    // Header
-    doc.fontSize(18).text(auction.title || 'Auction Farmers', {
-      align: 'center',
-    })
-    doc.moveDown(0.5)
-    doc.fontSize(11)
-    doc.text(`Location: ${auction.location || ''}`)
-    if (auction.startTime) {
-      doc.text(`Starts:   ${new Date(auction.startTime).toLocaleString()}`)
+    // ── HEADER: logo + title ──────────────────────────────────────────────
+    try {
+      const logoPath = path.join(process.cwd(), 'public', 'logo.png')
+      if (fs.existsSync(logoPath)) {
+        doc.image(logoPath, 50, 40, { width: 70 })
+      }
+    } catch (e) {
+      // if logo missing, silently ignore
+      console.error('Logo load failed (safe to ignore):', e.message)
     }
-    if (auction.endTime) {
-      doc.text(`Ends:     ${new Date(auction.endTime).toLocaleString()}`)
-    }
-    doc.text(`Total goats supplied: ${auction.totalGoatsSupplied || 0}`)
+
+    doc
+      .fontSize(18)
+      .text('EfarmerKE – Farmers Summary', 140, 50, { align: 'left' })
+      .moveDown(0.5)
+
+    doc
+      .fontSize(12)
+      .text(`Auction: ${auction.title || 'Untitled Auction'}`, { align: 'left' })
+      .text(`Location: ${auction.location || 'N/A'}`)
+      .text(
+        `Dates: ${
+          auction.startTime
+            ? new Date(auction.startTime).toLocaleString('en-KE')
+            : 'N/A'
+        }  →  ${
+          auction.endTime
+            ? new Date(auction.endTime).toLocaleString('en-KE')
+            : 'N/A'
+        }`
+      )
+
+    doc.moveDown(1)
+    doc
+      .moveTo(50, doc.y)
+      .lineTo(545, doc.y)
+      .stroke()
+
     doc.moveDown(1)
 
-    // Table header
-    doc.fontSize(11).text('Farmers List', { underline: true })
-    doc.moveDown(0.5)
+    // ── TABLE HEADER ──────────────────────────────────────────────────────
+    const tableTop = doc.y
+    const rowHeight = 18
 
-    const startX = doc.x
-    const widths = [25, 130, 100, 100, 80, 60] // approximate column widths
-
-    const row = (values) => {
-      let x = startX
-      values.forEach((val, i) => {
-        doc.text(String(val), x, doc.y, {
-          width: widths[i],
-          continued: i !== values.length - 1,
-        })
-        x += widths[i]
-      })
-      doc.moveDown(0.3)
+    const col = {
+      index: 50,
+      name: 70,
+      phone: 200,
+      constituency: 300,
+      ward: 390,
+      goats: 470,
+      price: 520,
     }
 
-    // Header row
-    doc.font('Helvetica-Bold')
-    row(['#', 'Name', 'Phone', 'Constituency', 'Ward', 'Goats'])
-    doc.font('Helvetica')
+    doc.fontSize(10).font('Helvetica-Bold')
+    doc.text('#', col.index, tableTop)
+    doc.text('Name', col.name, tableTop)
+    doc.text('Phone', col.phone, tableTop)
+    doc.text('Constituency', col.constituency, tableTop)
+    doc.text('Ward', col.ward, tableTop)
+    doc.text('Goats', col.goats, tableTop, { width: 40, align: 'right' })
+    doc.text('KSh/goat', col.price, tableTop, { width: 60, align: 'right' })
 
-    farmers.forEach((f) => {
-      row([
-        f.index,
-        f.name,
-        f.phone,
-        f.constituency,
-        f.ward,
-        f.goatsSupplied,
-      ])
+    doc.moveTo(50, tableTop + rowHeight - 4)
+      .lineTo(545, tableTop + rowHeight - 4)
+      .stroke()
+
+    // ── TABLE BODY ────────────────────────────────────────────────────────
+    doc.font('Helvetica').fontSize(9)
+
+    let y = tableTop + rowHeight
+    let totalGoats = 0
+    let totalValue = 0
+    let hasPrice = false
+
+    const formatMoney = (v) =>
+      (v || 0).toLocaleString('en-KE', { maximumFractionDigits: 0 })
+
+    farmers.forEach((f, idx) => {
+      // simple page break handling
+      if (y > 750) {
+        doc.addPage()
+        y = 50
+      }
+
+      const goats = Number(f.goatsSupplied || 0)
+      const pricePerGoat = Number(f.pricePerGoat || 0)
+
+      totalGoats += goats
+      if (pricePerGoat > 0) {
+        hasPrice = true
+        totalValue += goats * pricePerGoat
+      }
+
+      doc.text(String(idx + 1), col.index, y)
+      doc.text(f.name || '', col.name, y, { width: 120 })
+      doc.text(f.phone || '', col.phone, y, { width: 90 })
+      doc.text(f.constituency || '', col.constituency, y, { width: 80 })
+      doc.text(f.ward || '', col.ward, y, { width: 70 })
+      doc.text(String(goats || ''), col.goats, y, {
+        width: 40,
+        align: 'right',
+      })
+      doc.text(
+        pricePerGoat ? formatMoney(pricePerGoat) : '',
+        col.price,
+        y,
+        { width: 60, align: 'right' }
+      )
+
+      y += rowHeight
     })
 
-    if (farmers.length === 0) {
-      doc.text('No farmers recorded for this auction yet.')
+    // ── TOTALS SECTION ────────────────────────────────────────────────────
+    doc.moveDown(2)
+    doc.font('Helvetica-Bold').fontSize(11)
+    doc.text(`Total farmers: ${farmers.length}`)
+    doc.text(`Total goats supplied: ${totalGoats}`)
+
+    if (hasPrice) {
+      doc.text(
+        `Estimated total value (farm-gate): KSh ${formatMoney(totalValue)}`
+      )
     }
+
+    // ── SIGNATURE BLOCK ───────────────────────────────────────────────────
+    doc.moveDown(3)
+    doc.font('Helvetica').fontSize(11)
+    doc.text('Prepared by: ______________________________')
+    doc.moveDown(1)
+    doc.text('Signature:   ______________________________')
+    doc.moveDown(1)
+    doc.text(
+      `Date:        ${new Date().toLocaleDateString('en-KE')}`
+    )
 
     doc.end()
   } catch (err) {
-    console.error('Error generating PDF', err)
+    console.error('Error generating farmers PDF:', err)
     if (!res.headersSent) {
-      res.status(500).send('Failed to generate PDF')
+      return res
+        .status(500)
+        .json({ error: 'Failed to generate farmers PDF.' })
     }
   }
 }
