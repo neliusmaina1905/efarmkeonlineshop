@@ -21,6 +21,7 @@ export default async function handler(req, res) {
 
     const farmers = Array.isArray(auction.farmers) ? auction.farmers : []
 
+    // PDF headers
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
@@ -30,7 +31,7 @@ export default async function handler(req, res) {
     const doc = new PDFDocument({ margin: 50, size: 'A4' })
     doc.pipe(res)
 
-    // Header with logo
+    // Header with logo (optional)
     try {
       const logoPath = path.join(process.cwd(), 'public', 'logo.png')
       if (fs.existsSync(logoPath)) {
@@ -40,6 +41,7 @@ export default async function handler(req, res) {
       console.error('Logo load failed (safe to ignore):', e.message)
     }
 
+    // Title + auction info
     doc
       .fontSize(18)
       .text('EfarmerKE – Farmers Summary', 140, 50, { align: 'left' })
@@ -72,7 +74,6 @@ export default async function handler(req, res) {
     // TABLE with grid + signature column
     const tableLeft = 50
     const tableRight = 545
-    const tableWidth = tableRight - tableLeft
     const rowHeight = 40 // a bit taller for signatures
 
     // Column borders (7 columns: #, Name, Phone, Constituency, Ward, No of Goats, Signature)
@@ -84,7 +85,7 @@ export default async function handler(req, res) {
       tableLeft + 300,       // Constituency
       tableLeft + 370,       // Ward
       tableLeft + 440,       // No of Goats
-      tableRight,            // Signature
+      tableRight,            // Signature (right edge)
     ]
 
     const colX = {
@@ -94,13 +95,15 @@ export default async function handler(req, res) {
       constituency: tableLeft + 226,
       ward: tableLeft + 306,
       goats: tableLeft + 446,
-      signature: tableLeft + 446 + 40, // start a bit inside signature col
+      // signature column will be drawn using colBorders[6]..colBorders[7]
     }
 
     function drawRowGrid(y) {
       const yBottom = y + rowHeight
+      // top & bottom lines
       doc.moveTo(tableLeft, y).lineTo(tableRight, y).stroke()
       doc.moveTo(tableLeft, yBottom).lineTo(tableRight, yBottom).stroke()
+      // vertical column lines
       colBorders.forEach((x) => {
         doc.moveTo(x, y).lineTo(x, yBottom).stroke()
       })
@@ -130,9 +133,12 @@ export default async function handler(req, res) {
     y += rowHeight
 
     farmers.forEach((f, idx) => {
+      // New page if needed
       if (y + rowHeight > 780) {
         doc.addPage()
         y = 50
+
+        // redraw header row on new page
         drawRowGrid(y)
         const newHeaderY = y + 8
         doc.font('Helvetica-Bold').fontSize(10)
@@ -146,6 +152,7 @@ export default async function handler(req, res) {
           align: 'right',
         })
         doc.text('Signature', colBorders[6] + 5, newHeaderY)
+
         doc.font('Helvetica').fontSize(9)
         y += rowHeight
       }
@@ -166,12 +173,31 @@ export default async function handler(req, res) {
         align: 'right',
       })
 
-      // Signature image, if present
+      // Signature image, if present (base64 PNG)
       if (f.signature) {
         try {
           const base64 = f.signature.split(',')[1] || f.signature
           const imgBuffer = Buffer.from(base64, 'base64')
           const sigWidth = colBorders[7] - colBorders[6] - 8
           const sigHeight = rowHeight - 12
+
           doc.image(imgBuffer, colBorders[6] + 4, y + 6, {
-            width: s
+            width: sigWidth,
+            height: sigHeight,
+          })
+        } catch (e) {
+          console.error('Failed to render signature image:', e.message)
+        }
+      }
+
+      y += rowHeight
+    })
+
+    doc.end()
+  } catch (err) {
+    console.error('Error generating farmers PDF', err)
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to generate PDF' })
+    }
+  }
+}
