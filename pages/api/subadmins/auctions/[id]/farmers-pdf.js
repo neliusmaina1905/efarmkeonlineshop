@@ -38,7 +38,6 @@ export default async function handler(req, res) {
         doc.image(logoPath, 50, 40, { width: 70 })
       }
     } catch (e) {
-      // if logo missing, silently ignore
       console.error('Logo load failed (safe to ignore):', e.message)
     }
 
@@ -94,23 +93,21 @@ export default async function handler(req, res) {
     doc.text('Goats', col.goats, tableTop, { width: 40, align: 'right' })
     doc.text('KSh/goat', col.price, tableTop, { width: 60, align: 'right' })
 
-    doc.moveTo(50, tableTop + rowHeight - 4)
+    doc
+      .moveTo(50, tableTop + rowHeight - 4)
       .lineTo(545, tableTop + rowHeight - 4)
       .stroke()
 
-    // ── TABLE BODY ────────────────────────────────────────────────────────
+    // ── TABLE BODY (no totals & no signature) ─────────────────────────────
     doc.font('Helvetica').fontSize(9)
 
     let y = tableTop + rowHeight
-    let totalGoats = 0
-    let totalValue = 0
-    let hasPrice = false
 
     const formatMoney = (v) =>
       (v || 0).toLocaleString('en-KE', { maximumFractionDigits: 0 })
 
     farmers.forEach((f, idx) => {
-      // simple page break handling
+      // Simple page break handling
       if (y > 750) {
         doc.addPage()
         y = 50
@@ -118,12 +115,6 @@ export default async function handler(req, res) {
 
       const goats = Number(f.goatsSupplied || 0)
       const pricePerGoat = Number(f.pricePerGoat || 0)
-
-      totalGoats += goats
-      if (pricePerGoat > 0) {
-        hasPrice = true
-        totalValue += goats * pricePerGoat
-      }
 
       doc.text(String(idx + 1), col.index, y)
       doc.text(f.name || '', col.name, y, { width: 120 })
@@ -143,29 +134,6 @@ export default async function handler(req, res) {
 
       y += rowHeight
     })
-
-    // ── TOTALS SECTION ────────────────────────────────────────────────────
-    doc.moveDown(2)
-    doc.font('Helvetica-Bold').fontSize(11)
-    doc.text(`Total farmers: ${farmers.length}`)
-    doc.text(`Total goats supplied: ${totalGoats}`)
-
-    if (hasPrice) {
-      doc.text(
-        `Estimated total value (farm-gate): KSh ${formatMoney(totalValue)}`
-      )
-    }
-
-    // ── SIGNATURE BLOCK ───────────────────────────────────────────────────
-    doc.moveDown(3)
-    doc.font('Helvetica').fontSize(11)
-    doc.text('Prepared by: ______________________________')
-    doc.moveDown(1)
-    doc.text('Signature:   ______________________________')
-    doc.moveDown(1)
-    doc.text(
-      `Date:        ${new Date().toLocaleDateString('en-KE')}`
-    )
 
     doc.end()
   } catch (err) {
