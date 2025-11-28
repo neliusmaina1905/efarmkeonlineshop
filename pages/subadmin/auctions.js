@@ -1,5 +1,5 @@
 // pages/subadmins/auctions.js
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Head from 'next/head'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '../api/auth/[...nextauth]'
@@ -24,16 +24,72 @@ export default function SubadminAuctions({ auctions }) {
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
 
-  // farmers list + loading flag
+  // Farmers list + loading flag
   const [farmers, setFarmers] = useState([])
   const [loadingFarmers, setLoadingFarmers] = useState(false)
+
+  // Signature canvas refs
+  const canvasRef = useRef(null)
+  const drawingRef = useRef(false)
 
   const onChange = (e) => {
     const { name, value } = e.target
     setForm((f) => ({ ...f, [name]: value }))
   }
 
-  // load farmers for an auction
+  // --- signature helpers ---------------------------------------------------
+  function getCanvasPos(e) {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const isTouch = e.touches && e.touches[0]
+    const clientX = isTouch ? e.touches[0].clientX : e.clientX
+    const clientY = isTouch ? e.touches[0].clientY : e.clientY
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+    }
+  }
+
+  function handlePointerDown(e) {
+    e.preventDefault()
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    const { x, y } = getCanvasPos(e)
+    ctx.strokeStyle = '#000000'
+    ctx.lineWidth = 2
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    drawingRef.current = true
+  }
+
+  function handlePointerMove(e) {
+    if (!drawingRef.current) return
+    e.preventDefault()
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    const { x, y } = getCanvasPos(e)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  function handlePointerUp(e) {
+    if (!drawingRef.current) return
+    e.preventDefault()
+    drawingRef.current = false
+  }
+
+  function clearSignature() {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+  }
+
+  // --- load farmers for an auction ----------------------------------------
   async function loadFarmers(auctionId) {
     if (!auctionId) return
     try {
@@ -83,6 +139,16 @@ export default function SubadminAuctions({ auctions }) {
       return
     }
 
+    // capture signature from canvas
+    let signatureDataUrl = ''
+    if (canvasRef.current) {
+      try {
+        signatureDataUrl = canvasRef.current.toDataURL('image/png')
+      } catch (err) {
+        console.error('Signature capture failed', err)
+      }
+    }
+
     try {
       const res = await fetch(
         `/api/subadmins/auctions/${selectedAuction}/farmers`,
@@ -96,6 +162,7 @@ export default function SubadminAuctions({ auctions }) {
             ward: form.ward,
             goatsSupplied: goats,
             pricePerGoat: price,
+            signature: signatureDataUrl, // 👈 send signature
           }),
         }
       )
@@ -114,6 +181,7 @@ export default function SubadminAuctions({ auctions }) {
         goatsSupplied: '',
         pricePerGoat: '',
       })
+      clearSignature()
       await loadFarmers(selectedAuction)
     } catch (err) {
       console.error(err)
@@ -123,7 +191,7 @@ export default function SubadminAuctions({ auctions }) {
     }
   }
 
-  // retract/remove a farmer entry
+  // Retract/remove a farmer entry
   async function handleRetract(index) {
     if (!selectedAuction) return
     if (!window.confirm('Remove this farmer entry?')) return
@@ -154,10 +222,8 @@ export default function SubadminAuctions({ auctions }) {
     }
   }
 
-  // NEW: open PDF export in a new tab
   function handleExportPdf() {
     if (!selectedAuction) return
-    if (typeof window === 'undefined') return
     window.open(
       `/api/subadmins/auctions/${selectedAuction}/farmers-pdf`,
       '_blank'
@@ -281,6 +347,43 @@ export default function SubadminAuctions({ auctions }) {
             />
           </div>
 
+          {/* Signature capture */}
+          <div className="col-12">
+            <label className="form-label">Farmer Signature</label>
+            <p className="text-muted small mb-1">
+              Ask the farmer to sign in the box below using their finger or mouse.
+            </p>
+            <div
+              style={{
+                border: '1px solid #ccc',
+                borderRadius: 4,
+                width: '100%',
+                maxWidth: 420,
+              }}
+            >
+              <canvas
+                ref={canvasRef}
+                width={400}
+                height={150}
+                style={{ width: '100%', height: '150px', touchAction: 'none' }}
+                onMouseDown={handlePointerDown}
+                onMouseMove={handlePointerMove}
+                onMouseUp={handlePointerUp}
+                onMouseLeave={handlePointerUp}
+                onTouchStart={handlePointerDown}
+                onTouchMove={handlePointerMove}
+                onTouchEnd={handlePointerUp}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary mt-2"
+              onClick={clearSignature}
+            >
+              Clear Signature
+            </button>
+          </div>
+
           <div className="col-12">
             <button
               type="submit"
@@ -292,7 +395,7 @@ export default function SubadminAuctions({ auctions }) {
           </div>
         </form>
 
-        {/* Farmers list with Retract actions + Export PDF */}
+        {/* Farmers list with Retract actions */}
         <div className="d-flex align-items-center mt-5 mb-3">
           <h4 className="mb-0">Farmers Recorded for this Auction</h4>
           <button
@@ -321,7 +424,7 @@ export default function SubadminAuctions({ auctions }) {
                   <th>Phone</th>
                   <th>Constituency</th>
                   <th>Ward</th>
-                  <th>Goats</th>
+                  <th>No of Goats</th>
                   <th></th>
                 </tr>
               </thead>
