@@ -113,8 +113,10 @@ export default function Checkout() {
     isAuctionCart && router.query.adminOrder === '1'
 
   // What payment methods are allowed?
+  // Card => non-auction OR admin-created auction
   const canUseCard = !isAuctionCart || adminInitiatedAuction
-  const canUseCash = isAuctionCart && adminInitiatedAuction
+  // Cash => any auction order (your new requirement)
+  const canUseCash = isAuctionCart
 
   // Amount logic:
   // - Auction carts: pay 100% now
@@ -167,10 +169,8 @@ export default function Checkout() {
     if (!canUseCard && method === 'card') {
       setMethod('mpesa')
     }
-    if (!canUseCash && method === 'cash') {
-      setMethod('mpesa')
-    }
-  }, [canUseCard, canUseCash, method])
+    // cash is always allowed for auctions now, so only need to guard card
+  }, [canUseCard, method])
 
   // county → constituencies
   useEffect(() => {
@@ -347,8 +347,8 @@ export default function Checkout() {
       showToast('Please sign in to place an order.')
       return
     }
-    if (!isAuctionCart || !adminInitiatedAuction) {
-      showToast('Cash option is only available for admin-initiated auction orders.')
+    if (!isAuctionCart) {
+      showToast('Cash option is only available for auction orders.')
       return
     }
     try {
@@ -494,14 +494,15 @@ export default function Checkout() {
                   {adminInitiatedAuction ? (
                     <>
                       <strong>Auction order (admin-initiated):</strong>{' '}
-                      Full payment required at checkout. You may pay via M-Pesa,
-                      or select Cash to pay on delivery/collection.
+                      Full payment required at checkout. You may pay via
+                      M-Pesa, Card, or select Cash to pay on
+                      delivery/collection.
                     </>
                   ) : (
                     <>
-                      <strong>Auction order:</strong>{' '}
-                      Full payment required via M-Pesa. Cash option is only
-                      available for orders initiated by the admin.
+                      <strong>Auction order:</strong> Full payment required at
+                      checkout. You may pay via M-Pesa or select Cash to pay on
+                      delivery/collection.
                     </>
                   )}
                 </div>
