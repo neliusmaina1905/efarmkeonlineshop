@@ -102,8 +102,24 @@ export default function Checkout() {
     [cart]
   )
 
+  // NEW: detect if this auction checkout was initiated by admin
+  // e.g. /checkout?adminOrder=1 or /checkout?from=admin
+  const adminInitiatedAuction = useMemo(() => {
+    if (!isAuctionCart) return false
+    const { adminOrder, from } = router.query
+    return adminOrder === '1' || from === 'admin'
+  }, [isAuctionCart, router.query])
+
+  // If this is an auction cart NOT initiated by admin,
+  // force payment method back to M-Pesa (no card/cash allowed).
+  useEffect(() => {
+    if (isAuctionCart && !adminInitiatedAuction && (method === 'card' || method === 'cash')) {
+      setMethod('mpesa')
+    }
+  }, [isAuctionCart, adminInitiatedAuction, method])
+
   // Amount logic:
-  // - Auction carts: pay 100% now (for card/M-Pesa)
+  // - Auction carts: pay 100% now (for allowed methods)
   // - Regular carts: pay 50% deposit now
   const depositAmount = useMemo(
     () => (isAuctionCart ? total : Math.round(total * 0.5)),
@@ -319,6 +335,10 @@ export default function Checkout() {
       showToast('Cash option is only available for auction orders.')
       return
     }
+    if (!adminInitiatedAuction) {
+      showToast('Cash option is only available on admin-initiated auction orders.')
+      return
+    }
     try {
       const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
       const payload = {
@@ -440,7 +460,19 @@ export default function Checkout() {
             <div className="mb-2">
               {isAuctionCart ? (
                 <div className="alert alert-info">
-                  <strong>Auction order:</strong> Full payment required at checkout (Card or M-Pesa), or select Cash to pay on delivery/collection.
+                  {adminInitiatedAuction ? (
+                    <>
+                      <strong>Auction order (admin-initiated):</strong>{' '}
+                      Full payment required at checkout. You may pay via M-Pesa or Card,
+                      or select Cash to pay on delivery/collection.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Auction order:</strong>{' '}
+                      Full payment required via M-Pesa. Card and Cash options are only
+                      available for orders initiated by the admin.
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="alert alert-secondary">
@@ -449,28 +481,40 @@ export default function Checkout() {
               )}
             </div>
 
+            {/* payment method selector */}
             <div className="mb-4">
               <label className="me-3">
                 <input
                   type="radio"
                   checked={method === 'mpesa'}
                   onChange={() => setMethod('mpesa')}
-                /> M-Pesa
+                />{' '}
+                M-Pesa
               </label>
-              <label className="ms-3">
-                <input
-                  type="radio"
-                  checked={method === 'card'}
-                  onChange={() => setMethod('card')}
-                /> Credit/Debit Card
-              </label>
-              {isAuctionCart && (
+
+              {/* Card allowed:
+                    - all regular carts
+                    - auction carts ONLY if adminInitiatedAuction */}
+              {(!isAuctionCart || adminInitiatedAuction) && (
+                <label className="ms-3">
+                  <input
+                    type="radio"
+                    checked={method === 'card'}
+                    onChange={() => setMethod('card')}
+                  />{' '}
+                  Credit/Debit Card
+                </label>
+              )}
+
+              {/* Cash allowed only for admin-initiated auction carts */}
+              {isAuctionCart && adminInitiatedAuction && (
                 <label className="ms-3">
                   <input
                     type="radio"
                     checked={method === 'cash'}
                     onChange={() => setMethod('cash')}
-                  /> Cash
+                  />{' '}
+                  Cash
                 </label>
               )}
             </div>
@@ -523,7 +567,7 @@ export default function Checkout() {
                       required
                       value={form.county}
                       onChange={handleChange}
-                      disabled={lockedCounty}  // 🔒 lock when prefilled
+                      disabled={lockedCounty}
                       title={lockedCounty ? 'County is set from your cart selection' : 'Select your county'}
                     >
                       <option value="">-- Select County --</option>
@@ -578,14 +622,15 @@ export default function Checkout() {
                 </button>
               )}
 
-              {method === 'cash' && isAuctionCart && (
+              {method === 'cash' && isAuctionCart && adminInitiatedAuction && (
                 <button type="submit" className="btn btn-outline-dark">
                   Place Order (Cash)
                 </button>
               )}
             </form>
 
-            {method === 'card' && (
+            {/* Card form ONLY when card method is selected and allowed */}
+            {method === 'card' && (!isAuctionCart || adminInitiatedAuction) && (
               <Elements stripe={stripePromise}>
                 <StripeCardForm
                   amount={depositAmount * 100} // cents
