@@ -71,22 +71,22 @@ export default async function handler(req, res) {
 
     // ===== TABLE LAYOUT =====
     const tableLeft = 50
-    const tableRight = 545 // still within page margins
+    const tableRight = 545
     const rowHeight = 40
 
-    // Rebalanced columns so Signature fits comfortably:
-    // [#, Name, Phone, Constituency, Ward, No of Goats, Signature]
+    // Wider Signature column; slightly tighter others
+    // [#,  Name,   Phone,  Constituency, Ward, Goats, Signature]
     const colBorders = [
-      tableLeft,        // 0  left edge
+      tableLeft,        // 0
       tableLeft + 25,   // 1  #
-      tableLeft + 135,  // 2  Name
-      tableLeft + 235,  // 3  Phone
-      tableLeft + 325,  // 4  Constituency
-      tableLeft + 405,  // 5  Ward
-      tableLeft + 475,  // 6  No of Goats
+      tableLeft + 175,  // 2  Name
+      tableLeft + 275,  // 3  Phone
+      tableLeft + 355,  // 4  Constituency
+      tableLeft + 425,  // 5  Ward
+      tableLeft + 485,  // 6  Goats
       tableRight,       // 7  Signature
     ]
-    // widths: 25, 110, 100, 90, 80, 70, 70
+    // widths: 25,150,100,80,70,60,60
 
     const colWidth = (i) => colBorders[i + 1] - colBorders[i]
 
@@ -121,7 +121,7 @@ export default async function handler(req, res) {
     doc.text('Ward', colBorders[4] + 5, headerY, {
       width: colWidth(4) - 10,
     })
-    doc.text('No of Goats', colBorders[5] + 5, headerY, {
+    doc.text('Goats', colBorders[5] + 5, headerY, {
       width: colWidth(5) - 10,
       align: 'center',
     })
@@ -158,7 +158,7 @@ export default async function handler(req, res) {
         doc.text('Ward', colBorders[4] + 5, newHeaderY, {
           width: colWidth(4) - 10,
         })
-        doc.text('No of Goats', colBorders[5] + 5, newHeaderY, {
+        doc.text('Goats', colBorders[5] + 5, newHeaderY, {
           width: colWidth(5) - 10,
           align: 'center',
         })
