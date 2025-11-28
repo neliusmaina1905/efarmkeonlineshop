@@ -70,52 +70,97 @@ export default async function handler(req, res) {
 
     doc.moveDown(1)
 
-    // ── TABLE HEADER (no KSh/goat column) ─────────────────────────────────
-    const tableTop = doc.y
+    // ── TABLE SETUP (with grid) ───────────────────────────────────────────
+    const tableLeft = 50
+    const tableRight = 545
+    const tableWidth = tableRight - tableLeft
     const rowHeight = 18
 
-    const col = {
-      index: 50,
-      name: 70,
-      phone: 200,
-      constituency: 300,
-      ward: 390,
-      goats: 470,
+    // Column borders (x positions)
+    const colBorders = [
+      tableLeft,      // left edge
+      tableLeft + 20, // after #
+      tableLeft + 135, // after Name
+      tableLeft + 255, // after Phone
+      tableLeft + 355, // after Constituency
+      tableLeft + 440, // after Ward
+      tableRight,     // right edge
+    ]
+
+    // Text positions inside cells
+    const colX = {
+      index: tableLeft + 6,
+      name: tableLeft + 24,
+      phone: tableLeft + 140,
+      constituency: tableLeft + 260,
+      ward: tableLeft + 360,
+      goats: tableLeft + 450,
     }
 
+    // Helper: draw the grid for one row (top+bottom lines & verticals)
+    function drawRowGrid(y) {
+      const yBottom = y + rowHeight
+      // horizontal top & bottom
+      doc.moveTo(tableLeft, y).lineTo(tableRight, y).stroke()
+      doc.moveTo(tableLeft, yBottom).lineTo(tableRight, yBottom).stroke()
+      // verticals
+      colBorders.forEach((x) => {
+        doc.moveTo(x, y).lineTo(x, yBottom).stroke()
+      })
+    }
+
+    // ── TABLE HEADER ──────────────────────────────────────────────────────
+    let y = doc.y + 5
+
     doc.fontSize(10).font('Helvetica-Bold')
-    doc.text('#', col.index, tableTop)
-    doc.text('Name', col.name, tableTop)
-    doc.text('Phone', col.phone, tableTop)
-    doc.text('Constituency', col.constituency, tableTop)
-    doc.text('Ward', col.ward, tableTop)
-    doc.text('Goats', col.goats, tableTop, { width: 40, align: 'right' })
 
-    doc
-      .moveTo(50, tableTop + rowHeight - 4)
-      .lineTo(545, tableTop + rowHeight - 4)
-      .stroke()
+    // Draw header grid row
+    drawRowGrid(y)
 
-    // ── TABLE BODY (only goats count, no price) ───────────────────────────
+    const headerTextY = y + 4
+
+    doc.text('#', colX.index, headerTextY)
+    doc.text('Name', colX.name, headerTextY)
+    doc.text('Phone', colX.phone, headerTextY)
+    doc.text('Constituency', colX.constituency, headerTextY)
+    doc.text('Ward', colX.ward, headerTextY)
+    doc.text('Goats', colX.goats, headerTextY, { width: 40, align: 'right' })
+
+    // ── TABLE BODY (rows in cells) ────────────────────────────────────────
     doc.font('Helvetica').fontSize(9)
-
-    let y = tableTop + rowHeight
+    y += rowHeight
 
     farmers.forEach((f, idx) => {
-      // Simple page break handling
-      if (y > 750) {
+      // Simple page-break handling
+      if (y + rowHeight > 780) {
         doc.addPage()
         y = 50
+
+        // re-draw header on new page
+        drawRowGrid(y)
+        const newHeaderY = y + 4
+        doc.font('Helvetica-Bold').fontSize(10)
+        doc.text('#', colX.index, newHeaderY)
+        doc.text('Name', colX.name, newHeaderY)
+        doc.text('Phone', colX.phone, newHeaderY)
+        doc.text('Constituency', colX.constituency, newHeaderY)
+        doc.text('Ward', colX.ward, newHeaderY)
+        doc.text('Goats', colX.goats, newHeaderY, { width: 40, align: 'right' })
+        doc.font('Helvetica').fontSize(9)
+        y += rowHeight
       }
 
+      drawRowGrid(y)
+
+      const rowTextY = y + 4
       const goats = Number(f.goatsSupplied || 0)
 
-      doc.text(String(idx + 1), col.index, y)
-      doc.text(f.name || '', col.name, y, { width: 120 })
-      doc.text(f.phone || '', col.phone, y, { width: 90 })
-      doc.text(f.constituency || '', col.constituency, y, { width: 80 })
-      doc.text(f.ward || '', col.ward, y, { width: 70 })
-      doc.text(String(goats || ''), col.goats, y, {
+      doc.text(String(idx + 1), colX.index, rowTextY)
+      doc.text(f.name || '', colX.name, rowTextY, { width: 110 })
+      doc.text(f.phone || '', colX.phone, rowTextY, { width: 100 })
+      doc.text(f.constituency || '', colX.constituency, rowTextY, { width: 95 })
+      doc.text(f.ward || '', colX.ward, rowTextY, { width: 80 })
+      doc.text(String(goats || ''), colX.goats, rowTextY, {
         width: 40,
         align: 'right',
       })
