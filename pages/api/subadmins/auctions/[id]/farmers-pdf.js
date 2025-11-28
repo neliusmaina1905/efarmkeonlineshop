@@ -21,7 +21,6 @@ export default async function handler(req, res) {
 
     const farmers = Array.isArray(auction.farmers) ? auction.farmers : []
 
-    // HTTP headers for PDF
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
@@ -31,7 +30,7 @@ export default async function handler(req, res) {
     const doc = new PDFDocument({ margin: 50, size: 'A4' })
     doc.pipe(res)
 
-    // ── HEADER: logo + title ──────────────────────────────────────────────
+    // Header with logo
     try {
       const logoPath = path.join(process.cwd(), 'public', 'logo.png')
       if (fs.existsSync(logoPath)) {
@@ -70,111 +69,109 @@ export default async function handler(req, res) {
 
     doc.moveDown(1)
 
-    // ── TABLE SETUP (with grid) ───────────────────────────────────────────
+    // TABLE with grid + signature column
     const tableLeft = 50
     const tableRight = 545
     const tableWidth = tableRight - tableLeft
-    const rowHeight = 18
+    const rowHeight = 40 // a bit taller for signatures
 
-    // Column borders (x positions)
+    // Column borders (7 columns: #, Name, Phone, Constituency, Ward, No of Goats, Signature)
     const colBorders = [
-      tableLeft,      // left edge
-      tableLeft + 20, // after #
-      tableLeft + 135, // after Name
-      tableLeft + 255, // after Phone
-      tableLeft + 355, // after Constituency
-      tableLeft + 440, // after Ward
-      tableRight,     // right edge
+      tableLeft,             // 0 left
+      tableLeft + 20,        // #
+      tableLeft + 130,       // Name
+      tableLeft + 220,       // Phone
+      tableLeft + 300,       // Constituency
+      tableLeft + 370,       // Ward
+      tableLeft + 440,       // No of Goats
+      tableRight,            // Signature
     ]
 
-    // Text positions inside cells
     const colX = {
       index: tableLeft + 6,
-      name: tableLeft + 24,
-      phone: tableLeft + 140,
-      constituency: tableLeft + 260,
-      ward: tableLeft + 360,
-      goats: tableLeft + 450,
+      name: tableLeft + 26,
+      phone: tableLeft + 136,
+      constituency: tableLeft + 226,
+      ward: tableLeft + 306,
+      goats: tableLeft + 446,
+      signature: tableLeft + 446 + 40, // start a bit inside signature col
     }
 
-    // Helper: draw the grid for one row (top+bottom lines & verticals)
     function drawRowGrid(y) {
       const yBottom = y + rowHeight
-      // horizontal top & bottom
       doc.moveTo(tableLeft, y).lineTo(tableRight, y).stroke()
       doc.moveTo(tableLeft, yBottom).lineTo(tableRight, yBottom).stroke()
-      // verticals
       colBorders.forEach((x) => {
         doc.moveTo(x, y).lineTo(x, yBottom).stroke()
       })
     }
 
-    // ── TABLE HEADER ──────────────────────────────────────────────────────
+    // Header row
     let y = doc.y + 5
 
     doc.fontSize(10).font('Helvetica-Bold')
 
-    // Draw header grid row
     drawRowGrid(y)
-
-    const headerTextY = y + 4
+    const headerTextY = y + 8
 
     doc.text('#', colX.index, headerTextY)
     doc.text('Name', colX.name, headerTextY)
     doc.text('Phone', colX.phone, headerTextY)
     doc.text('Constituency', colX.constituency, headerTextY)
     doc.text('Ward', colX.ward, headerTextY)
-    doc.text('Goats', colX.goats, headerTextY, { width: 40, align: 'right' })
+    doc.text('No of Goats', colX.goats - 10, headerTextY, {
+      width: 70,
+      align: 'right',
+    })
+    doc.text('Signature', colBorders[6] + 5, headerTextY)
 
-    // ── TABLE BODY (rows in cells) ────────────────────────────────────────
+    // Body
     doc.font('Helvetica').fontSize(9)
     y += rowHeight
 
     farmers.forEach((f, idx) => {
-      // Simple page-break handling
       if (y + rowHeight > 780) {
         doc.addPage()
         y = 50
-
-        // re-draw header on new page
         drawRowGrid(y)
-        const newHeaderY = y + 4
+        const newHeaderY = y + 8
         doc.font('Helvetica-Bold').fontSize(10)
         doc.text('#', colX.index, newHeaderY)
         doc.text('Name', colX.name, newHeaderY)
         doc.text('Phone', colX.phone, newHeaderY)
         doc.text('Constituency', colX.constituency, newHeaderY)
         doc.text('Ward', colX.ward, newHeaderY)
-        doc.text('Goats', colX.goats, newHeaderY, { width: 40, align: 'right' })
+        doc.text('No of Goats', colX.goats - 10, newHeaderY, {
+          width: 70,
+          align: 'right',
+        })
+        doc.text('Signature', colBorders[6] + 5, newHeaderY)
         doc.font('Helvetica').fontSize(9)
         y += rowHeight
       }
 
       drawRowGrid(y)
-
-      const rowTextY = y + 4
+      const rowTextY = y + 10
       const goats = Number(f.goatsSupplied || 0)
 
       doc.text(String(idx + 1), colX.index, rowTextY)
-      doc.text(f.name || '', colX.name, rowTextY, { width: 110 })
-      doc.text(f.phone || '', colX.phone, rowTextY, { width: 100 })
-      doc.text(f.constituency || '', colX.constituency, rowTextY, { width: 95 })
-      doc.text(f.ward || '', colX.ward, rowTextY, { width: 80 })
-      doc.text(String(goats || ''), colX.goats, rowTextY, {
-        width: 40,
+      doc.text(f.name || '', colX.name, rowTextY, { width: 100 })
+      doc.text(f.phone || '', colX.phone, rowTextY, { width: 80 })
+      doc.text(f.constituency || '', colX.constituency, rowTextY, {
+        width: 70,
+      })
+      doc.text(f.ward || '', colX.ward, rowTextY, { width: 60 })
+      doc.text(String(goats || ''), colX.goats - 10, rowTextY, {
+        width: 70,
         align: 'right',
       })
 
-      y += rowHeight
-    })
-
-    doc.end()
-  } catch (err) {
-    console.error('Error generating farmers PDF:', err)
-    if (!res.headersSent) {
-      return res
-        .status(500)
-        .json({ error: 'Failed to generate farmers PDF.' })
-    }
-  }
-}
+      // Signature image, if present
+      if (f.signature) {
+        try {
+          const base64 = f.signature.split(',')[1] || f.signature
+          const imgBuffer = Buffer.from(base64, 'base64')
+          const sigWidth = colBorders[7] - colBorders[6] - 8
+          const sigHeight = rowHeight - 12
+          doc.image(imgBuffer, colBorders[6] + 4, y + 6, {
+            width: s
