@@ -21,7 +21,6 @@ export default async function handler(req, res) {
 
     const farmers = Array.isArray(auction.farmers) ? auction.farmers : []
 
-    // PDF headers
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
@@ -31,7 +30,7 @@ export default async function handler(req, res) {
     const doc = new PDFDocument({ margin: 50, size: 'A4' })
     doc.pipe(res)
 
-    // Header with logo (optional)
+    // --- Header with logo ---
     try {
       const logoPath = path.join(process.cwd(), 'public', 'logo.png')
       if (fs.existsSync(logoPath)) {
@@ -41,7 +40,6 @@ export default async function handler(req, res) {
       console.error('Logo load failed (safe to ignore):', e.message)
     }
 
-    // Title + auction info
     doc
       .fontSize(18)
       .text('EfarmerKE – Farmers Summary', 140, 50, { align: 'left' })
@@ -73,32 +71,29 @@ export default async function handler(req, res) {
 
     // ===== TABLE LAYOUT =====
     const tableLeft = 50
-    const tableRight = 545
-    const rowHeight = 40 // space for signature
+    const tableRight = 545 // still within page margins
+    const rowHeight = 40
 
-    // Column borders:
+    // Rebalanced columns so Signature fits comfortably:
     // [#, Name, Phone, Constituency, Ward, No of Goats, Signature]
     const colBorders = [
       tableLeft,        // 0  left edge
       tableLeft + 25,   // 1  #
-      tableLeft + 155,  // 2  Name
-      tableLeft + 260,  // 3  Phone
-      tableLeft + 350,  // 4  Constituency
-      tableLeft + 430,  // 5  Ward
-      tableLeft + 500,  // 6  No of Goats
+      tableLeft + 135,  // 2  Name
+      tableLeft + 235,  // 3  Phone
+      tableLeft + 325,  // 4  Constituency
+      tableLeft + 405,  // 5  Ward
+      tableLeft + 475,  // 6  No of Goats
       tableRight,       // 7  Signature
     ]
+    // widths: 25, 110, 100, 90, 80, 70, 70
 
-    function colWidth(i) {
-      return colBorders[i + 1] - colBorders[i]
-    }
+    const colWidth = (i) => colBorders[i + 1] - colBorders[i]
 
     function drawRowGrid(y) {
       const yBottom = y + rowHeight
-      // top & bottom lines
       doc.moveTo(tableLeft, y).lineTo(tableRight, y).stroke()
       doc.moveTo(tableLeft, yBottom).lineTo(tableRight, yBottom).stroke()
-      // vertical lines
       colBorders.forEach((x) => {
         doc.moveTo(x, y).lineTo(x, yBottom).stroke()
       })
@@ -132,6 +127,7 @@ export default async function handler(req, res) {
     })
     doc.text('Signature', colBorders[6] + 5, headerY, {
       width: colWidth(6) - 10,
+      align: 'center',
     })
 
     // ===== BODY ROWS =====
@@ -139,16 +135,14 @@ export default async function handler(req, res) {
     y += rowHeight
 
     farmers.forEach((f, idx) => {
-      // New page if needed
       if (y + rowHeight > 780) {
+        // New page
         doc.addPage()
         y = 50
 
-        // redraw header on new page
         doc.font('Helvetica-Bold').fontSize(10)
         drawRowGrid(y)
         const newHeaderY = y + 8
-
         doc.text('#', colBorders[0] + 5, newHeaderY, {
           width: colWidth(0) - 10,
         })
@@ -170,6 +164,7 @@ export default async function handler(req, res) {
         })
         doc.text('Signature', colBorders[6] + 5, newHeaderY, {
           width: colWidth(6) - 10,
+          align: 'center',
         })
 
         doc.font('Helvetica').fontSize(9)
@@ -180,38 +175,27 @@ export default async function handler(req, res) {
       const rowTextY = y + 10
       const goats = Number(f.goatsSupplied || 0)
 
-      // # column
       doc.text(String(idx + 1), colBorders[0] + 5, rowTextY, {
         width: colWidth(0) - 10,
       })
-
-      // Name
       doc.text(f.name || '', colBorders[1] + 5, rowTextY, {
         width: colWidth(1) - 10,
       })
-
-      // Phone
       doc.text(f.phone || '', colBorders[2] + 5, rowTextY, {
         width: colWidth(2) - 10,
       })
-
-      // Constituency
       doc.text(f.constituency || '', colBorders[3] + 5, rowTextY, {
         width: colWidth(3) - 10,
       })
-
-      // Ward
       doc.text(f.ward || '', colBorders[4] + 5, rowTextY, {
         width: colWidth(4) - 10,
       })
-
-      // No of Goats
       doc.text(String(goats || ''), colBorders[5] + 5, rowTextY, {
         width: colWidth(5) - 10,
         align: 'center',
       })
 
-      // Signature image (base64 PNG)
+      // Signature cell
       if (f.signature) {
         try {
           const base64 = f.signature.split(',')[1] || f.signature
