@@ -71,31 +71,26 @@ export default async function handler(req, res) {
 
     doc.moveDown(1)
 
-    // TABLE with grid + signature column
+    // ===== TABLE LAYOUT =====
     const tableLeft = 50
     const tableRight = 545
-    const rowHeight = 40 // a bit taller for signatures
+    const rowHeight = 40 // space for signature
 
-    // Column borders (7 columns: #, Name, Phone, Constituency, Ward, No of Goats, Signature)
+    // Column borders:
+    // [#, Name, Phone, Constituency, Ward, No of Goats, Signature]
     const colBorders = [
-      tableLeft,             // 0 left
-      tableLeft + 20,        // #
-      tableLeft + 130,       // Name
-      tableLeft + 220,       // Phone
-      tableLeft + 300,       // Constituency
-      tableLeft + 370,       // Ward
-      tableLeft + 440,       // No of Goats
-      tableRight,            // Signature (right edge)
+      tableLeft,        // 0  left edge
+      tableLeft + 25,   // 1  #
+      tableLeft + 155,  // 2  Name
+      tableLeft + 260,  // 3  Phone
+      tableLeft + 350,  // 4  Constituency
+      tableLeft + 430,  // 5  Ward
+      tableLeft + 500,  // 6  No of Goats
+      tableRight,       // 7  Signature
     ]
 
-    const colX = {
-      index: tableLeft + 6,
-      name: tableLeft + 26,
-      phone: tableLeft + 136,
-      constituency: tableLeft + 226,
-      ward: tableLeft + 306,
-      goats: tableLeft + 446,
-      // signature column will be drawn using colBorders[6]..colBorders[7]
+    function colWidth(i) {
+      return colBorders[i + 1] - colBorders[i]
     }
 
     function drawRowGrid(y) {
@@ -103,32 +98,43 @@ export default async function handler(req, res) {
       // top & bottom lines
       doc.moveTo(tableLeft, y).lineTo(tableRight, y).stroke()
       doc.moveTo(tableLeft, yBottom).lineTo(tableRight, yBottom).stroke()
-      // vertical column lines
+      // vertical lines
       colBorders.forEach((x) => {
         doc.moveTo(x, y).lineTo(x, yBottom).stroke()
       })
     }
 
-    // Header row
+    // ===== HEADER ROW =====
     let y = doc.y + 5
-
-    doc.fontSize(10).font('Helvetica-Bold')
+    doc.font('Helvetica-Bold').fontSize(10)
 
     drawRowGrid(y)
-    const headerTextY = y + 8
+    const headerY = y + 8
 
-    doc.text('#', colX.index, headerTextY)
-    doc.text('Name', colX.name, headerTextY)
-    doc.text('Phone', colX.phone, headerTextY)
-    doc.text('Constituency', colX.constituency, headerTextY)
-    doc.text('Ward', colX.ward, headerTextY)
-    doc.text('No of Goats', colX.goats - 10, headerTextY, {
-      width: 70,
-      align: 'right',
+    doc.text('#', colBorders[0] + 5, headerY, {
+      width: colWidth(0) - 10,
     })
-    doc.text('Signature', colBorders[6] + 5, headerTextY)
+    doc.text('Name', colBorders[1] + 5, headerY, {
+      width: colWidth(1) - 10,
+    })
+    doc.text('Phone', colBorders[2] + 5, headerY, {
+      width: colWidth(2) - 10,
+    })
+    doc.text('Constituency', colBorders[3] + 5, headerY, {
+      width: colWidth(3) - 10,
+    })
+    doc.text('Ward', colBorders[4] + 5, headerY, {
+      width: colWidth(4) - 10,
+    })
+    doc.text('No of Goats', colBorders[5] + 5, headerY, {
+      width: colWidth(5) - 10,
+      align: 'center',
+    })
+    doc.text('Signature', colBorders[6] + 5, headerY, {
+      width: colWidth(6) - 10,
+    })
 
-    // Body
+    // ===== BODY ROWS =====
     doc.font('Helvetica').fontSize(9)
     y += rowHeight
 
@@ -138,20 +144,33 @@ export default async function handler(req, res) {
         doc.addPage()
         y = 50
 
-        // redraw header row on new page
+        // redraw header on new page
+        doc.font('Helvetica-Bold').fontSize(10)
         drawRowGrid(y)
         const newHeaderY = y + 8
-        doc.font('Helvetica-Bold').fontSize(10)
-        doc.text('#', colX.index, newHeaderY)
-        doc.text('Name', colX.name, newHeaderY)
-        doc.text('Phone', colX.phone, newHeaderY)
-        doc.text('Constituency', colX.constituency, newHeaderY)
-        doc.text('Ward', colX.ward, newHeaderY)
-        doc.text('No of Goats', colX.goats - 10, newHeaderY, {
-          width: 70,
-          align: 'right',
+
+        doc.text('#', colBorders[0] + 5, newHeaderY, {
+          width: colWidth(0) - 10,
         })
-        doc.text('Signature', colBorders[6] + 5, newHeaderY)
+        doc.text('Name', colBorders[1] + 5, newHeaderY, {
+          width: colWidth(1) - 10,
+        })
+        doc.text('Phone', colBorders[2] + 5, newHeaderY, {
+          width: colWidth(2) - 10,
+        })
+        doc.text('Constituency', colBorders[3] + 5, newHeaderY, {
+          width: colWidth(3) - 10,
+        })
+        doc.text('Ward', colBorders[4] + 5, newHeaderY, {
+          width: colWidth(4) - 10,
+        })
+        doc.text('No of Goats', colBorders[5] + 5, newHeaderY, {
+          width: colWidth(5) - 10,
+          align: 'center',
+        })
+        doc.text('Signature', colBorders[6] + 5, newHeaderY, {
+          width: colWidth(6) - 10,
+        })
 
         doc.font('Helvetica').fontSize(9)
         y += rowHeight
@@ -161,27 +180,46 @@ export default async function handler(req, res) {
       const rowTextY = y + 10
       const goats = Number(f.goatsSupplied || 0)
 
-      doc.text(String(idx + 1), colX.index, rowTextY)
-      doc.text(f.name || '', colX.name, rowTextY, { width: 100 })
-      doc.text(f.phone || '', colX.phone, rowTextY, { width: 80 })
-      doc.text(f.constituency || '', colX.constituency, rowTextY, {
-        width: 70,
-      })
-      doc.text(f.ward || '', colX.ward, rowTextY, { width: 60 })
-      doc.text(String(goats || ''), colX.goats - 10, rowTextY, {
-        width: 70,
-        align: 'right',
+      // # column
+      doc.text(String(idx + 1), colBorders[0] + 5, rowTextY, {
+        width: colWidth(0) - 10,
       })
 
-      // Signature image, if present (base64 PNG)
+      // Name
+      doc.text(f.name || '', colBorders[1] + 5, rowTextY, {
+        width: colWidth(1) - 10,
+      })
+
+      // Phone
+      doc.text(f.phone || '', colBorders[2] + 5, rowTextY, {
+        width: colWidth(2) - 10,
+      })
+
+      // Constituency
+      doc.text(f.constituency || '', colBorders[3] + 5, rowTextY, {
+        width: colWidth(3) - 10,
+      })
+
+      // Ward
+      doc.text(f.ward || '', colBorders[4] + 5, rowTextY, {
+        width: colWidth(4) - 10,
+      })
+
+      // No of Goats
+      doc.text(String(goats || ''), colBorders[5] + 5, rowTextY, {
+        width: colWidth(5) - 10,
+        align: 'center',
+      })
+
+      // Signature image (base64 PNG)
       if (f.signature) {
         try {
           const base64 = f.signature.split(',')[1] || f.signature
           const imgBuffer = Buffer.from(base64, 'base64')
-          const sigWidth = colBorders[7] - colBorders[6] - 8
+          const sigWidth = colWidth(6) - 10
           const sigHeight = rowHeight - 12
 
-          doc.image(imgBuffer, colBorders[6] + 4, y + 6, {
+          doc.image(imgBuffer, colBorders[6] + 5, y + 6, {
             width: sigWidth,
             height: sigHeight,
           })
