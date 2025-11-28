@@ -9,7 +9,7 @@ import {
   Elements,
   CardElement,
   useStripe,
-  useElements
+  useElements,
 } from '@stripe/react-stripe-js'
 import locations from '../data/locations.json'
 
@@ -23,23 +23,29 @@ function StripeCardForm({ amount, label, onSuccess, onError }) {
   const elements = useElements()
   const [busy, setBusy] = useState(false)
 
-  const handleCardPay = async e => {
+  const handleCardPay = async (e) => {
     e.preventDefault()
     if (!stripe || !elements) return
     setBusy(true)
 
     try {
       // 1) Create PaymentIntent
-      const { clientSecret } = await fetch('/api/pay/stripe/create-payment-intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount }) // amount in cents
-      }).then(r => r.json())
+      const { clientSecret } = await fetch(
+        '/api/pay/stripe/create-payment-intent',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount }), // amount in cents
+        }
+      ).then((r) => r.json())
 
       // 2) Confirm with Stripe
-      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-        payment_method: { card: elements.getElement(CardElement) }
-      })
+      const { error, paymentIntent } = await stripe.confirmCardPayment(
+        clientSecret,
+        {
+          payment_method: { card: elements.getElement(CardElement) },
+        }
+      )
 
       if (error) onError(error.message)
       else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent)
@@ -77,7 +83,7 @@ export default function Checkout() {
     county: '',
     constituency: '',
     ward: '',
-    town: ''
+    town: '',
   })
 
   // cascade lists
@@ -85,41 +91,33 @@ export default function Checkout() {
   const [constituencies, setConstituencies] = useState([])
   const [wards, setWards] = useState([])
 
-  // NEW: lock county if it was prefilled from cart/saved
+  // lock county if prefilled
   const [lockedCounty, setLockedCounty] = useState(false)
 
   // payment state
   const [method, setMethod] = useState('mpesa')
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus] = useState(null)   // 'pending' | 'paid' | 'failed' | 'placed_cash'
+  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed' | 'placed_cash'
   const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast] = useState('')
 
   // Detect auction cart (any item from auctions)
   const isAuctionCart = useMemo(
-    () => cart.some(i => i.source === 'auction'),
+    () => cart.some((i) => i.source === 'auction'),
     [cart]
   )
 
-  // NEW: detect if this auction checkout was initiated by admin
-  // e.g. /checkout?adminOrder=1 or /checkout?from=admin
-  const adminInitiatedAuction = useMemo(() => {
-    if (!isAuctionCart) return false
-    const { adminOrder, from } = router.query
-    return adminOrder === '1' || from === 'admin'
-  }, [isAuctionCart, router.query])
+  // Admin-initiated auction flag (e.g. /checkout?adminOrder=1)
+  const adminInitiatedAuction =
+    isAuctionCart && router.query.adminOrder === '1'
 
-  // If this is an auction cart NOT initiated by admin,
-  // force payment method back to M-Pesa (no card/cash allowed).
-  useEffect(() => {
-    if (isAuctionCart && !adminInitiatedAuction && (method === 'card' || method === 'cash')) {
-      setMethod('mpesa')
-    }
-  }, [isAuctionCart, adminInitiatedAuction, method])
+  // What payment methods are allowed?
+  const canUseCard = !isAuctionCart || adminInitiatedAuction
+  const canUseCash = isAuctionCart && adminInitiatedAuction
 
   // Amount logic:
-  // - Auction carts: pay 100% now (for allowed methods)
+  // - Auction carts: pay 100% now
   // - Regular carts: pay 50% deposit now
   const depositAmount = useMemo(
     () => (isAuctionCart ? total : Math.round(total * 0.5)),
@@ -129,42 +127,56 @@ export default function Checkout() {
     ? `Pay Full Amount (KSH ${depositAmount.toLocaleString()})`
     : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`
 
-  const showToast = msg => {
+  const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // ⬇️ Load cart + locations + PREFILL COUNTY from saved value/cart and LOCK it
+  // Load cart + locations & prefill county
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const initialCart = JSON.parse(localStorage.getItem('efarmerke_cart') || '[]')
+    const initialCart = JSON.parse(
+      localStorage.getItem('efarmerke_cart') || '[]'
+    )
     setCart(initialCart)
 
-    const stored = parseInt(localStorage.getItem('efarmerke_grandTotal') || '0', 10)
+    const stored = parseInt(
+      localStorage.getItem('efarmerke_grandTotal') || '0',
+      10
+    )
     setTotal(isNaN(stored) ? 0 : stored)
 
     const allCounties = Object.keys(locations)
     setCounties(allCounties)
 
-    // Prefer explicit saved key, else use the county attached to cart items
     const savedCounty =
       localStorage.getItem(COUNTY_KEY) ||
-      initialCart.find(i => i.auctionCounty)?.auctionCounty ||
-      initialCart.find(i => i.transportMeta?.county)?.transportMeta?.county ||
+      initialCart.find((i) => i.auctionCounty)?.auctionCounty ||
+      initialCart.find((i) => i.transportMeta?.county)?.transportMeta?.county ||
       ''
 
     if (savedCounty && allCounties.includes(savedCounty)) {
-      setForm(f => ({ ...f, county: savedCounty }))
-      setLockedCounty(true) // lock it so buyers can't change
+      setForm((f) => ({ ...f, county: savedCounty }))
+      setLockedCounty(true)
     }
   }, [])
+
+  // If methods become unavailable, force back to mpesa
+  useEffect(() => {
+    if (!canUseCard && method === 'card') {
+      setMethod('mpesa')
+    }
+    if (!canUseCash && method === 'cash') {
+      setMethod('mpesa')
+    }
+  }, [canUseCard, canUseCash, method])
 
   // county → constituencies
   useEffect(() => {
     if (form.county) {
       setConstituencies(Object.keys(locations[form.county]))
-      setForm(f => ({ ...f, constituency: '', ward: '', town: '' }))
+      setForm((f) => ({ ...f, constituency: '', ward: '', town: '' }))
       setWards([])
     } else {
       setConstituencies([])
@@ -176,15 +188,15 @@ export default function Checkout() {
   useEffect(() => {
     if (form.county && form.constituency) {
       setWards(locations[form.county][form.constituency])
-      setForm(f => ({ ...f, ward: '', town: '' }))
+      setForm((f) => ({ ...f, ward: '', town: '' }))
     } else {
       setWards([])
     }
-  }, [form.constituency])
+  }, [form.constituency, form.county])
 
-  const handleChange = e => {
+  const handleChange = (e) => {
     const { name, value } = e.target
-    setForm(f => ({ ...f, [name]: value }))
+    setForm((f) => ({ ...f, [name]: value }))
   }
 
   // M-Pesa: initiate & create order
@@ -201,7 +213,7 @@ export default function Checkout() {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: form.phone, amount: depositAmount })
+        body: JSON.stringify({ phone: form.phone, amount: depositAmount }),
       })
       if (!resp.ok) throw new Error('Initiation failed')
       const { CheckoutRequestID, ResponseCode } = await resp.json()
@@ -212,23 +224,23 @@ export default function Checkout() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          user:         user.id,
+          user: user.id,
           customerName: form.customerName,
-          phone:        form.phone,
-          county:       form.county,
+          phone: form.phone,
+          county: form.county,
           constituency: form.constituency,
-          ward:         form.ward,
-          town:         form.town,
+          ward: form.ward,
+          town: form.town,
           cart,
           total,
-          paid:         depositAmount,
-          balance:      total - depositAmount,   // auction => 0, regular => 50% balance
-          tracking:     CheckoutRequestID,
-          status:       'pending',
-          placedAt:     new Date().toISOString(),
-          source:       isAuctionCart ? 'auction' : 'catalog',
-          paymentMethod:'mpesa'
-        })
+          paid: depositAmount,
+          balance: total - depositAmount, // auction => 0, regular => 50% balance
+          tracking: CheckoutRequestID,
+          status: 'pending',
+          placedAt: new Date().toISOString(),
+          source: isAuctionCart ? 'auction' : 'catalog',
+          paymentMethod: 'mpesa',
+        }),
       })
 
       showToast('Approve on phone…')
@@ -255,25 +267,27 @@ export default function Checkout() {
           await fetch(`/api/orders/${tracking}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'paid' })
+            body: JSON.stringify({ status: 'paid' }),
           })
 
           // decrement inventory
-          await Promise.all(cart.map(item =>
-            fetch(`/api/products/${item.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ decrementBy: item.quantity })
-            })
-          ))
+          await Promise.all(
+            cart.map((item) =>
+              fetch(`/api/products/${item.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ decrementBy: item.quantity }),
+              })
+            )
+          )
 
           localStorage.removeItem('efarmerke_cart')
 
           setDone({
             customerName: form.customerName,
-            paid:         depositAmount,
-            balance:      total - depositAmount,
-            isAuction:    isAuctionCart
+            paid: depositAmount,
+            balance: total - depositAmount,
+            isAuction: isAuctionCart,
           })
         } else {
           setFail(failedReason)
@@ -284,41 +298,43 @@ export default function Checkout() {
   }, [tracking, method, cart, depositAmount, total, form.customerName, isAuctionCart])
 
   // CARD: single-step create & clear
-  const onCardSuccess = async pi => {
+  const onCardSuccess = async (pi) => {
     showToast('Card payment succeeded!')
     const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
     const payload = {
-      user:         user.id,
+      user: user.id,
       customerName: form.customerName,
-      phone:        form.phone,
+      phone: form.phone,
       address,
       cart,
       total,
-      paid:         depositAmount,
-      balance:      total - depositAmount,       // auction => 0
-      tracking:     pi.id,
-      status:       'paid',
-      placedAt:     new Date().toISOString(),
-      source:       isAuctionCart ? 'auction' : 'catalog',
-      paymentMethod:'card'
+      paid: depositAmount,
+      balance: total - depositAmount, // auction => 0
+      tracking: pi.id,
+      status: 'paid',
+      placedAt: new Date().toISOString(),
+      source: isAuctionCart ? 'auction' : 'catalog',
+      paymentMethod: 'card',
     }
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
     })
     if (!res.ok) {
       showToast('Order creation failed')
       setStatus('failed')
       return
     }
-    await Promise.all(cart.map(item =>
-      fetch(`/api/products/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decrementBy: item.quantity })
-      })
-    ))
+    await Promise.all(
+      cart.map((item) =>
+        fetch(`/api/products/${item.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decrementBy: item.quantity }),
+        })
+      )
+    )
     localStorage.removeItem('efarmerke_cart')
     setDone({ ...payload, isAuction: isAuctionCart })
     setStatus('paid')
@@ -331,35 +347,31 @@ export default function Checkout() {
       showToast('Please sign in to place an order.')
       return
     }
-    if (!isAuctionCart) {
-      showToast('Cash option is only available for auction orders.')
-      return
-    }
-    if (!adminInitiatedAuction) {
-      showToast('Cash option is only available on admin-initiated auction orders.')
+    if (!isAuctionCart || !adminInitiatedAuction) {
+      showToast('Cash option is only available for admin-initiated auction orders.')
       return
     }
     try {
       const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
       const payload = {
-        user:         user.id,
+        user: user.id,
         customerName: form.customerName,
-        phone:        form.phone,
+        phone: form.phone,
         address,
         cart,
         total,
-        paid:         0,
-        balance:      total,
-        tracking:     `cash_${Date.now()}`,
-        status:       'pending', // awaiting cash payment
-        placedAt:     new Date().toISOString(),
-        source:       'auction',
-        paymentMethod:'cash'
+        paid: 0,
+        balance: total,
+        tracking: `cash_${Date.now()}`,
+        status: 'pending', // awaiting cash payment
+        placedAt: new Date().toISOString(),
+        source: 'auction',
+        paymentMethod: 'cash',
       }
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       })
       if (!res.ok) throw new Error('Order creation failed')
       // do NOT decrement inventory here
@@ -375,7 +387,9 @@ export default function Checkout() {
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
-        <Head><title>Waiting for Payment… • EfarmerKE</title></Head>
+        <Head>
+          <title>Waiting for Payment… • EfarmerKE</title>
+        </Head>
         <h2>Waiting for payment…</h2>
         <p>Please approve the prompt on your phone.</p>
       </div>
@@ -385,7 +399,9 @@ export default function Checkout() {
   if (status === 'paid' && completedOrder) {
     return (
       <div className="container py-4">
-        <Head><title>Thank You • EfarmerKE</title></Head>
+        <Head>
+          <title>Thank You • EfarmerKE</title>
+        </Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
         {completedOrder.isAuction ? (
           <>
@@ -396,15 +412,21 @@ export default function Checkout() {
           </>
         ) : (
           <>
-            <p>Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.</p>
+            <p>
+              Your 50% deposit of KSH{' '}
+              {completedOrder.paid.toLocaleString()} was successful.
+            </p>
             <p className="text-success">
-              Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
+              Remaining KSH {completedOrder.balance.toLocaleString()} due on
+              delivery.
             </p>
           </>
         )}
         <button
           className="btn btn-success"
-          onClick={() => router.push(completedOrder.isAuction ? '/auctions' : '/products')}
+          onClick={() =>
+            router.push(completedOrder.isAuction ? '/auctions' : '/products')
+          }
         >
           Back to {completedOrder.isAuction ? 'Auctions' : 'Goats'}
         </button>
@@ -416,11 +438,16 @@ export default function Checkout() {
   if (status === 'placed_cash' && completedOrder) {
     return (
       <div className="container py-4">
-        <Head><title>Order Placed • EfarmerKE</title></Head>
+        <Head>
+          <title>Order Placed • EfarmerKE</title>
+        </Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p className="text-success">Cash payment selected for your auction order.</p>
+        <p className="text-success">
+          Cash payment selected for your auction order.
+        </p>
         <p>
-          Amount due on delivery/collection: <strong>KSH {completedOrder.total.toLocaleString()}</strong>.
+          Amount due on delivery/collection:{' '}
+          <strong>KSH {completedOrder.total.toLocaleString()}</strong>.
         </p>
         <p>We’ll contact you shortly with delivery arrangements.</p>
         <button className="btn btn-success" onClick={() => router.push('/auctions')}>
@@ -433,7 +460,9 @@ export default function Checkout() {
   if (status === 'failed') {
     return (
       <div className="container py-4">
-        <Head><title>Payment Failed • EfarmerKE</title></Head>
+        <Head>
+          <title>Payment Failed • EfarmerKE</title>
+        </Head>
         <h2>Payment Failed</h2>
         <p>{failReason}</p>
         <button className="btn btn-primary" onClick={() => setStatus(null)}>
@@ -446,7 +475,9 @@ export default function Checkout() {
   // --- main checkout form ---
   return (
     <>
-      <Head><title>Checkout • EfarmerKE</title></Head>
+      <Head>
+        <title>Checkout • EfarmerKE</title>
+      </Head>
       <div className="container py-4">
         <Link href="/products">
           <a className="btn btn-success mb-4">← Browse Goats</a>
@@ -463,25 +494,26 @@ export default function Checkout() {
                   {adminInitiatedAuction ? (
                     <>
                       <strong>Auction order (admin-initiated):</strong>{' '}
-                      Full payment required at checkout. You may pay via M-Pesa or Card,
+                      Full payment required at checkout. You may pay via M-Pesa,
                       or select Cash to pay on delivery/collection.
                     </>
                   ) : (
                     <>
                       <strong>Auction order:</strong>{' '}
-                      Full payment required via M-Pesa. Card and Cash options are only
+                      Full payment required via M-Pesa. Cash option is only
                       available for orders initiated by the admin.
                     </>
                   )}
                 </div>
               ) : (
                 <div className="alert alert-secondary">
-                  <strong>Regular order:</strong> 50% deposit now, balance on delivery.
+                  <strong>Regular order:</strong> 50% deposit now, balance on
+                  delivery.
                 </div>
               )}
             </div>
 
-            {/* payment method selector */}
+            {/* Payment method selection */}
             <div className="mb-4">
               <label className="me-3">
                 <input
@@ -492,10 +524,7 @@ export default function Checkout() {
                 M-Pesa
               </label>
 
-              {/* Card allowed:
-                    - all regular carts
-                    - auction carts ONLY if adminInitiatedAuction */}
-              {(!isAuctionCart || adminInitiatedAuction) && (
+              {canUseCard && (
                 <label className="ms-3">
                   <input
                     type="radio"
@@ -506,8 +535,7 @@ export default function Checkout() {
                 </label>
               )}
 
-              {/* Cash allowed only for admin-initiated auction carts */}
-              {isAuctionCart && adminInitiatedAuction && (
+              {canUseCash && (
                 <label className="ms-3">
                   <input
                     type="radio"
@@ -519,14 +547,15 @@ export default function Checkout() {
               )}
             </div>
 
+            {/* Address + Mpesa/Cash submit */}
             <form
               className="mb-4"
               onSubmit={
                 method === 'mpesa'
                   ? handleMpesa
                   : method === 'cash'
-                    ? handleCash
-                    : e => e.preventDefault()
+                  ? handleCash
+                  : (e) => e.preventDefault()
               }
             >
               <div className="row g-3">
@@ -555,11 +584,16 @@ export default function Checkout() {
               </div>
 
               <fieldset className="border p-3 my-3">
-                <legend className="float-none w-auto px-2">Delivery Address</legend>
+                <legend className="float-none w-auto px-2">
+                  Delivery Address
+                </legend>
                 <div className="row g-3">
                   <div className="col-md-3">
                     <label className="form-label">
-                      County {lockedCounty && <span className="text-muted">(locked)</span>}
+                      County{' '}
+                      {lockedCounty && (
+                        <span className="text-muted">(locked)</span>
+                      )}
                     </label>
                     <select
                       name="county"
@@ -568,10 +602,18 @@ export default function Checkout() {
                       value={form.county}
                       onChange={handleChange}
                       disabled={lockedCounty}
-                      title={lockedCounty ? 'County is set from your cart selection' : 'Select your county'}
+                      title={
+                        lockedCounty
+                          ? 'County is set from your cart selection'
+                          : 'Select your county'
+                      }
                     >
                       <option value="">-- Select County --</option>
-                      {counties.map(c => <option key={c} value={c}>{c}</option>)}
+                      {counties.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="col-md-3">
@@ -585,7 +627,11 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Constituency --</option>
-                      {constituencies.map(c => <option key={c} value={c}>{c}</option>)}
+                      {constituencies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="col-md-3">
@@ -599,7 +645,11 @@ export default function Checkout() {
                       onChange={handleChange}
                     >
                       <option value="">-- Select Ward --</option>
-                      {wards.map(w => <option key={w} value={w}>{w}</option>)}
+                      {wards.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="col-md-3">
@@ -622,21 +672,21 @@ export default function Checkout() {
                 </button>
               )}
 
-              {method === 'cash' && isAuctionCart && adminInitiatedAuction && (
+              {method === 'cash' && canUseCash && (
                 <button type="submit" className="btn btn-outline-dark">
                   Place Order (Cash)
                 </button>
               )}
             </form>
 
-            {/* Card form ONLY when card method is selected and allowed */}
-            {method === 'card' && (!isAuctionCart || adminInitiatedAuction) && (
+            {/* Card payment section */}
+            {method === 'card' && canUseCard && (
               <Elements stripe={stripePromise}>
                 <StripeCardForm
                   amount={depositAmount * 100} // cents
                   label={payNowLabel + ' with Card'}
                   onSuccess={onCardSuccess}
-                  onError={msg => showToast(msg)}
+                  onError={(msg) => showToast(msg)}
                 />
               </Elements>
             )}
@@ -645,7 +695,10 @@ export default function Checkout() {
       </div>
 
       {toast && (
-        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 2000 }}>
+        <div
+          className="position-fixed bottom-0 end-0 p-3"
+          style={{ zIndex: 2000 }}
+        >
           <div className="toast show">{toast}</div>
         </div>
       )}
