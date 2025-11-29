@@ -25,7 +25,9 @@ function MyApp({ Component, pageProps }) {
         if (mounted) setStripePromise(null)
       }
     })()
-    return () => { mounted = false }
+    return () => {
+      mounted = false
+    }
   }, [])
 
   const appTree = (
@@ -149,10 +151,22 @@ function Layout({ children }) {
                     <a className="nav-link text-info me-2">Sign In</a>
                   </Link>
                   <Link href="/signup" legacyBehavior>
-                    <a className="btn btn(success">Sign Up</a>
+                    <a className="btn btn-success me-2">Sign Up</a>
                   </Link>
                 </>
               )
+            )}
+
+            {/* Baringo County logo on far right, same line as Sign In / Sign Up */}
+            {!isAdminRoute && (
+              <div className="ms-3 d-none d-sm-flex align-items-center">
+                <Image
+                  src={asset('/Baring county logo.png')}
+                  alt="Baringo County Logo"
+                  width={40}
+                  height={40}
+                />
+              </div>
             )}
           </div>
         </div>
