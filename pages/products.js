@@ -28,11 +28,6 @@ export default function Products({ initialProducts }) {
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
-  // 🔹 Prefetch auctions page so the “Go to Auctions” button feels instant
-  useEffect(() => {
-    router.prefetch('/auctions')
-  }, [router])
-
   // county-based logistics
   const [county, setCounty] = useState('')
   const [hops, setHops] = useState(Infinity)
@@ -191,12 +186,12 @@ export default function Products({ initialProducts }) {
 
       <div className="container py-4">
         <div className="d-flex justify-content-between mb-3">
-          <Link href="/" legacyBehavior>
+          <Link href="/" legacyBehavior prefetch={false}>
             <a className="btn btn-success">← Home</a>
           </Link>
 
-          {/* Auctions Button (prefetched) */}
-          <Link href="/auctions" legacyBehavior prefetch>
+          {/* Go to Auctions button, aligned with homepage behaviour */}
+          <Link href="/auctions" legacyBehavior prefetch={false}>
             <a className="btn btn-warning">🐐 Go to Auctions</a>
           </Link>
         </div>
