@@ -65,6 +65,40 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Partners section */}
+      <section className="partners-section py-5">
+        <div className="container text-center">
+          <h2 className="mb-4 fw-bold text-primary">Our Partners</h2>
+          <div className="row justify-content-center">
+            {/* Baringo County */}
+            <div className="col-6 col-md-3 mb-4">
+              <div className="partner-card">
+                <img
+                  src={asset('/Baring county logo.png')}
+                  alt="Baringo County Government Logo"
+                  className="img-fluid partner-logo"
+                />
+                <p className="mt-2 mb-0 partner-name">
+                  Baringo County Government
+                </p>
+              </div>
+            </div>
+
+            {/* KCB Bank */}
+            <div className="col-6 col-md-3 mb-4">
+              <div className="partner-card">
+                <img
+                  src={asset('/KCB BANK LOGO.png')}
+                  alt="KCB Bank Logo"
+                  className="img-fluid partner-logo"
+                />
+                <p className="mt-2 mb-0 partner-name">KCB Bank</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Fixed-position call & WhatsApp icons */}
       <a
         href="tel:+254704155710"
@@ -135,6 +169,27 @@ export default function Home() {
         .whatsapp-icon {
           right: 1rem;
           color: #25d366;
+        }
+
+        /* Partners section */
+        .partners-section {
+          background-color: #f8f9fa;
+        }
+
+        .partner-card {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+
+        .partner-logo {
+          max-height: 80px;
+          object-fit: contain;
+        }
+
+        .partner-name {
+          font-weight: 600;
+          font-size: 0.95rem;
         }
 
         /* On very small screens, revert to cover to avoid empty bands */
