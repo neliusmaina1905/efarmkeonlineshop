@@ -10,38 +10,43 @@ import Product from '../models/Product'
 
 // List of all counties supported
 const COUNTIES = [
-  "Samburu","Marsabit","Turkana","Isiolo","Garissa","Wajir","Mandera",
-  "Baringo","West Pokot","Elgeyo Marakwet","Laikipia","Nakuru","Trans-Nzoia","Uasin Gishu",
-  "Nandi","Kericho","Bomet","Kisumu","Siaya","Homa Bay","Kisii","Nyamira","Migori",
-  "Nairobi","Machakos","Kiambu","Murang’a","Kajiado","Makueni","Tharaka Nithi","Nyandarua",
-  "Embu","Meru","Kirinyaga","Kitui","Taita Taveta","Nyeri","Tana River","Kwale","Kilifi","Lamu"
+  'Samburu', 'Marsabit', 'Turkana', 'Isiolo', 'Garissa', 'Wajir', 'Mandera',
+  'Baringo', 'West Pokot', 'Elgeyo Marakwet', 'Laikipia', 'Nakuru', 'Trans-Nzoia', 'Uasin Gishu',
+  'Nandi', 'Kericho', 'Bomet', 'Kisumu', 'Siaya', 'Homa Bay', 'Kisii', 'Nyamira', 'Migori',
+  'Nairobi', 'Machakos', 'Kiambu', 'Murang’a', 'Kajiado', 'Makueni', 'Tharaka Nithi', 'Nyandarua',
+  'Embu', 'Meru', 'Kirinyaga', 'Kitui', 'Taita Taveta', 'Nyeri', 'Tana River', 'Kwale', 'Kilifi', 'Lamu'
 ]
 
 // Override logic for Laikipia & Narok
 const HUB_OVERRIDES = {
   Laikipia: { hops: 0, minGoats: 1, cost: 40000 },
-  Narok:    { hops: 5, minGoats: 1, cost: 40000 }
+  Narok: { hops: 5, minGoats: 1, cost: 40000 }
 }
 
 export default function Products({ initialProducts }) {
-  const [products, setProducts]           = useState(initialProducts)
-  const { user }                          = useContext(AuthContext)
-  const router                            = useRouter()
+  const [products, setProducts] = useState(initialProducts)
+  const { user } = useContext(AuthContext)
+  const router = useRouter()
+
+  // 🔹 Prefetch auctions page so the “Go to Auctions” button feels instant
+  useEffect(() => {
+    router.prefetch('/auctions')
+  }, [router])
 
   // county-based logistics
-  const [county, setCounty]               = useState('')
-  const [hops, setHops]                   = useState(Infinity)
-  const [minGoats, setMinGoats]           = useState(1)
+  const [county, setCounty] = useState('')
+  const [hops, setHops] = useState(Infinity)
+  const [minGoats, setMinGoats] = useState(1)
   const [transportCost, setTransportCost] = useState(0)
 
   // user-selected quantities
-  const [quantities, setQuantities]       = useState({})
+  const [quantities, setQuantities] = useState({})
 
   // — On mount: restore saved county & fee —
   useEffect(() => {
     if (typeof window === 'undefined') return
     const savedCounty = localStorage.getItem('efarmerke_county')
-    const savedFee    = localStorage.getItem('efarmerke_transport')
+    const savedFee = localStorage.getItem('efarmerke_transport')
     if (savedCounty) {
       setCounty(savedCounty)
       const info = HUB_OVERRIDES[savedCounty] || getNearestHub(savedCounty)
@@ -69,9 +74,11 @@ export default function Products({ initialProducts }) {
     setHops(info.hops)
     setMinGoats(info.minGoats)
 
-    const baseFee = info.hops > 3
-      ? info.cost    // flat rate for 5+ hops
-      : 300 * info.minGoats
+    const baseFee =
+      info.hops > 3
+        ? info.cost // flat rate for 5+ hops
+        : 300 * info.minGoats
+
     setTransportCost(baseFee)
 
     localStorage.setItem('efarmerke_county', county)
@@ -123,15 +130,16 @@ export default function Products({ initialProducts }) {
     }
 
     const CART_KEY = 'efarmerke_cart'
-    const cart     = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
-    const idx      = cart.findIndex(i => i.id === prod._id)
+    const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+    const idx = cart.findIndex(i => i.id === prod._id)
+
     const item = {
-      id:       prod._id,
-      name:     prod.name,
-      price:    prod.price,
-      gender:   prod.gender,
+      id: prod._id,
+      name: prod.name,
+      price: prod.price,
+      gender: prod.gender,
       ageRange: prod.ageRange,
-      image:    prod.images?.[0] || '',
+      image: prod.images?.[0] || '',
       quantity: qty
     }
 
@@ -143,22 +151,22 @@ export default function Products({ initialProducts }) {
 
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    const fee = hops > 3
-      ? transportCost
-      : 300 * qty
+    const fee = hops > 3 ? transportCost : 300 * qty
 
     localStorage.setItem('efarmerke_county', county)
     localStorage.setItem('efarmerke_transport', fee.toString())
 
+    // reserve stock briefly
     fetch('/api/products/reserve', {
       method: 'POST',
-      headers: { 'Content-Type':'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: prod._id, quantity: qty, expiresIn: 300 })
     }).catch(console.error)
 
+    // basic analytics
     fetch('/api/analytics/addToCart', {
       method: 'POST',
-      headers: { 'Content-Type':'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ productId: prod._id, quantity: qty })
     }).catch(console.error)
 
@@ -167,9 +175,11 @@ export default function Products({ initialProducts }) {
     )
   }
 
-  const now       = Date.now()
-  const available = products.filter(p =>
-    !p.sold && (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
+  const now = Date.now()
+  const available = products.filter(
+    p =>
+      !p.sold &&
+      (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
   )
 
   return (
@@ -184,8 +194,9 @@ export default function Products({ initialProducts }) {
           <Link href="/" legacyBehavior>
             <a className="btn btn-success">← Home</a>
           </Link>
-          {/* New Auctions Button */}
-          <Link href="/auctions" legacyBehavior>
+
+          {/* Auctions Button (prefetched) */}
+          <Link href="/auctions" legacyBehavior prefetch>
             <a className="btn btn-warning">🐐 Go to Auctions</a>
           </Link>
         </div>
@@ -194,7 +205,9 @@ export default function Products({ initialProducts }) {
 
         {/* County selector */}
         <div className="mb-4">
-          <label htmlFor="county" className="form-label">Your County:</label>
+          <label htmlFor="county" className="form-label">
+            Your County:
+          </label>
           <select
             id="county"
             className="form-select"
@@ -203,16 +216,18 @@ export default function Products({ initialProducts }) {
           >
             <option value="">-- Select County --</option>
             {COUNTIES.map(cn => (
-              <option key={cn} value={cn}>{cn}</option>
+              <option key={cn} value={cn}>
+                {cn}
+              </option>
             ))}
           </select>
         </div>
 
         {county && (
           <p className="text-center text-muted mb-4">
-            Hops: <strong>{hops}</strong> | 
-            Min goats: <strong>{minGoats}</strong> | 
-            Transport: <strong>KSh {transportCost.toLocaleString()}</strong>
+            Hops: <strong>{hops}</strong> | Min goats:{' '}
+            <strong>{minGoats}</strong> | Transport:{' '}
+            <strong>KSh {transportCost.toLocaleString()}</strong>
           </p>
         )}
 
@@ -225,44 +240,61 @@ export default function Products({ initialProducts }) {
                   alt={prod.name}
                   loading="lazy"
                   className="card-img-top"
-                  style={{ objectFit:'cover', height:'220px' }}
+                  style={{ objectFit: 'cover', height: '220px' }}
                 />
                 <div className="card-body d-flex flex-column">
                   <h5 className="card-title">{prod.name}</h5>
                   <p className="card-text fw-bold text-success">
                     KSH {prod.price.toLocaleString()}
                   </p>
-                  <p><strong>Gender:</strong> {prod.gender || '—'}</p>
-                  <p className="mb-3"><strong>Age:</strong> {prod.ageRange || '—'}</p>
+                  <p>
+                    <strong>Gender:</strong> {prod.gender || '—'}
+                  </p>
+                  <p className="mb-3">
+                    <strong>Age:</strong> {prod.ageRange || '—'}
+                  </p>
 
                   <div className="mb-3">
-                    <label htmlFor={`qty-${prod._id}`} className="form-label small">
+                    <label
+                      htmlFor={`qty-${prod._id}`}
+                      className="form-label small"
+                    >
                       Quantity
                     </label>
                     <input
                       id={`qty-${prod._id}`}
                       type="number"
                       className="form-control"
-                      style={{ maxWidth:'100px' }}
+                      style={{ maxWidth: '100px' }}
                       min={minGoats}
                       max={prod.quantity}
                       value={quantities[prod._id] ?? minGoats}
-                      onChange={e => setQuantities(qs => ({
-                        ...qs,
-                        [prod._id]: Number(e.target.value)
-                      }))}
+                      onChange={e =>
+                        setQuantities(qs => ({
+                          ...qs,
+                          [prod._id]: Number(e.target.value)
+                        }))
+                      }
                     />
                   </div>
 
                   <div className="mt-auto">
                     <Link href={`/products/${prod._id}`} legacyBehavior>
-                      <a className="btn text-white w-100 mb-2" style={{ backgroundColor:'#001f3f' }}>
+                      <a
+                        className="btn text-white w-100 mb-2"
+                        style={{ backgroundColor: '#001f3f' }}
+                      >
                         View Details
                       </a>
                     </Link>
                     <button
                       className="btn btn-primary w-100"
-                      onClick={() => handleAddToCart(prod, quantities[prod._id] ?? minGoats)}
+                      onClick={() =>
+                        handleAddToCart(
+                          prod,
+                          quantities[prod._id] ?? minGoats
+                        )
+                      }
                     >
                       Add to Cart
                     </button>
@@ -286,19 +318,20 @@ export async function getStaticProps() {
   await dbConnect()
   const raw = await Product.find({}).lean()
   const initialProducts = raw.map(p => ({
-    _id:           p._id.toString(),
-    name:          p.name,
-    description:   p.description,
-    price:         p.price,
-    quantity:      p.quantity  ?? 0,
-    gender:        p.gender    || null,
-    ageRange:      p.ageRange  || null,
-    images:        p.images    || [],
+    _id: p._id.toString(),
+    name: p.name,
+    description: p.description,
+    price: p.price,
+    quantity: p.quantity ?? 0,
+    gender: p.gender || null,
+    ageRange: p.ageRange || null,
+    images: p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
-    sold:          Boolean(p.sold),
+    sold: Boolean(p.sold)
   }))
+
   return {
-    props:      { initialProducts },
-    revalidate: 60,
+    props: { initialProducts },
+    revalidate: 60
   }
 }
