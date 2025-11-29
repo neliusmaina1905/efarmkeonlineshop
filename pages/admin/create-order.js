@@ -43,14 +43,14 @@ export default function AdminCreateOrder() {
   const pollTimerRef                    = useRef(null)
 
   // payment method + cash inputs
-  const [paymentMethod, setPaymentMethod] = useState('mpesa') // mpesa | cash
-  const [cashNow, setCashNow]             = useState('')
-  const [cashNote, setCashNote]           = useState('')
+  const [paymentMethod, setPaymentMethod]   = useState('mpesa') // mpesa | cash
+  const [cashNow, setCashNow]               = useState('')
+  const [cashNote, setCashNote]             = useState('')
   const [createdOrderId, setCreatedOrderId] = useState('')
 
-  // ———————————————————————————
+  // ------------------------------------------------
   // Data fetchers
-  // ———————————————————————————
+  // ------------------------------------------------
   async function fetchAuctionItems() {
     try {
       const res = await fetch(`/api/auctions/items?active=1&ts=${Date.now()}`)
@@ -109,8 +109,7 @@ export default function AdminCreateOrder() {
         const now = Date.now()
         const filtered = normalized.filter(p => {
           const notHeld =
-            !p.reservedUntil ||
-            new Date(p.reservedUntil).getTime() <= now
+            !p.reservedUntil || new Date(p.reservedUntil).getTime() <= now
           return p._id && p.price >= 0 && notHeld && p.sold !== true
         })
 
@@ -136,15 +135,15 @@ export default function AdminCreateOrder() {
     return allProducts.filter(p => p.source === srcWanted)
   }, [allProducts, isAuction])
 
-  // ———————————————————————————
+  // ------------------------------------------------
   // Helpers
-  // ———————————————————————————
-  const showToast = (m) => {
-    setToast(m)
+  // ------------------------------------------------
+  const showToast = msg => {
+    setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  const addToSelection = (p) => {
+  const addToSelection = p => {
     if (!county) {
       showToast('Select the customer’s delivery county first.')
       return
@@ -177,13 +176,14 @@ export default function AdminCreateOrder() {
     )
   }
 
-  const removeItem = (id) =>
+  const removeItem = id =>
     setSelected(prev => prev.filter(i => i.id !== id))
 
   const totalQty = useMemo(
     () => selected.reduce((s, i) => s + (i.quantity || 0), 0),
     [selected]
   )
+
   const itemsTotal = useMemo(
     () =>
       selected.reduce(
@@ -201,10 +201,8 @@ export default function AdminCreateOrder() {
     return Number(info.hops || 0)
   }, [county])
 
-  const minRequired = useMemo(
-    () => (hops === 0 ? 1 : 25),
-    [hops]
-  )
+  const minRequired = useMemo(() => (hops === 0 ? 1 : 25), [hops])
+
   const lorries = useMemo(
     () => (hops >= 4 ? Math.ceil(totalQty / LORRY_CAP) : 0),
     [hops, totalQty]
@@ -223,16 +221,15 @@ export default function AdminCreateOrder() {
   const minNotMet     =
     selected.length > 0 && totalQty < minRequired
 
-  // ———————————————————————————
+  // ------------------------------------------------
   // STK push + start polling
-  // ———————————————————————————
+  // ------------------------------------------------
   const sendStkPush = async () => {
     if (!selected.length)
       return showToast('Add at least one product.')
     if (!customer.name || !customer.phone)
       return showToast('Customer name and phone are required.')
-    if (!county)
-      return showToast('Select the delivery county.')
+    if (!county) return showToast('Select the delivery county.')
     if (!customer.constituency || !customer.ward)
       return showToast('Please fill Constituency and Ward.')
     if (minNotMet)
@@ -252,8 +249,7 @@ export default function AdminCreateOrder() {
         }),
       })
       if (!resp.ok) throw new Error('STK init failed')
-      const { CheckoutRequestID, ResponseCode } =
-        await resp.json()
+      const { CheckoutRequestID, ResponseCode } = await resp.json()
       if (ResponseCode !== '0')
         throw new Error('STK Push failed')
 
@@ -287,9 +283,7 @@ export default function AdminCreateOrder() {
           },
         }),
       })
-      const createJson = await create
-        .json()
-        .catch(() => ({}))
+      const createJson = await create.json().catch(() => ({}))
       if (!create.ok)
         throw new Error(
           createJson?.error || 'Order create failed'
@@ -309,16 +303,15 @@ export default function AdminCreateOrder() {
     }
   }
 
-  // ———————————————————————————
-  // Cash order creation
-  // ———————————————————————————
+  // ------------------------------------------------
+  // Cash order creation (unique tracking)
+  // ------------------------------------------------
   const createCashOrder = async () => {
     if (!selected.length)
       return showToast('Add at least one product.')
     if (!customer.name || !customer.phone)
       return showToast('Customer name and phone are required.')
-    if (!county)
-      return showToast('Select the delivery county.')
+    if (!county) return showToast('Select the delivery county.')
     if (!customer.constituency || !customer.ward)
       return showToast('Please fill Constituency and Ward.')
 
@@ -339,11 +332,11 @@ export default function AdminCreateOrder() {
       )
     }
 
-    const toCents    = (n) => Math.round(Number(n) * 100)
-    const paidCents  = toCents(paid)
-    const dueCents   = toCents(due)
-    const totalCents = toCents(grandTotal)
+    const toCents   = n => Math.round(Number(n) * 100)
+    const paidCents = toCents(paid)
+    const dueCents  = toCents(due)
 
+    // allow equal
     if (paidCents < dueCents) {
       return showToast(
         `Cash must be at least KSh ${Math.round(
@@ -352,12 +345,17 @@ export default function AdminCreateOrder() {
       )
     }
 
+    const totalRounded = Math.round(Number(grandTotal) || 0)
     const status =
-      paidCents >= totalCents ? 'paid' : 'partial'
+      paidCents >= toCents(totalRounded) ? 'paid' : 'partial'
     const paidNowInt = Math.round(paidCents / 100)
-    const totalRounded = Math.round(
-      Number(grandTotal) || 0
-    )
+
+    // Unique tracking for admin cash orders to avoid E11000
+    const cashTracking =
+      'cash_admin_' +
+      Date.now() +
+      '_' +
+      Math.random().toString(36).slice(2, 8)
 
     setCreating(true)
     try {
@@ -376,7 +374,7 @@ export default function AdminCreateOrder() {
           total: totalRounded,
           paid: paidNowInt,
           balance: Math.max(0, totalRounded - paidNowInt),
-          tracking: null,
+          tracking: cashTracking,
           status,
           placedAt: new Date().toISOString(),
           source: isAuction ? 'auction' : 'catalog',
@@ -418,9 +416,9 @@ export default function AdminCreateOrder() {
     }
   }
 
-  // ———————————————————————————
+  // ------------------------------------------------
   // Polling effect for STK
-  // ———————————————————————————
+  // ------------------------------------------------
   useEffect(() => {
     const stopStatuses = new Set([
       'paid',
@@ -459,7 +457,9 @@ export default function AdminCreateOrder() {
           )
             showToast('Payment failed or was cancelled.')
         }
-      } catch {}
+      } catch {
+        // ignore polling errors
+      }
     }
 
     if (pollTimerRef.current) {
@@ -483,37 +483,44 @@ export default function AdminCreateOrder() {
   // Pause polling when tab hidden; resume when visible
   useEffect(() => {
     function onVis() {
-      if (!trackingId || !pollTimerRef.current) return
+      if (!trackingId) return
       if (document.visibilityState === 'hidden') {
-        clearInterval(pollTimerRef.current)
-        pollTimerRef.current = null
+        if (pollTimerRef.current) {
+          clearInterval(pollTimerRef.current)
+          pollTimerRef.current = null
+        }
       } else {
-        pollTimerRef.current = setInterval(async () => {
-          try {
-            const res = await fetch(
-              `/api/orders/track?tracking=${encodeURIComponent(
-                trackingId
-              )}&ts=${Date.now()}`
-            )
-            if (!res.ok) return
-            const data = await res.json()
-            if (data?.status) setOrderStatus(data.status)
-            if (Number.isFinite(data?.paid))
-              setOrderPaid(Number(data.paid))
-            if (Number.isFinite(data?.balance))
-              setOrderBalance(Number(data.balance))
-          } catch {}
-        }, 3000)
+        if (!pollTimerRef.current) {
+          pollTimerRef.current = setInterval(async () => {
+            try {
+              const res = await fetch(
+                `/api/orders/track?tracking=${encodeURIComponent(
+                  trackingId
+                )}&ts=${Date.now()}`
+              )
+              if (!res.ok) return
+              const data = await res.json()
+              if (data?.status) setOrderStatus(data.status)
+              if (Number.isFinite(data?.paid))
+                setOrderPaid(Number(data.paid))
+              if (Number.isFinite(data?.balance))
+                setOrderBalance(Number(data.balance))
+            } catch {
+              // ignore
+            }
+          }, 3000)
+        }
       }
     }
+
     document.addEventListener('visibilitychange', onVis)
     return () =>
-      document.removeEventListener(
-        'visibilitychange',
-        onVis
-      )
+      document.removeEventListener('visibilitychange', onVis)
   }, [trackingId])
 
+  // ------------------------------------------------
+  // UI
+  // ------------------------------------------------
   return (
     <>
       <Head>
@@ -569,9 +576,7 @@ export default function AdminCreateOrder() {
                       : 'Marketplace Goats'}
                   </strong>{' '}
                   {isAuction && (
-                    <span>
-                      (county required for transport)
-                    </span>
+                    <span>(county required for transport)</span>
                   )}
                 </div>
 
@@ -597,9 +602,7 @@ export default function AdminCreateOrder() {
 
                 {county && (
                   <div className="alert alert-info">
-                    <strong>
-                      Delivery via {HUB_NAME}.
-                    </strong>{' '}
+                    <strong>Delivery via {HUB_NAME}.</strong>{' '}
                     {hops === 0 && (
                       <>
                         0 hops: Transport{' '}
@@ -612,8 +615,7 @@ export default function AdminCreateOrder() {
                     )}
                     {hops >= 1 && hops <= 3 && (
                       <>
-                        {hops} hop
-                        {hops > 1 ? 's' : ''}: Transport{' '}
+                        {hops} hop{hops > 1 ? 's' : ''}: Transport{' '}
                         <strong>
                           KSh {PER_GOAT.toLocaleString()}
                         </strong>{' '}
@@ -627,9 +629,8 @@ export default function AdminCreateOrder() {
                         <strong>
                           KSh {FLAT_4PLUS.toLocaleString()}
                         </strong>{' '}
-                        per 100 goats (<em>ceil</em>),
-                        minimum <strong>25</strong>. Lorries
-                        needed:{' '}
+                        per 100 goats (<em>ceil</em>), minimum{' '}
+                        <strong>25</strong>. Lorries needed:{' '}
                         <strong>{lorries}</strong>.
                       </>
                     )}
@@ -754,10 +755,7 @@ export default function AdminCreateOrder() {
                                 <button
                                   className="btn btn-light btn-sm"
                                   onClick={() =>
-                                    changeQty(
-                                      item.id,
-                                      -1
-                                    )
+                                    changeQty(item.id, -1)
                                   }
                                 >
                                   –
@@ -768,10 +766,7 @@ export default function AdminCreateOrder() {
                                 <button
                                   className="btn btn-light btn-sm"
                                   onClick={() =>
-                                    changeQty(
-                                      item.id,
-                                      +1
-                                    )
+                                    changeQty(item.id, +1)
                                   }
                                 >
                                   +
@@ -781,12 +776,8 @@ export default function AdminCreateOrder() {
                             <td>
                               KSH{' '}
                               {(
-                                Number(
-                                  item.price || 0
-                                ) *
-                                Number(
-                                  item.quantity || 0
-                                )
+                                Number(item.price || 0) *
+                                Number(item.quantity || 0)
                               ).toLocaleString()}
                             </td>
                             <td>
@@ -883,16 +874,14 @@ export default function AdminCreateOrder() {
                         </strong>
                         {orderStatus &&
                           (orderStatus === 'paid' ||
-                            orderStatus ===
-                              'partial') && (
+                            orderStatus === 'partial') && (
                             <>
                               {' '}
                               • Paid:{' '}
                               <strong>
                                 KSh{' '}
                                 {orderPaid.toLocaleString()}
-                              </strong>
-                              {' '}
+                              </strong>{' '}
                               • Balance:{' '}
                               <strong>
                                 KSh{' '}
@@ -918,8 +907,7 @@ export default function AdminCreateOrder() {
                       </strong>{' '}
                       • Paid:{' '}
                       <strong>
-                        KSh{' '}
-                        {orderPaid.toLocaleString()}
+                        KSh {orderPaid.toLocaleString()}
                       </strong>{' '}
                       • Balance:{' '}
                       <strong>
@@ -927,9 +915,7 @@ export default function AdminCreateOrder() {
                         {orderBalance.toLocaleString()}
                       </strong>
                       <div className="small mt-1">
-                        <code>
-                          Order ID: {createdOrderId}
-                        </code>
+                        <code>Order ID: {createdOrderId}</code>
                       </div>
                     </div>
                   )}
@@ -998,6 +984,7 @@ export default function AdminCreateOrder() {
                     }
                   />
                 </div>
+
                 <div className="mb-2">
                   <label className="form-label">
                     Ward
@@ -1025,9 +1012,7 @@ export default function AdminCreateOrder() {
                       name="paymethod"
                       id="pm-mpesa"
                       value="mpesa"
-                      checked={
-                        paymentMethod === 'mpesa'
-                      }
+                      checked={paymentMethod === 'mpesa'}
                       onChange={() =>
                         setPaymentMethod('mpesa')
                       }
@@ -1046,9 +1031,7 @@ export default function AdminCreateOrder() {
                       name="paymethod"
                       id="pm-cash"
                       value="cash"
-                      checked={
-                        paymentMethod === 'cash'
-                      }
+                      checked={paymentMethod === 'cash'}
                       onChange={() =>
                         setPaymentMethod('cash')
                       }
@@ -1077,16 +1060,13 @@ export default function AdminCreateOrder() {
                         onChange={e =>
                           setCashNow(e.target.value)
                         }
-                        placeholder={String(
-                          depositAmount
-                        )}
+                        placeholder={String(depositAmount)}
                       />
                       <div className="form-text">
                         Minimum to accept is{' '}
                         {isAuction
-                          ? 'full amount'
-                          : 'the deposit'}
-                        .
+                          ? 'full amount.'
+                          : 'the deposit.'}
                       </div>
                     </div>
                     <div className="col-6">
@@ -1097,9 +1077,7 @@ export default function AdminCreateOrder() {
                         className="form-control"
                         value={cashNote}
                         onChange={e =>
-                          setCashNote(
-                            e.target.value
-                          )
+                          setCashNote(e.target.value)
                         }
                         placeholder="Receipt number or note"
                       />
@@ -1116,7 +1094,7 @@ export default function AdminCreateOrder() {
                       disabled={creating}
                     >
                       {creating
-                        ? 'Sending…'
+                        ? 'Sending STK…'
                         : 'Send STK Prompt'}
                     </button>
                   )}
@@ -1128,7 +1106,7 @@ export default function AdminCreateOrder() {
                       title="Will validate required fields on click"
                     >
                       {creating
-                        ? 'Saving…'
+                        ? 'Recording…'
                         : 'Record Cash Payment'}
                     </button>
                   )}
