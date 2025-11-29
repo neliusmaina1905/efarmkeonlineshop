@@ -97,7 +97,7 @@ export default function Checkout() {
   // payment state
   const [method, setMethod] = useState('mpesa')
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed' | 'placed_cash'
+  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
   const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast] = useState('')
@@ -115,8 +115,7 @@ export default function Checkout() {
   // What payment methods are allowed?
   // Card => non-auction OR admin-created auction
   const canUseCard = !isAuctionCart || adminInitiatedAuction
-  // Cash => any auction order
-  const canUseCash = isAuctionCart
+  // Cash removed completely for safety
 
   // Amount logic:
   // - Auction carts: pay 100% now
@@ -164,12 +163,11 @@ export default function Checkout() {
     }
   }, [])
 
-  // If methods become unavailable, force back to mpesa
+  // If card becomes unavailable, force back to mpesa
   useEffect(() => {
     if (!canUseCard && method === 'card') {
       setMethod('mpesa')
     }
-    // cash is always allowed for auctions now, so only need to guard card
   }, [canUseCard, method])
 
   // county → constituencies
@@ -345,54 +343,6 @@ export default function Checkout() {
     setStatus('paid')
   }
 
-  // CASH (auctions only): create order without payment capture
-  async function handleCash(e) {
-    e.preventDefault()
-    if (!user) {
-      showToast('Please sign in to place an order.')
-      return
-    }
-    if (!isAuctionCart) {
-      showToast('Cash option is only available for auction orders.')
-      return
-    }
-
-    try {
-      const payload = {
-        user: user.id,
-        customerName: form.customerName,
-        phone: form.phone,
-        county: form.county,
-        constituency: form.constituency,
-        ward: form.ward,
-        town: form.town,
-        cart,
-        total,
-        paid: 0,
-        balance: total,
-        tracking: `cash_${Date.now()}`,
-        status: 'pending', // awaiting cash payment
-        placedAt: new Date().toISOString(),
-        source: 'auction',
-        paymentMethod: 'cash',
-      }
-
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!res.ok) throw new Error('Order creation failed')
-
-      // do NOT decrement inventory here
-      localStorage.removeItem('efarmerke_cart')
-      setDone({ ...payload, isAuction: true })
-      setStatus('placed_cash')
-    } catch (err) {
-      showToast('Error: ' + err.message)
-    }
-  }
-
   // --- UI states ---
   if (tracking && status === 'pending') {
     return (
@@ -444,29 +394,6 @@ export default function Checkout() {
     )
   }
 
-  // Cash thank-you screen (auction-only)
-  if (status === 'placed_cash' && completedOrder) {
-    return (
-      <div className="container py-4">
-        <Head>
-          <title>Order Placed • EfarmerKE</title>
-        </Head>
-        <h2>Thank you, {completedOrder.customerName}!</h2>
-        <p className="text-success">
-          Cash payment selected for your auction order.
-        </p>
-        <p>
-          Amount due on delivery/collection:{' '}
-          <strong>KSH {completedOrder.total.toLocaleString()}</strong>.
-        </p>
-        <p>We’ll contact you shortly with delivery arrangements.</p>
-        <button className="btn btn-success" onClick={() => router.push('/auctions')}>
-          Back to Auctions
-        </button>
-      </div>
-    )
-  }
-
   if (status === 'failed') {
     return (
       <div className="container py-4">
@@ -505,14 +432,12 @@ export default function Checkout() {
                     <>
                       <strong>Auction order (admin-initiated):</strong>{' '}
                       Full payment required at checkout. You may pay via
-                      M-Pesa, Card, or select Cash to pay on
-                      delivery/collection.
+                      M-Pesa or Card.
                     </>
                   ) : (
                     <>
                       <strong>Auction order:</strong> Full payment required at
-                      checkout. You may pay via M-Pesa or select Cash to pay on
-                      delivery/collection.
+                      checkout. You must pay via M-Pesa.
                     </>
                   )}
                 </div>
@@ -545,27 +470,14 @@ export default function Checkout() {
                   Credit/Debit Card
                 </label>
               )}
-
-              {canUseCash && (
-                <label className="ms-3">
-                  <input
-                    type="radio"
-                    checked={method === 'cash'}
-                    onChange={() => setMethod('cash')}
-                  />{' '}
-                  Cash
-                </label>
-              )}
             </div>
 
-            {/* Address + Mpesa/Cash submit */}
+            {/* Address + Mpesa submit */}
             <form
               className="mb-4"
               onSubmit={
                 method === 'mpesa'
                   ? handleMpesa
-                  : method === 'cash'
-                  ? handleCash
                   : (e) => e.preventDefault()
               }
             >
@@ -680,12 +592,6 @@ export default function Checkout() {
               {method === 'mpesa' && (
                 <button type="submit" className="btn btn-success">
                   {payNowLabel} with M-Pesa
-                </button>
-              )}
-
-              {method === 'cash' && canUseCash && (
-                <button type="submit" className="btn btn-outline-dark">
-                  Place Order (Cash)
                 </button>
               )}
             </form>
