@@ -115,7 +115,7 @@ export default function Checkout() {
   // What payment methods are allowed?
   // Card => non-auction OR admin-created auction
   const canUseCard = !isAuctionCart || adminInitiatedAuction
-  // Cash => any auction order (your new requirement)
+  // Cash => any auction order
   const canUseCash = isAuctionCart
 
   // Amount logic:
@@ -300,12 +300,15 @@ export default function Checkout() {
   // CARD: single-step create & clear
   const onCardSuccess = async (pi) => {
     showToast('Card payment succeeded!')
-    const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
+
     const payload = {
       user: user.id,
       customerName: form.customerName,
       phone: form.phone,
-      address,
+      county: form.county,
+      constituency: form.constituency,
+      ward: form.ward,
+      town: form.town,
       cart,
       total,
       paid: depositAmount,
@@ -316,6 +319,7 @@ export default function Checkout() {
       source: isAuctionCart ? 'auction' : 'catalog',
       paymentMethod: 'card',
     }
+
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -326,6 +330,7 @@ export default function Checkout() {
       setStatus('failed')
       return
     }
+
     await Promise.all(
       cart.map((item) =>
         fetch(`/api/products/${item.id}`, {
@@ -351,13 +356,16 @@ export default function Checkout() {
       showToast('Cash option is only available for auction orders.')
       return
     }
+
     try {
-      const address = `${form.town}, ${form.ward}, ${form.constituency}, ${form.county}`
       const payload = {
         user: user.id,
         customerName: form.customerName,
         phone: form.phone,
-        address,
+        county: form.county,
+        constituency: form.constituency,
+        ward: form.ward,
+        town: form.town,
         cart,
         total,
         paid: 0,
@@ -368,12 +376,14 @@ export default function Checkout() {
         source: 'auction',
         paymentMethod: 'cash',
       }
+
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
       if (!res.ok) throw new Error('Order creation failed')
+
       // do NOT decrement inventory here
       localStorage.removeItem('efarmerke_cart')
       setDone({ ...payload, isAuction: true })
