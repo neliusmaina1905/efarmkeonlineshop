@@ -65,35 +65,44 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Partners section */}
-      <section className="partners-section py-5">
-        <div className="container text-center">
-          <h2 className="mb-4 fw-bold text-primary">Our Partners</h2>
-          <div className="row justify-content-center">
-            {/* Baringo County */}
-            <div className="col-6 col-md-3 mb-4">
-              <div className="partner-card">
+      {/* Powered By section */}
+      <section className="powered-by">
+        <div className="container-fluid py-4">
+          <h6 className="text-center text-uppercase mb-3 powered-title">
+            Powered By
+          </h6>
+          <div className="powered-row">
+            {/* Left: Baringo County */}
+            <div className="powered-item">
+              <div className="logo-wrap">
                 <img
                   src={asset('/Baring county logo.png')}
-                  alt="Baringo County Government Logo"
-                  className="img-fluid partner-logo"
+                  alt="Baringo County Government"
                 />
-                <p className="mt-2 mb-0 partner-name">
-                  Baringo County Government
-                </p>
               </div>
+              <span>Baringo County Government</span>
             </div>
 
-            {/* KCB Bank */}
-            <div className="col-6 col-md-3 mb-4">
-              <div className="partner-card">
+            {/* Center: KCB Bank */}
+            <div className="powered-item">
+              <div className="logo-wrap">
                 <img
                   src={asset('/KCB BANK LOGO.png')}
-                  alt="KCB Bank Logo"
-                  className="img-fluid partner-logo"
+                  alt="KCB Bank"
                 />
-                <p className="mt-2 mb-0 partner-name">KCB Bank</p>
               </div>
+              <span>KCB Bank</span>
+            </div>
+
+            {/* Right: SokoMoja360 */}
+            <div className="powered-item">
+              <div className="logo-wrap">
+                <img
+                  src={asset('/sokomoja360 logo.png')}
+                  alt="SokoMoja360"
+                />
+              </div>
+              <span>SokoMoja360</span>
             </div>
           </div>
         </div>
@@ -171,25 +180,57 @@ export default function Home() {
           color: #25d366;
         }
 
-        /* Partners section */
-        .partners-section {
-          background-color: #f8f9fa;
+        /* Powered By strip */
+        .powered-by {
+          background: #002b6b; /* dark blue to match navbar feel */
+          color: #f8f9fa;
         }
 
-        .partner-card {
+        .powered-title {
+          letter-spacing: 0.16em;
+          font-weight: 600;
+          opacity: 0.9;
+        }
+
+        .powered-row {
+          max-width: 900px;
+          margin: 0 auto;
+          display: flex;
+          align-items: center;
+          justify-content: space-between; /* left, center, right */
+          gap: 1rem;
+        }
+
+        .powered-item {
+          flex: 1 1 0;
           display: flex;
           flex-direction: column;
           align-items: center;
+          text-align: center;
         }
 
-        .partner-logo {
-          max-height: 80px;
+        .powered-item span {
+          font-size: 0.8rem;
+          margin-top: 0.4rem;
+          opacity: 0.9;
+        }
+
+        .logo-wrap {
+          background: #ffffff;
+          border-radius: 0.75rem;
+          padding: 0.25rem;
+          width: 80px;
+          height: 80px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.25);
+        }
+
+        .logo-wrap img {
+          max-width: 100%;
+          max-height: 100%;
           object-fit: contain;
-        }
-
-        .partner-name {
-          font-weight: 600;
-          font-size: 0.95rem;
         }
 
         /* On very small screens, revert to cover to avoid empty bands */
@@ -207,6 +248,20 @@ export default function Home() {
           .hero-section {
             background-size: cover;
             background-position: center;
+          }
+
+          .powered-row {
+            max-width: 100%;
+            padding: 0 1rem;
+          }
+
+          .logo-wrap {
+            width: 64px;
+            height: 64px;
+          }
+
+          .powered-item span {
+            font-size: 0.72rem;
           }
         }
       `}</style>
