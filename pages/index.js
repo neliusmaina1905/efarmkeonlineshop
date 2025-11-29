@@ -34,23 +34,6 @@ export default function Home() {
         style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
       >
         <div className="overlay">
-          {/* Top row: EfarmerKE logo (left) + Baringo County logo (right) */}
-          <div className="container-fluid px-3 pt-3 header-logos">
-            <div className="d-flex justify-content-between align-items-center">
-              <img
-                src={asset('/logo.png')}
-                alt="EfarmerKE Logo"
-                className="brand-logo"
-              />
-              <img
-                src={asset('/Baring county logo.png')}
-                alt="Baringo County Logo"
-                className="county-logo"
-              />
-            </div>
-          </div>
-
-          {/* Main hero content */}
           <div className="container-fluid px-3 text-center hero-content">
             <h1 className="display-4 fw-bold mb-3 text-nowrap">
               Welcome to EfarmerKE
@@ -119,17 +102,6 @@ export default function Home() {
           position: relative;
         }
 
-        .header-logos {
-          z-index: 2;
-        }
-
-        .brand-logo,
-        .county-logo {
-          height: 60px;
-          max-width: 45%;
-          object-fit: contain;
-        }
-
         .hero-content {
           flex: 1;
           display: flex;
@@ -165,7 +137,7 @@ export default function Home() {
           color: #25d366;
         }
 
-        /* On very small screens, adjust sizes */
+        /* On very small screens, revert to cover to avoid empty bands */
         @media (max-width: 576px) {
           .display-4 {
             font-size: 1.75rem;
@@ -180,10 +152,6 @@ export default function Home() {
           .hero-section {
             background-size: cover;
             background-position: center;
-          }
-          .brand-logo,
-          .county-logo {
-            height: 45px;
           }
         }
       `}</style>
