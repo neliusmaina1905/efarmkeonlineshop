@@ -108,14 +108,9 @@ export default function Checkout() {
     [cart]
   )
 
-  // Admin-initiated auction flag (e.g. /checkout?adminOrder=1)
-  const adminInitiatedAuction =
-    isAuctionCart && router.query.adminOrder === '1'
-
-  // What payment methods are allowed?
-  // Card => non-auction OR admin-created auction
-  const canUseCard = !isAuctionCart || adminInitiatedAuction
-  // Cash removed completely for safety
+  // Payment methods:
+  // - Card allowed ONLY for regular (non-auction) carts
+  const canUseCard = !isAuctionCart
 
   // Amount logic:
   // - Auction carts: pay 100% now
@@ -295,10 +290,9 @@ export default function Checkout() {
     return () => clearInterval(iv)
   }, [tracking, method, cart, depositAmount, total, form.customerName, isAuctionCart])
 
-  // CARD: single-step create & clear
+  // CARD: single-step create & clear (regular orders only)
   const onCardSuccess = async (pi) => {
     showToast('Card payment succeeded!')
-
     const payload = {
       user: user.id,
       customerName: form.customerName,
@@ -310,14 +304,13 @@ export default function Checkout() {
       cart,
       total,
       paid: depositAmount,
-      balance: total - depositAmount, // auction => 0
+      balance: total - depositAmount, // regular => 50% balance
       tracking: pi.id,
       status: 'paid',
       placedAt: new Date().toISOString(),
-      source: isAuctionCart ? 'auction' : 'catalog',
+      source: 'catalog',
       paymentMethod: 'card',
     }
-
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -328,7 +321,6 @@ export default function Checkout() {
       setStatus('failed')
       return
     }
-
     await Promise.all(
       cart.map((item) =>
         fetch(`/api/products/${item.id}`, {
@@ -339,11 +331,12 @@ export default function Checkout() {
       )
     )
     localStorage.removeItem('efarmerke_cart')
-    setDone({ ...payload, isAuction: isAuctionCart })
+    setDone({ ...payload, isAuction: false })
     setStatus('paid')
   }
 
-  // --- UI states ---
+  // --- UI states ---------------------------------------------------
+
   if (tracking && status === 'pending') {
     return (
       <div className="container py-4">
@@ -428,18 +421,8 @@ export default function Checkout() {
             <div className="mb-2">
               {isAuctionCart ? (
                 <div className="alert alert-info">
-                  {adminInitiatedAuction ? (
-                    <>
-                      <strong>Auction order (admin-initiated):</strong>{' '}
-                      Full payment required at checkout. You may pay via
-                      M-Pesa or Card.
-                    </>
-                  ) : (
-                    <>
-                      <strong>Auction order:</strong> Full payment required at
-                      checkout. You must pay via M-Pesa.
-                    </>
-                  )}
+                  <strong>Auction order:</strong> Full payment required at
+                  checkout.
                 </div>
               ) : (
                 <div className="alert alert-secondary">
@@ -596,7 +579,7 @@ export default function Checkout() {
               )}
             </form>
 
-            {/* Card payment section */}
+            {/* Card payment section (regular orders only) */}
             {method === 'card' && canUseCard && (
               <Elements stripe={stripePromise}>
                 <StripeCardForm
