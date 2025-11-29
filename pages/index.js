@@ -5,7 +5,10 @@ import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
 
 // Homepage-only announcement (uses localStorage, so disable SSR)
-const HomeAnnouncement = dynamic(() => import('../components/HomeAnnouncement'), { ssr: false })
+const HomeAnnouncement = dynamic(
+  () => import('../components/HomeAnnouncement'),
+  { ssr: false }
+)
 
 export default function Home() {
   const { basePath } = useRouter()
@@ -31,6 +34,23 @@ export default function Home() {
         style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
       >
         <div className="overlay">
+          {/* Top row: EfarmerKE logo (left) + Baringo County logo (right) */}
+          <div className="container-fluid px-3 pt-3 header-logos">
+            <div className="d-flex justify-content-between align-items-center">
+              <img
+                src={asset('/logo.png')}
+                alt="EfarmerKE Logo"
+                className="brand-logo"
+              />
+              <img
+                src={asset('/Baring county logo.png')}
+                alt="Baringo County Logo"
+                className="county-logo"
+              />
+            </div>
+          </div>
+
+          {/* Main hero content */}
           <div className="container-fluid px-3 text-center hero-content">
             <h1 className="display-4 fw-bold mb-3 text-nowrap">
               Welcome to EfarmerKE
@@ -44,14 +64,18 @@ export default function Home() {
             {/* Browse Goats button */}
             <div className="mb-4 d-grid" style={{ justifyContent: 'center' }}>
               <Link href="/products" prefetch={false} legacyBehavior>
-                <a className="btn btn-success btn-lg px-3 px-md-4">Browse Goats</a>
+                <a className="btn btn-success btn-lg px-3 px-md-4">
+                  Browse Goats
+                </a>
               </Link>
             </div>
 
             {/* Upcoming Auctions button with visible gold color */}
             <div className="text-center mb-5">
               <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-auctions btn-lg px-3 px-md-4">Upcoming Auctions</a>
+                <a className="btn btn-auctions btn-lg px-3 px-md-4">
+                  Upcoming Auctions
+                </a>
               </Link>
             </div>
           </div>
@@ -59,7 +83,11 @@ export default function Home() {
       </section>
 
       {/* Fixed-position call & WhatsApp icons */}
-      <a href="tel:+254704155710" className="call-icon text-white" aria-label="Call us">
+      <a
+        href="tel:+254704155710"
+        className="call-icon text-white"
+        aria-label="Call us"
+      >
         <i className="bi bi-telephone-fill"></i>
       </a>
       <a
@@ -76,8 +104,8 @@ export default function Home() {
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-color: #001f3f;      /* fallback behind the image */
-          background-size: contain;       /* zoomed-out: show more of the image */
+          background-color: #001f3f; /* fallback behind the image */
+          background-size: contain; /* zoomed-out: show more of the image */
           background-repeat: no-repeat;
           background-position: center top;
         }
@@ -89,6 +117,17 @@ export default function Home() {
           display: flex;
           flex-direction: column;
           position: relative;
+        }
+
+        .header-logos {
+          z-index: 2;
+        }
+
+        .brand-logo,
+        .county-logo {
+          height: 60px;
+          max-width: 45%;
+          object-fit: contain;
         }
 
         .hero-content {
@@ -118,15 +157,34 @@ export default function Home() {
           font-size: 2.5rem;
           z-index: 1000;
         }
-        .call-icon { left: 1rem; }
-        .whatsapp-icon { right: 1rem; color: #25d366; }
+        .call-icon {
+          left: 1rem;
+        }
+        .whatsapp-icon {
+          right: 1rem;
+          color: #25d366;
+        }
 
-        /* On very small screens, revert to cover to avoid empty bands */
+        /* On very small screens, adjust sizes */
         @media (max-width: 576px) {
-          .display-4 { font-size: 1.75rem; }
-          .lead { font-size: 1rem; }
-          .btn-lg { font-size: 1rem; line-height: 1.4; }
-          .hero-section { background-size: cover; background-position: center; }
+          .display-4 {
+            font-size: 1.75rem;
+          }
+          .lead {
+            font-size: 1rem;
+          }
+          .btn-lg {
+            font-size: 1rem;
+            line-height: 1.4;
+          }
+          .hero-section {
+            background-size: cover;
+            background-position: center;
+          }
+          .brand-logo,
+          .county-logo {
+            height: 45px;
+          }
         }
       `}</style>
     </>
