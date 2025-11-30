@@ -15,6 +15,12 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
+  // compute from live products
+  const totalAvailable = products.reduce(
+    (sum, p) => sum + Number(p.quantity || 0),
+    0
+  )
+
   return (
     <>
       <Head>
@@ -29,7 +35,8 @@ export default function AuctionDetail({ auction, products }) {
 
         <h2 className="mb-3">{auction.title}</h2>
         <p className="text-muted">
-          <strong>Location:</strong> {auction.location || 'TBA'}<br />
+          <strong>Location:</strong> {auction.location || 'TBA'}
+          <br />
           <strong>Starts:</strong>{' '}
           {auction.startTime
             ? new Date(auction.startTime).toLocaleString()
@@ -45,10 +52,10 @@ export default function AuctionDetail({ auction, products }) {
           <p className="lead mb-3">{auction.description}</p>
         )}
 
-        {/* aggregate only */}
+        {/* aggregate computed from products */}
         <p className="h5 mt-3 mb-4">
           <strong>Total available goats:</strong>{' '}
-          {auction.totalGoatsSupplied ?? 0}
+          {totalAvailable}
         </p>
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
