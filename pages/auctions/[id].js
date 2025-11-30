@@ -15,35 +15,11 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
-  // 1) Work out total available
-  const totalFromProducts = products.reduce(
+  // Always compute from live products.
+  const totalAvailable = products.reduce(
     (sum, p) => sum + Number(p.quantity || 0),
     0
   )
-  const totalAvailable =
-    products.length > 0
-      ? totalFromProducts
-      : (auction.totalGoatsSupplied ?? 0)
-
-  // 2) Ensure there is at least one "lot" when totalAvailable > 0
-  //    If there are no real product docs, create a virtual aggregate lot.
-  const displayProducts =
-    products.length > 0
-      ? products
-      : totalAvailable > 0
-      ? [
-          {
-            _id: auction._id, // virtual id, we won't link to /products/[id]
-            name: auction.title || 'Auction Goats',
-            price: 0,
-            quantity: totalAvailable,
-            images: [],
-            shortDescription:
-              'All goats allocated to this auction (physical sale – ask staff to place an order).',
-            isVirtual: true,
-          },
-        ]
-      : []
 
   return (
     <>
@@ -76,7 +52,6 @@ export default function AuctionDetail({ auction, products }) {
           <p className="lead mb-3">{auction.description}</p>
         )}
 
-        {/* total always matches either attached lots or aggregate count */}
         <p className="h5 mt-3 mb-4">
           <strong>Total available goats:</strong>{' '}
           {totalAvailable}
@@ -84,14 +59,13 @@ export default function AuctionDetail({ auction, products }) {
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
 
-        {displayProducts.length === 0 ? (
+        {products.length === 0 ? (
           <p>
-            No goats are currently allocated to this auction. Once goats are
-            added, they will appear here with quantities and options.
+            No specific sale lots have been published for this auction yet.
           </p>
         ) : (
           <div className="row">
-            {displayProducts.map((p) => (
+            {products.map((p) => (
               <div key={p._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
                   {p.images?.[0] && (
@@ -108,13 +82,9 @@ export default function AuctionDetail({ auction, products }) {
                   <div className="card-body d-flex flex-column">
                     <h5 className="card-title">{p.name}</h5>
                     <p className="card-text mb-2">
-                      {!p.isVirtual && (
-                        <>
-                          <strong>Price:</strong>{' '}
-                          KSH {Number(p.price ?? 0).toLocaleString()}
-                          <br />
-                        </>
-                      )}
+                      <strong>Price:</strong>{' '}
+                      KSH {Number(p.price ?? 0).toLocaleString()}
+                      <br />
                       <strong>In stock:</strong>{' '}
                       {Number.isFinite(p.quantity) ? p.quantity : '—'}
                     </p>
@@ -124,22 +94,12 @@ export default function AuctionDetail({ auction, products }) {
                       </p>
                     )}
                     <div className="mt-auto">
-                      {!p.isVirtual ? (
-                        <Link
-                          href={`/products/${p._id}`}
-                          className="btn btn-primary w-100"
-                        >
-                          View &amp; Buy
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-outline-secondary w-100"
-                          disabled
-                        >
-                          Physical auction lot (ask staff to assist)
-                        </button>
-                      )}
+                      <Link
+                        href={`/products/${p._id}`}
+                        className="btn btn-primary w-100"
+                      >
+                        View &amp; Buy
+                      </Link>
                     </div>
                   </div>
                 </div>
@@ -152,15 +112,16 @@ export default function AuctionDetail({ auction, products }) {
   )
 }
 
-// Always fetch fresh data
+// Always fetch fresh data and auto-repair online lot if missing
 export async function getServerSideProps({ params }) {
   await dbConnect()
 
-  const aDoc = await Auction.findById(params.id).lean()
-  if (!aDoc) return { notFound: true }
+  // Get a live (non-lean) doc so we can modify it if needed
+  const auctionDoc = await Auction.findById(params.id)
+  if (!auctionDoc) return { notFound: true }
 
-  // build product IDs from auction.items (strings or ObjectIds)
-  const ids = Array.isArray(aDoc.items) ? aDoc.items : []
+  // Build product IDs from auction.items (strings or ObjectIds)
+  const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
   const objectIds = ids
     .map((x) => {
       try {
@@ -171,14 +132,39 @@ export async function getServerSideProps({ params }) {
     })
     .filter(Boolean)
 
-  const pDocs = objectIds.length
+  let pDocs = objectIds.length
     ? await Product.find({
         _id: { $in: objectIds },
         sold: { $ne: true },
-      }).lean()
+      })
     : []
 
-  const products = pDocs.map((p) => ({
+  // 🔧 AUTO-REPAIR:
+  // If the auction claims to have goats but there are no valid
+  // product docs attached, create a single online lot and attach it.
+  if (
+    (!pDocs || pDocs.length === 0) &&
+    Number(auctionDoc.totalGoatsSupplied || 0) > 0
+  ) {
+    const quantity = Number(auctionDoc.totalGoatsSupplied || 0)
+
+    const newProduct = await Product.create({
+      name: auctionDoc.title || 'Auction Goats',
+      description: auctionDoc.description || '',
+      price: auctionDoc.basePrice || auctionDoc.onlinePrice || 0, // if you have such fields
+      quantity,
+      sold: false,
+      source: 'auction',
+      images: auctionDoc.bannerImage ? [auctionDoc.bannerImage] : [],
+    })
+
+    auctionDoc.items = [newProduct._id]
+    await auctionDoc.save()
+
+    pDocs = [newProduct]
+  }
+
+  const products = (pDocs || []).map((p) => ({
     _id: p._id.toString(),
     name: p.name || p.title || 'Goat lot',
     price: p.price ?? 0,
@@ -189,16 +175,18 @@ export async function getServerSideProps({ params }) {
       : '',
   }))
 
+  const a = auctionDoc
+
   return {
     props: {
       auction: {
-        _id: aDoc._id.toString(),
-        title: aDoc.title ?? '',
-        description: aDoc.description || '',
-        location: aDoc.location || '',
-        startTime: aDoc.startTime?.toISOString?.() ?? null,
-        endTime: aDoc.endTime?.toISOString?.() ?? null,
-        totalGoatsSupplied: aDoc.totalGoatsSupplied ?? 0,
+        _id: a._id.toString(),
+        title: a.title ?? '',
+        description: a.description || '',
+        location: a.location || '',
+        startTime: a.startTime?.toISOString?.() ?? null,
+        endTime: a.endTime?.toISOString?.() ?? null,
+        totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
       },
       products,
     },
