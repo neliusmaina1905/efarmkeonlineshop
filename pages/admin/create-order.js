@@ -304,7 +304,7 @@ export default function AdminCreateOrder() {
   }
 
   // ------------------------------------------------
-  // Cash order creation (unique tracking)
+  // Cash order creation (unique tracking) + decrement stock
   // ------------------------------------------------
   const createCashOrder = async () => {
     if (!selected.length)
@@ -359,6 +359,7 @@ export default function AdminCreateOrder() {
 
     setCreating(true)
     try {
+      // 1) create the order
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -396,6 +397,33 @@ export default function AdminCreateOrder() {
       if (!res.ok)
         throw new Error(json?.error || 'Order create failed')
 
+      // 2) decrement product stock (this also updates Auction totals via API)
+      await Promise.all(
+        selected.map(item =>
+          fetch(`/api/products/${item.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ decrementBy: item.quantity }),
+          })
+        )
+      )
+
+      // 3) update local Stock column so UI reflects new quantities
+      setAllProducts(prev =>
+        prev.map(p => {
+          const match = selected.find(i =>
+            String(i.id) === String(p._id)
+          )
+          if (!match) return p
+          const newQty = Math.max(
+            0,
+            Number(p.quantity || 0) - Number(match.quantity || 0)
+          )
+          return { ...p, quantity: newQty }
+        })
+      )
+
+      // 4) update order state banner
       setCreatedOrderId(json?.id || json?._id || '')
       setOrderStatus(status)
       setOrderPaid(paidNowInt)
