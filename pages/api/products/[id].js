@@ -1,11 +1,12 @@
 // pages/api/products/[id].js
 import dbConnect from '../../../lib/mongodb'
 import Product from '../../../models/Product'
+import Auction from '../../../models/Auction'
 import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
   const { method } = req
-  const { id }     = req.query
+  const { id } = req.query
 
   // Validate ID
   if (!mongoose.isValidObjectId(id)) {
@@ -52,8 +53,8 @@ export default async function handler(req, res) {
           ageRange,
           images,
           video,
-          sold,    // ⬅️ allow toggling archive/unarchive
-          source,  // ⬅️ keep/update 'catalog' | 'auction' if you pass it
+          sold,    // allow toggling archive/unarchive
+          source,  // keep/update 'catalog' | 'auction' if you pass it
         } = req.body || {}
 
         // Build update object only with provided fields
@@ -112,18 +113,68 @@ export default async function handler(req, res) {
 
     case 'PATCH': {
       try {
-        const { decrementBy } = req.body || {}
-        if (typeof decrementBy !== 'number' || decrementBy < 0) {
-          return res.status(400).json({ error: 'decrementBy must be a non-negative number' })
+        const { decrementBy, ...rest } = req.body || {}
+
+        const hasDecrement = typeof decrementBy === 'number'
+
+        if (hasDecrement && (isNaN(decrementBy) || decrementBy < 0)) {
+          return res.status(400).json({
+            error: 'decrementBy must be a non-negative number',
+          })
         }
 
+        // Load the product once
         const product = await Product.findById(id)
-        if (!product) return res.status(404).json({ error: 'Product not found' })
+        if (!product) {
+          return res.status(404).json({ error: 'Product not found' })
+        }
 
-        product.quantity = Math.max(0, (product.quantity || 0) - decrementBy)
+        let soldNow = 0
+
+        // --- stock decrement + mark sold + auction counter update ---
+        if (hasDecrement) {
+          const currentQty = Number(product.quantity || 0)
+          const dec = Math.max(0, Number(decrementBy) || 0)
+
+          // How many goats we actually sell (cannot exceed currentQty)
+          soldNow = Math.min(currentQty, dec)
+
+          const newQty = Math.max(0, currentQty - soldNow)
+          product.quantity = newQty
+
+          if (newQty <= 0) {
+            product.sold = true
+          }
+        }
+
+        // Apply any other fields passed in the patch body
+        Object.assign(product, rest)
+
         await product.save()
 
-        return res.status(200).json({ _id: product._id.toString(), quantity: product.quantity })
+        // Decrement auction-level aggregate if something was sold
+        if (soldNow > 0) {
+          await Auction.updateMany(
+            { items: product._id },
+            { $inc: { totalGoatsSupplied: -soldNow } }
+          )
+        }
+
+        return res.status(200).json({
+          _id:           product._id.toString(),
+          name:          product.name,
+          description:   product.description || '',
+          price:         product.price,
+          quantity:      product.quantity ?? 0,
+          gender:        product.gender || null,
+          ageRange:      product.ageRange || null,
+          images:        product.images || [],
+          video:         product.video || null,
+          createdAt:     product.createdAt?.toISOString?.() || null,
+          reservedUntil: product.reservedUntil?.toISOString?.() || null,
+          sold:          !!product.sold,
+          source:        product.source || 'catalog',
+        })
       } catch (err) {
         console.error('PATCH /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
@@ -132,6 +183,8 @@ export default async function handler(req, res) {
 
     default:
       res.setHeader('Allow', ['GET', 'PUT', 'DELETE', 'PATCH'])
-      return res.status(405).json({ error: `Method ${method} Not Allowed` })
+      return res
+        .status(405)
+        .json({ error: `Method ${method} Not Allowed` })
   }
 }
