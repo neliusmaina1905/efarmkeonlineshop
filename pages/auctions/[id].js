@@ -15,11 +15,10 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
-  // compute from live products
-  const totalAvailable = products.reduce(
-    (sum, p) => sum + Number(p.quantity || 0),
-    0
-  )
+  // compute from live products; fall back to aggregate field if none
+  const totalAvailable = products.length
+    ? products.reduce((sum, p) => sum + Number(p.quantity || 0), 0)
+    : (auction.totalGoatsSupplied ?? 0)
 
   return (
     <>
@@ -52,7 +51,7 @@ export default function AuctionDetail({ auction, products }) {
           <p className="lead mb-3">{auction.description}</p>
         )}
 
-        {/* aggregate computed from products */}
+        {/* aggregate computed from products with fallback */}
         <p className="h5 mt-3 mb-4">
           <strong>Total available goats:</strong>{' '}
           {totalAvailable}
