@@ -7,59 +7,95 @@ import mongoose from 'mongoose'
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
-    return res.status(405).end(`Method ${req.method} Not Allowed`)
+    return res.status(405).json({ error: `Method ${req.method} not allowed` })
   }
 
-  const { auctionId, price } = req.body || {}
+  try {
+    await dbConnect()
 
-  if (!auctionId || !mongoose.isValidObjectId(auctionId)) {
-    return res.status(400).json({ error: 'Valid auctionId is required' })
-  }
+    const { auctionId, price } = req.body || {}
 
-  await dbConnect()
+    if (!auctionId || !mongoose.isValidObjectId(auctionId)) {
+      return res.status(400).json({ error: 'Valid auctionId is required' })
+    }
 
-  const auction = await Auction.findById(auctionId)
-  if (!auction) {
-    return res.status(404).json({ error: 'Auction not found' })
-  }
+    const auction = await Auction.findById(auctionId)
+    if (!auction) {
+      return res.status(404).json({ error: 'Auction not found' })
+    }
 
-  const total = Number(auction.totalGoatsSupplied || 0)
-  if (!Number.isFinite(total) || total <= 0) {
-    return res
-      .status(400)
-      .json({ error: 'Auction has no totalGoatsSupplied to allocate' })
-  }
+    const qty = Number(auction.totalGoatsSupplied || 0)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return res
+        .status(400)
+        .json({ error: 'Auction has no goats to allocate (totalGoatsSupplied <= 0)' })
+    }
 
-  // If items already exist, do not duplicate
-  if (Array.isArray(auction.items) && auction.items.length > 0) {
-    return res.status(400).json({
-      error: 'Auction already has online lots (items array is not empty)',
+    // Try to use an existing product referenced in auction.items
+    const itemIds = (Array.isArray(auction.items) ? auction.items : [])
+      .filter((id) => mongoose.isValidObjectId(id))
+
+    let product
+    if (itemIds.length > 0) {
+      const existingProducts = await Product.find({ _id: { $in: itemIds } })
+
+      if (existingProducts.length > 0) {
+        // ✅ Update first existing lot
+        product = existingProducts[0]
+        product.quantity = qty
+        if (price !== undefined) {
+          product.price = Number(price)
+        }
+        product.sold = false
+        product.source = 'auction'
+        if (!product.name) {
+          product.name = auction.title || 'Auction lot'
+        }
+
+        await product.save()
+
+        // Ensure auction.items only contains this lot
+        auction.items = [product._id]
+        await auction.save()
+
+        return res.status(200).json({
+          ok: true,
+          mode: 'updated',
+          auctionId: auction._id.toString(),
+          productId: product._id.toString(),
+          quantity: product.quantity,
+          price: product.price,
+        })
+      }
+      // If IDs exist but no products found, we fall through and create a fresh lot
+    }
+
+    // ❇️ No valid existing lot – create a new one
+    product = await Product.create({
+      name: auction.title || 'Auction lot',
+      description: `Online lot for ${auction.title || 'auction'} at ${
+        auction.location || ''
+      }`,
+      price: Number(price || 0),
+      quantity: qty,
+      images: auction.bannerImage ? [auction.bannerImage] : [],
+      source: 'auction',
+      sold: false,
     })
+
+    auction.items = [product._id]
+    await auction.save()
+
+    return res.status(200).json({
+      ok: true,
+      mode: 'created',
+      auctionId: auction._id.toString(),
+      productId: product._id.toString(),
+      quantity: product.quantity,
+      price: product.price,
+    })
+  } catch (err) {
+    console.error('create-online-lot error:', err)
+    return res.status(500).json({ error: 'Internal server error' })
   }
-
-  // Create one product representing all goats in this auction
-  const product = new Product({
-    name: auction.title || 'Auction Goats',
-    description:
-      auction.description ||
-      `Goats allocated to auction ${auction.title || ''}`,
-    price: Number(price ?? 0),          // you can override in the POST body
-    quantity: total,                    // 316 in your example
-    source: 'auction',
-    // if your Product schema has an auctionId field, set it too:
-    // auctionId: auction._id,
-  })
-
-  await product.save()
-
-  // Attach this product to the auction's items list
-  auction.items = [...(auction.items || []), product._id]
-  await auction.save()
-
-  return res.status(200).json({
-    ok: true,
-    auctionId: auction._id.toString(),
-    productId: product._id.toString(),
-    quantity: product.quantity,
-  })
 }
