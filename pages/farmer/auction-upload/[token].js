@@ -17,6 +17,7 @@ export default function FarmerAuctionUploadPage() {
 
   // phone verification
   const [phone, setPhone] = useState('')
+  const [normalizedPhone, setNormalizedPhone] = useState('')
   const [phoneVerified, setPhoneVerified] = useState(false)
   const [verifyBusy, setVerifyBusy] = useState(false)
   const [verifyError, setVerifyError] = useState('')
@@ -32,6 +33,7 @@ export default function FarmerAuctionUploadPage() {
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
 
+  // Load token / auction info
   useEffect(() => {
     if (!token) return
     ;(async () => {
@@ -53,7 +55,7 @@ export default function FarmerAuctionUploadPage() {
     })()
   }, [token])
 
-  const handleVerifyPhone = async e => {
+  const handleVerifyPhone = async (e) => {
     e.preventDefault()
     setVerifyError('')
     setSubmitSuccess('')
@@ -72,4 +74,380 @@ export default function FarmerAuctionUploadPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Phone not
+        throw new Error(data.error || 'Phone not recognized for this link.')
+      }
+
+      // success
+      setPhoneVerified(true)
+      setNormalizedPhone(clean)
+      setSubmitSuccess('Phone verified. You can now upload goat photos.')
+    } catch (err) {
+      console.error(err)
+      setVerifyError(err.message)
+      setPhoneVerified(false)
+    } finally {
+      setVerifyBusy(false)
+    }
+  }
+
+  const handleFileChange = (e) => {
+    const f = e.target.files?.[0]
+    setFile(f || null)
+    setPreview(f ? URL.createObjectURL(f) : '')
+  }
+
+  const handleCreateLot = async (e) => {
+    e.preventDefault()
+    setSubmitError('')
+    setSubmitSuccess('')
+
+    if (!phoneVerified || !normalizedPhone) {
+      setSubmitError('Please verify your phone number first.')
+      return
+    }
+
+    const priceNum = Number(price)
+    if (!priceNum || priceNum <= 0) {
+      setSubmitError('Please enter a valid price.')
+      return
+    }
+    if (!gender || !['Buck', 'Doe'].includes(gender)) {
+      setSubmitError('Please select gender: Buck or Doe.')
+      return
+    }
+    if (!ageRange.trim()) {
+      setSubmitError('Please enter the age range.')
+      return
+    }
+    if (!file) {
+      setSubmitError('Please choose a clear photo of ONE goat.')
+      return
+    }
+
+    setSubmitBusy(true)
+    try {
+      // 1) Upload image (reuse your existing uploader)
+      const fd = new FormData()
+      fd.append('file', file)
+
+      const uploadRes = await fetch('/api/upload', {
+        method: 'POST',
+        body: fd,
+      })
+      const uploadJson = await uploadRes.json()
+      if (!uploadRes.ok || !uploadJson.url) {
+        throw new Error(uploadJson.error || 'Image upload failed.')
+      }
+      const imageUrl = uploadJson.url
+
+      // 2) Create lot via farmer-upload endpoint
+      const res = await fetch(`/api/farmer-upload/${token}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'createLot',
+          phone: normalizedPhone,
+          price: priceNum,
+          gender,
+          ageRange,
+          description,
+          imageUrl,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not create lot.')
+      }
+
+      // success
+      setSubmitSuccess(
+        'Goat uploaded successfully! It will be reviewed by the market admin before going live.'
+      )
+      setPrice('')
+      setGender('')
+      setAgeRange('')
+      setDescription('')
+      setFile(null)
+      setPreview('')
+    } catch (err) {
+      console.error(err)
+      setSubmitError(err.message)
+    } finally {
+      setSubmitBusy(false)
+    }
+  }
+
+  // ------------- UI --------------
+
+  if (loading) {
+    return (
+      <div className="container py-5">
+        <Head>
+          <title>Auction Upload • eFarmerKE</title>
+        </Head>
+        <p>Loading auction link…</p>
+      </div>
+    )
+  }
+
+  if (loadError || !auctionInfo) {
+    return (
+      <div className="container py-5">
+        <Head>
+          <title>Auction Upload • eFarmerKE</title>
+        </Head>
+        <div className="alert alert-danger">
+          {loadError || 'This upload link is not valid.'}
+        </div>
+      </div>
+    )
+  }
+
+  const expired =
+    auctionInfo.status && auctionInfo.status !== 'pending'
+
+  return (
+    <>
+      <Head>
+        <title>Auction Upload • eFarmerKE</title>
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1"
+        />
+      </Head>
+
+      <div className="container py-4" style={{ maxWidth: 720 }}>
+        <h2 className="mb-3">
+          Upload Goats for Auction:{' '}
+          <span className="text-primary">
+            {auctionInfo.auctionTitle || 'Auction'}
+          </span>
+        </h2>
+
+        {auctionInfo.auctionLocation && (
+          <p className="text-muted">
+            Location: {auctionInfo.auctionLocation}
+          </p>
+        )}
+
+        {auctionInfo.expiresAt && (
+          <p className="small text-muted">
+            Link expiry:{' '}
+            {new Date(auctionInfo.expiresAt).toLocaleString()}
+          </p>
+        )}
+
+        {expired && (
+          <div className="alert alert-warning">
+            This upload link is no longer active. Please contact the
+            auction organizer.
+          </div>
+        )}
+
+        {!expired && (
+          <>
+            {/* Important notice */}
+            <div className="alert alert-info">
+              <h5 className="mb-2">Important:</h5>
+              <ul className="mb-0">
+                <li>
+                  <strong>
+                    Upload a clear photo of <u>one goat only</u> per
+                    lot.
+                  </strong>
+                </li>
+                <li>Do NOT upload photos of groups of goats.</li>
+                <li>
+                  You can repeat the form to add several goats, one
+                  by one.
+                </li>
+              </ul>
+            </div>
+
+            {/* Phone verification */}
+            <section className="mb-4">
+              <h5>Step 1: Verify Your Phone Number</h5>
+              <p className="text-muted">
+                Enter the phone number that the auction organizer used
+                when sending this link.
+              </p>
+              <form
+                className="row g-2"
+                onSubmit={handleVerifyPhone}
+              >
+                <div className="col-sm-8">
+                  <input
+                    type="tel"
+                    className="form-control"
+                    placeholder="07xxxxxxxx or 2547xxxxxxxxx"
+                    value={phone}
+                    onChange={(e) =>
+                      setPhone(e.target.value)
+                    }
+                    disabled={phoneVerified || verifyBusy}
+                  />
+                </div>
+                <div className="col-sm-4">
+                  <button
+                    type="submit"
+                    className="btn btn-primary w-100"
+                    disabled={phoneVerified || verifyBusy}
+                  >
+                    {phoneVerified
+                      ? 'Verified'
+                      : verifyBusy
+                      ? 'Checking…'
+                      : 'Verify Phone'}
+                  </button>
+                </div>
+              </form>
+              {verifyError && (
+                <div className="alert alert-danger mt-2">
+                  {verifyError}
+                </div>
+              )}
+              {submitSuccess && phoneVerified && (
+                <div className="alert alert-success mt-2">
+                  {submitSuccess}
+                </div>
+              )}
+            </section>
+
+            {/* Lot upload form */}
+            <section className="mb-5">
+              <h5>Step 2: Upload One Goat (One Lot)</h5>
+              {!phoneVerified && (
+                <p className="text-danger">
+                  Please verify your phone number first.
+                </p>
+              )}
+
+              <form onSubmit={handleCreateLot}>
+                <div className="mb-3">
+                  <label className="form-label">
+                    Price (KSh)
+                  </label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    value={price}
+                    onChange={(e) =>
+                      setPrice(e.target.value)
+                    }
+                    disabled={!phoneVerified || submitBusy}
+                  />
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label">
+                    Gender
+                  </label>
+                  <select
+                    className="form-select"
+                    value={gender}
+                    onChange={(e) =>
+                      setGender(e.target.value)
+                    }
+                    disabled={!phoneVerified || submitBusy}
+                  >
+                    <option value="">-- Select --</option>
+                    <option value="Buck">Buck</option>
+                    <option value="Doe">Doe</option>
+                  </select>
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label">
+                    Age Range
+                  </label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. 6–8 months"
+                    value={ageRange}
+                    onChange={(e) =>
+                      setAgeRange(e.target.value)
+                    }
+                    disabled={!phoneVerified || submitBusy}
+                  />
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label">
+                    Description (optional)
+                  </label>
+                  <textarea
+                    className="form-control"
+                    rows={3}
+                    placeholder="Any extra details about this goat."
+                    value={description}
+                    onChange={(e) =>
+                      setDescription(e.target.value)
+                    }
+                    disabled={!phoneVerified || submitBusy}
+                  />
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label">
+                    Photo (ONE goat only)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="form-control"
+                    onChange={handleFileChange}
+                    disabled={!phoneVerified || submitBusy}
+                  />
+                  {preview && (
+                    <div className="mt-2">
+                      <img
+                        src={preview}
+                        alt="Preview"
+                        style={{
+                          maxWidth: '100%',
+                          maxHeight: 240,
+                          objectFit: 'cover',
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="form-text text-danger">
+                    Please ensure this photo shows a single goat only.
+                  </div>
+                </div>
+
+                {submitError && (
+                  <div className="alert alert-danger">
+                    {submitError}
+                  </div>
+                )}
+                {submitSuccess && !phoneVerified && (
+                  <div className="alert alert-success">
+                    {submitSuccess}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="btn btn-success"
+                  disabled={!phoneVerified || submitBusy}
+                >
+                  {submitBusy
+                    ? 'Uploading…'
+                    : 'Submit Goat Lot'}
+                </button>
+              </form>
+
+              <p className="mt-3 small text-muted">
+                After review by the market admin, approved goats will
+                appear in the online auction for buyers to view and
+                purchase.
+              </p>
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
