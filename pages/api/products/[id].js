@@ -4,6 +4,27 @@ import Product from '../../../models/Product'
 import Auction from '../../../models/Auction'
 import mongoose from 'mongoose'
 
+// Helper to keep the response shape consistent
+function serializeProduct(doc) {
+  if (!doc) return null
+  const obj = doc.toObject ? doc.toObject() : doc
+  return {
+    _id:           obj._id.toString(),
+    name:          obj.name,
+    description:   obj.description || '',
+    price:         obj.price,
+    quantity:      obj.quantity ?? 0,
+    gender:        obj.gender || null,
+    ageRange:      obj.ageRange || null,
+    images:        obj.images || [],
+    video:         obj.video || null,
+    createdAt:     obj.createdAt?.toISOString?.() || null,
+    reservedUntil: obj.reservedUntil?.toISOString?.() || null,
+    sold:          !!obj.sold,
+    source:        obj.source || 'catalog',
+  }
+}
+
 export default async function handler(req, res) {
   const { method } = req
   const { id }     = req.query
@@ -24,21 +45,7 @@ export default async function handler(req, res) {
         const doc = await Product.findById(id).lean()
         if (!doc) return res.status(404).json({ error: 'Product not found' })
 
-        return res.status(200).json({
-          _id:           doc._id.toString(),
-          name:          doc.name,
-          description:   doc.description || '',
-          price:         doc.price,
-          quantity:      doc.quantity ?? 0,
-          gender:        doc.gender || null,
-          ageRange:      doc.ageRange || null,
-          images:        doc.images || [],
-          video:         doc.video || null,
-          createdAt:     doc.createdAt?.toISOString?.() || null,
-          reservedUntil: doc.reservedUntil?.toISOString?.() || null,
-          sold:          !!doc.sold,
-          source:        doc.source || 'catalog',
-        })
+        return res.status(200).json(serializeProduct(doc))
       } catch (err) {
         console.error('GET /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
@@ -59,8 +66,8 @@ export default async function handler(req, res) {
           ageRange,
           images,
           video,
-          sold,    // allow toggling archive/unarchive
-          source,  // keep/update 'catalog' | 'auction'
+          sold,   // allow toggling archive/unarchive
+          source, // keep/update 'catalog' | 'auction'
         } = req.body || {}
 
         const update = {
@@ -76,29 +83,16 @@ export default async function handler(req, res) {
           ...(source      !== undefined ? { source } : {}),
         }
 
-        const updated = await Product.findByIdAndUpdate(
-          id,
-          update,
-          { new: true, runValidators: true }
-        ).lean()
-
-        if (!updated) return res.status(404).json({ error: 'Product not found' })
-
-        return res.status(200).json({
-          _id:           updated._id.toString(),
-          name:          updated.name,
-          description:   updated.description || '',
-          price:         updated.price,
-          quantity:      updated.quantity,
-          gender:        updated.gender || null,
-          ageRange:      updated.ageRange || null,
-          images:        updated.images || [],
-          video:         updated.video || null,
-          createdAt:     updated.createdAt?.toISOString?.() || null,
-          reservedUntil: updated.reservedUntil?.toISOString?.() || null,
-          sold:          !!updated.sold,
-          source:        updated.source || 'catalog',
+        const updated = await Product.findByIdAndUpdate(id, update, {
+          new: true,
+          runValidators: true,
         })
+
+        if (!updated) {
+          return res.status(404).json({ error: 'Product not found' })
+        }
+
+        return res.status(200).json(serializeProduct(updated))
       } catch (err) {
         console.error('PUT /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Server error' })
@@ -111,7 +105,9 @@ export default async function handler(req, res) {
     case 'DELETE': {
       try {
         const deleted = await Product.findByIdAndDelete(id)
-        if (!deleted) return res.status(404).json({ error: 'Product not found' })
+        if (!deleted) {
+          return res.status(404).json({ error: 'Product not found' })
+        }
         return res.status(204).end()
       } catch (err) {
         console.error('DELETE /api/products/[id] error:', err)
@@ -135,16 +131,27 @@ export default async function handler(req, res) {
           }
 
           const currentQty = Number(product.quantity || 0)
-          const dec        = Math.max(0, Number(decrementBy) || 0)
+          const decRaw     = Number(decrementBy)
+          const dec        = Number.isFinite(decRaw)
+            ? Math.max(0, decRaw)
+            : 0
 
           // How many goats are actually being sold now
           const soldNow = Math.min(currentQty, dec)
-
-          const newQty = Math.max(0, currentQty - soldNow)
+          const newQty  = Math.max(0, currentQty - soldNow)
           product.quantity = newQty
 
+          // Optional debug log – helps trace “313 → 0” if it ever appears again
+          console.log('PATCH product sale', {
+            productId: id,
+            currentQty,
+            decrementBy: dec,
+            soldNow,
+            newQty,
+          })
+
           // If quantity is now zero, flag as sold
-          if (newQty <= 0) {
+          if (newQty <= 0 && currentQty > 0) {
             product.sold = true
           }
 
@@ -154,15 +161,13 @@ export default async function handler(req, res) {
           await product.save()
 
           // 🔁 RE-SYNC any auctions that reference this product.
-          // Instead of $inc, we recompute totalGoatsSupplied from
-          // the current (unsold) products in auction.items.
           const auctions = await Auction.find({ items: product._id })
 
           for (const auction of auctions) {
             const aProducts = await Product.find({
               _id:  { $in: auction.items },
               sold: { $ne: true },
-            })
+            }).select('quantity sold')
 
             const newTotal = aProducts.reduce(
               (sum, p) => sum + Number(p.quantity || 0),
@@ -173,19 +178,20 @@ export default async function handler(req, res) {
             await auction.save()
           }
 
-          return res.status(200).json(product)
+          return res.status(200).json(serializeProduct(product))
         }
 
         // No decrementBy – just do a normal partial update
         const updated = await Product.findByIdAndUpdate(id, rest, {
           new: true,
+          runValidators: true,
         })
 
         if (!updated) {
           return res.status(404).json({ error: 'Product not found' })
         }
 
-        return res.status(200).json(updated)
+        return res.status(200).json(serializeProduct(updated))
       } catch (err) {
         console.error('PATCH /api/products/[id] error:', err)
         return res.status(500).json({ error: 'Internal server error' })
