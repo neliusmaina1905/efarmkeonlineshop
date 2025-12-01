@@ -1,152 +1,75 @@
 // pages/farmer/auction-upload/[token].js
+import { useRouter } from 'next/router'
 import Head from 'next/head'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
-export default function FarmerUploadPage({
-  auctionTitle,
-  token,
-  phoneMasked,
-}) {
-  const [phone, setPhone]         = useState('')
-  const [verified, setVerified]   = useState(false)
-  const [error, setError]         = useState('')
-  const [saving, setSaving]       = useState(false)
-  const [success, setSuccess]     = useState('')
-  const [form, setForm]           = useState({
-    name: '',
-    gender: '',
-    ageRange: '',
-    price: '',
-    imageUrl: '',
-    description: '',
-  })
+function normalizePhone(p = '') {
+  return p.replace(/\D+/g, '')
+}
 
-  const handleVerify = async (e) => {
+export default function FarmerAuctionUploadPage() {
+  const router = useRouter()
+  const { token } = router.query
+
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [auctionInfo, setAuctionInfo] = useState(null)
+
+  // phone verification
+  const [phone, setPhone] = useState('')
+  const [phoneVerified, setPhoneVerified] = useState(false)
+  const [verifyBusy, setVerifyBusy] = useState(false)
+  const [verifyError, setVerifyError] = useState('')
+
+  // lot form
+  const [price, setPrice] = useState('')
+  const [gender, setGender] = useState('')
+  const [ageRange, setAgeRange] = useState('')
+  const [description, setDescription] = useState('')
+  const [file, setFile] = useState(null)
+  const [preview, setPreview] = useState('')
+  const [submitBusy, setSubmitBusy] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [submitSuccess, setSubmitSuccess] = useState('')
+
+  useEffect(() => {
+    if (!token) return
+    ;(async () => {
+      setLoading(true)
+      setLoadError('')
+      try {
+        const res = await fetch(`/api/farmer-upload/${token}`)
+        const data = await res.json()
+        if (!res.ok) {
+          throw new Error(data.error || 'Invalid or expired link')
+        }
+        setAuctionInfo(data)
+      } catch (err) {
+        console.error(err)
+        setLoadError(err.message)
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [token])
+
+  const handleVerifyPhone = async e => {
     e.preventDefault()
-    setError('')
-    setSuccess('')
+    setVerifyError('')
+    setSubmitSuccess('')
+    const clean = normalizePhone(phone)
+    if (!clean) {
+      setVerifyError('Please enter your phone number.')
+      return
+    }
 
+    setVerifyBusy(true)
     try {
-      const res = await fetch(`/api/farmer/auction-upload/${token}`, {
+      const res = await fetch(`/api/farmer-upload/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ mode: 'verify', phone: clean }),
       })
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Phone not accepted')
-      }
-      setVerified(true)
-      setSuccess('Phone number verified. You can now upload goats.')
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    setError('')
-    setSuccess('')
-    setSaving(true)
-
-    try {
-      const payload = {
-        phone,
-        name: form.name,
-        gender: form.gender,
-        ageRange: form.ageRange,
-        price: form.price,
-        imageUrl: form.imageUrl,
-        description: form.description,
-      }
-
-      const res = await fetch(`/api/farmer/auction-upload/${token}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not save goat')
-      }
-
-      setSuccess('Goat submitted for approval. You can add another goat.')
-      setForm({
-        name: '',
-        gender: '',
-        ageRange: '',
-        price: '',
-        imageUrl: '',
-        description: '',
-      })
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      <Head>
-        <title>Upload Goats • {auctionTitle}</title>
-      </Head>
-      <main className="container py-4">
-        <h3 className="mb-3">Upload Goats for {auctionTitle}</h3>
-
-        <p className="text-muted">
-          This link is for <strong>approved farmers only</strong>.  
-          Enter the phone number that was registered with the auction
-          (ending with {phoneMasked}) to continue.
-        </p>
-
-        {error && <div className="alert alert-danger">{error}</div>}
-        {success && <div className="alert alert-success">{success}</div>}
-
-        {!verified && (
-          <form onSubmit={handleVerify} className="mb-4">
-            <div className="mb-3">
-              <label className="form-label">Phone number</label>
-              <input
-                type="tel"
-                className="form-control"
-                value={phone}
-                onChange={e => setPhone(e.target.value)}
-                placeholder="07xxxxxxxx or 2547xxxxxxxxx"
-                required
-              />
-            </div>
-            <button className="btn btn-primary" type="submit">
-              Verify phone
-            </button>
-          </form>
-        )}
-
-        {verified && (
-          <>
-            <hr />
-            <h5 className="mb-2">Add a goat (one picture per goat)</h5>
-            <p className="text-muted">
-              Please upload <strong>one clear picture per goat</strong>.
-              Do <strong>not</strong> upload group photos with many goats in one image.
-              Each submission below represents <strong>one lot</strong> that buyers will
-              see individually in the online marketplace.
-            </p>
-
-            <form onSubmit={handleSubmit}>
-              <div className="row g-3">
-                <div className="col-md-4">
-                  <label className="form-label">Goat name / tag (optional)</label>
-                  <input
-                    className="form-control"
-                    value={form.name}
-                    onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                    placeholder="e.g. Doe #12"
-                  />
-                </div>
-                <div className="col-md-4">
-                  <label className="form-label">Gender</label>
-                  <select
-                    className="form-select"
-                    value={form.gender}
-                    onChange={e => setForm(f
+        throw new Error(data.error || 'Phone not
