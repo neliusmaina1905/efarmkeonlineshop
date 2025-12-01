@@ -43,6 +43,13 @@ const ProductSchema = new mongoose.Schema(
       index: true,
     },
 
+    // 🔹 Admin approval flag (farmer lots start as false)
+    approved: {
+      type: Boolean,
+      default: true, // normal products visible by default
+      index: true,
+    },
+
     reservedUntil: { type: Date, default: null },
     sold:          { type: Boolean, default: false },
 
