@@ -13,10 +13,14 @@ import {
 } from '@stripe/react-stripe-js'
 import locations from '../data/locations.json'
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
+// Only load Stripe when a key is present
+const STRIPE_PK = process.env.NEXT_PUBLIC_STRIPE_PK
+const stripePromise = STRIPE_PK ? loadStripe(STRIPE_PK) : null
 
 // Persisted county key (same used on product page)
 const COUNTY_KEY = 'efarmerke_auction_county'
+const CART_KEY = 'efarmerke_cart'
+const GRAND_TOTAL_KEY = 'efarmerke_grandTotal'
 
 function StripeCardForm({ amount, label, onSuccess, onError }) {
   const stripe = useStripe()
@@ -30,27 +34,33 @@ function StripeCardForm({ amount, label, onSuccess, onError }) {
 
     try {
       // 1) Create PaymentIntent
-      const { clientSecret } = await fetch(
-        '/api/pay/stripe/create-payment-intent',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ amount }), // amount in cents
-        }
-      ).then((r) => r.json())
+      const resp = await fetch('/api/pay/stripe/create-payment-intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount }), // amount in cents
+      })
+      if (!resp.ok) throw new Error('Failed to create payment')
+
+      const { clientSecret, error: serverError } = await resp.json()
+      if (serverError) throw new Error(serverError)
 
       // 2) Confirm with Stripe
       const { error, paymentIntent } = await stripe.confirmCardPayment(
         clientSecret,
         {
           payment_method: { card: elements.getElement(CardElement) },
-        }
+        },
       )
 
-      if (error) onError(error.message)
-      else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent)
+      if (error) {
+        onError(error.message || 'Card payment failed')
+      } else if (paymentIntent?.status === 'succeeded') {
+        onSuccess(paymentIntent)
+      } else {
+        onError('Card payment not completed')
+      }
     } catch (err) {
-      onError(err.message)
+      onError(err.message || 'Unexpected error during payment')
     } finally {
       setBusy(false)
     }
@@ -95,7 +105,7 @@ export default function Checkout() {
   const [lockedCounty, setLockedCounty] = useState(false)
 
   // payment state
-  const [method, setMethod] = useState('mpesa')
+  const [method, setMethod] = useState('mpesa') // 'mpesa' | 'card'
   const [tracking, setTracking] = useState(null)
   const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
   const [failReason, setFail] = useState('')
@@ -105,20 +115,22 @@ export default function Checkout() {
   // Detect auction cart (any item from auctions)
   const isAuctionCart = useMemo(
     () => cart.some((i) => i.source === 'auction'),
-    [cart]
+    [cart],
   )
 
-  // Payment methods:
-  // - Card allowed ONLY for regular (non-auction) carts
-  const canUseCard = !isAuctionCart
+  // Card is allowed only for regular carts AND when Stripe key exists
+  const hasStripe = !!STRIPE_PK && !!stripePromise
+  const canUseCard = !isAuctionCart && hasStripe
 
   // Amount logic:
   // - Auction carts: pay 100% now
   // - Regular carts: pay 50% deposit now
+  const numericTotal = Number.isFinite(Number(total)) ? Number(total) : 0
   const depositAmount = useMemo(
-    () => (isAuctionCart ? total : Math.round(total * 0.5)),
-    [isAuctionCart, total]
+    () => (isAuctionCart ? numericTotal : Math.round(numericTotal * 0.5)),
+    [isAuctionCart, numericTotal],
   )
+
   const payNowLabel = isAuctionCart
     ? `Pay Full Amount (KSH ${depositAmount.toLocaleString()})`
     : `Pay 50% Deposit (KSH ${depositAmount.toLocaleString()})`
@@ -132,16 +144,13 @@ export default function Checkout() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const initialCart = JSON.parse(
-      localStorage.getItem('efarmerke_cart') || '[]'
-    )
+    const initialCart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     setCart(initialCart)
 
-    const stored = parseInt(
-      localStorage.getItem('efarmerke_grandTotal') || '0',
-      10
+    const storedTotal = Number(
+      localStorage.getItem(GRAND_TOTAL_KEY) || '0',
     )
-    setTotal(isNaN(stored) ? 0 : stored)
+    setTotal(Number.isFinite(storedTotal) ? storedTotal : 0)
 
     const allCounties = Object.keys(locations)
     setCounties(allCounties)
@@ -168,7 +177,7 @@ export default function Checkout() {
   // county → constituencies
   useEffect(() => {
     if (form.county) {
-      setConstituencies(Object.keys(locations[form.county]))
+      setConstituencies(Object.keys(locations[form.county] || {}))
       setForm((f) => ({ ...f, constituency: '', ward: '', town: '' }))
       setWards([])
     } else {
@@ -180,7 +189,7 @@ export default function Checkout() {
   // constituency → wards
   useEffect(() => {
     if (form.county && form.constituency) {
-      setWards(locations[form.county][form.constituency])
+      setWards(locations[form.county][form.constituency] || [])
       setForm((f) => ({ ...f, ward: '', town: '' }))
     } else {
       setWards([])
@@ -192,13 +201,40 @@ export default function Checkout() {
     setForm((f) => ({ ...f, [name]: value }))
   }
 
+  // Helper: decrement inventory for all cart items
+  async function decrementInventory(currentCart) {
+    const tasks = currentCart.map((item) =>
+      fetch(`/api/products/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decrementBy: Number(item.quantity || 0), // <-- numeric + per item
+        }),
+      }),
+    )
+    await Promise.all(tasks)
+  }
+
+  // Helper: clear cart storage
+  function clearCartStorage() {
+    if (typeof window === 'undefined') return
+    localStorage.removeItem(CART_KEY)
+    localStorage.removeItem(GRAND_TOTAL_KEY)
+  }
+
   // M-Pesa: initiate & create order
   async function handleMpesa(e) {
     e.preventDefault()
+
     if (!user) {
       showToast('Please sign in to place an order.')
       return
     }
+    if (!cart.length) {
+      showToast('Your cart is empty.')
+      return
+    }
+
     setStatus('pending')
     showToast('Initiating M-Pesa payment…')
 
@@ -206,13 +242,20 @@ export default function Checkout() {
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: form.phone, amount: depositAmount }),
+        body: JSON.stringify({
+          phone: form.phone,
+          amount: depositAmount,
+        }),
       })
-      if (!resp.ok) throw new Error('Initiation failed')
-      const { CheckoutRequestID, ResponseCode } = await resp.json()
-      if (ResponseCode !== '0') throw new Error('STK Push failed')
 
-      // create order immediately with amount paid now
+      if (!resp.ok) throw new Error('Initiation failed')
+      const { CheckoutRequestID, ResponseCode, errorMessage } = await resp.json()
+
+      if (ResponseCode !== '0') {
+        throw new Error(errorMessage || 'STK Push failed')
+      }
+
+      // Create order immediately with amount paid now
       await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -225,9 +268,9 @@ export default function Checkout() {
           ward: form.ward,
           town: form.town,
           cart,
-          total,
+          total: numericTotal,
           paid: depositAmount,
-          balance: total - depositAmount, // auction => 0, regular => 50% balance
+          balance: numericTotal - depositAmount, // auction => 0, regular => 50% balance
           tracking: CheckoutRequestID,
           status: 'pending',
           placedAt: new Date().toISOString(),
@@ -236,63 +279,88 @@ export default function Checkout() {
         }),
       })
 
-      showToast('Approve on phone…')
+      showToast('Approve the prompt on your phone…')
       setTracking(CheckoutRequestID)
     } catch (err) {
-      showToast('Error: ' + err.message)
+      showToast('Error: ' + (err.message || 'Unknown error'))
       setStatus('failed')
-      setFail(err.message)
+      setFail(err.message || 'Payment initiation failed')
     }
   }
 
   // POLL for M-Pesa result & finalize
   useEffect(() => {
     if (!tracking || method !== 'mpesa') return
+
+    let cancelled = false
     const iv = setInterval(async () => {
-      const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
-      if (!res.ok) return
-      const { status: s, failedReason } = await res.json()
-      if (s === 'paid' || s === 'failed') {
-        clearInterval(iv)
-        setStatus(s)
+      try {
+        const res = await fetch(`/api/orders/${tracking}`, {
+          cache: 'no-store',
+        })
+        if (!res.ok) return
+        const { status: s, failedReason } = await res.json()
+        if (s === 'paid' || s === 'failed') {
+          clearInterval(iv)
+          if (cancelled) return
 
-        if (s === 'paid') {
-          await fetch(`/api/orders/${tracking}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'paid' }),
-          })
+          setStatus(s)
 
-          // decrement inventory
-          await Promise.all(
-            cart.map((item) =>
-              fetch(`/api/products/${item.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ decrementBy: item.quantity }),
-              })
-            )
-          )
+          if (s === 'paid') {
+            // Mark order as paid
+            await fetch(`/api/orders/${tracking}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: 'paid' }),
+            })
 
-          localStorage.removeItem('efarmerke_cart')
+            // Decrement inventory (per item)
+            await decrementInventory(cart)
 
-          setDone({
-            customerName: form.customerName,
-            paid: depositAmount,
-            balance: total - depositAmount,
-            isAuction: isAuctionCart,
-          })
-        } else {
-          setFail(failedReason)
+            clearCartStorage()
+
+            setDone({
+              customerName: form.customerName,
+              paid: depositAmount,
+              balance: numericTotal - depositAmount,
+              isAuction: isAuctionCart,
+            })
+          } else {
+            setFail(failedReason || 'Payment failed')
+          }
         }
+      } catch (err) {
+        console.error('M-Pesa poll error:', err)
       }
     }, 2000)
-    return () => clearInterval(iv)
-  }, [tracking, method, cart, depositAmount, total, form.customerName, isAuctionCart])
+
+    return () => {
+      cancelled = true
+      clearInterval(iv)
+    }
+  }, [
+    tracking,
+    method,
+    cart,
+    depositAmount,
+    numericTotal,
+    form.customerName,
+    isAuctionCart,
+  ])
 
   // CARD: single-step create & clear (regular orders only)
-  const onCardSuccess = async (pi) => {
+  const onCardSuccess = async (paymentIntent) => {
+    if (!user) {
+      showToast('Please sign in to place an order.')
+      return
+    }
+    if (!cart.length) {
+      showToast('Your cart is empty.')
+      return
+    }
+
     showToast('Card payment succeeded!')
+
     const payload = {
       user: user.id,
       customerName: form.customerName,
@@ -302,37 +370,39 @@ export default function Checkout() {
       ward: form.ward,
       town: form.town,
       cart,
-      total,
+      total: numericTotal,
       paid: depositAmount,
-      balance: total - depositAmount, // regular => 50% balance
-      tracking: pi.id,
+      balance: numericTotal - depositAmount,
+      tracking: paymentIntent.id,
       status: 'paid',
       placedAt: new Date().toISOString(),
       source: 'catalog',
       paymentMethod: 'card',
     }
+
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
+
     if (!res.ok) {
       showToast('Order creation failed')
       setStatus('failed')
       return
     }
-    await Promise.all(
-      cart.map((item) =>
-        fetch(`/api/products/${item.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ decrementBy: item.quantity }),
-        })
-      )
-    )
-    localStorage.removeItem('efarmerke_cart')
+
+    await decrementInventory(cart)
+    clearCartStorage()
+
     setDone({ ...payload, isAuction: false })
     setStatus('paid')
+  }
+
+  const onCardError = (msg) => {
+    showToast(msg || 'Card payment error')
+    setStatus('failed')
+    setFail(msg || 'Card payment error')
   }
 
   // --- UI states ---------------------------------------------------
@@ -409,7 +479,7 @@ export default function Checkout() {
         <title>Checkout • EfarmerKE</title>
       </Head>
       <div className="container py-4">
-        <Link href="/products">
+        <Link href="/products" legacyBehavior>
           <a className="btn btn-success mb-4">← Browse Goats</a>
         </Link>
         <h2>Checkout</h2>
@@ -452,6 +522,11 @@ export default function Checkout() {
                   />{' '}
                   Credit/Debit Card
                 </label>
+              )}
+              {!hasStripe && !isAuctionCart && (
+                <div className="small text-muted mt-1">
+                  Card payments are currently unavailable.
+                </div>
               )}
             </div>
 
@@ -580,13 +655,13 @@ export default function Checkout() {
             </form>
 
             {/* Card payment section (regular orders only) */}
-            {method === 'card' && canUseCard && (
+            {method === 'card' && canUseCard && stripePromise && (
               <Elements stripe={stripePromise}>
                 <StripeCardForm
                   amount={depositAmount * 100} // cents
                   label={payNowLabel + ' with Card'}
                   onSuccess={onCardSuccess}
-                  onError={(msg) => showToast(msg)}
+                  onError={onCardError}
                 />
               </Elements>
             )}
