@@ -20,6 +20,32 @@ const FarmerSubSchema = new mongoose.Schema(
   { _id: false }
 )
 
+// NEW: farmer upload link subdocument
+const FarmerUploadLinkSchema = new mongoose.Schema(
+  {
+    // normalized digits only (e.g. 2547xxxxxxxx)
+    phone: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    token: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+    },
+    status: {
+      type: String,
+      enum: ['pending', 'used', 'revoked'],
+      default: 'pending',
+    },
+    createdAt: { type: Date, default: Date.now },
+    expiresAt: { type: Date },
+  },
+  { _id: false }
+)
+
 const AuctionSchema = new mongoose.Schema(
   {
     title:        { type: String, required: true, trim: true },
@@ -34,7 +60,12 @@ const AuctionSchema = new mongoose.Schema(
     items:        [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
     totalGoatsSupplied: { type: Number, default: 0 },
+
+    // existing farmer summary records
     farmers:            { type: [FarmerSubSchema], default: [] },
+
+    // NEW: per-auction farmer upload links
+    farmerUploadLinks:  { type: [FarmerUploadLinkSchema], default: [] },
 
     isActive:     { type: Boolean, default: true },
 
