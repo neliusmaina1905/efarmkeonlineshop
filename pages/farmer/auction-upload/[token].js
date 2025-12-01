@@ -35,12 +35,15 @@ export default function FarmerAuctionUploadPage() {
 
   // Load token / auction info
   useEffect(() => {
-    if (!token) return
+    if (!token || typeof token !== 'string') return
+
     ;(async () => {
       setLoading(true)
       setLoadError('')
       try {
-        const res = await fetch(`/api/farmer-upload/${token}`)
+        const res = await fetch(
+          `/api/farmer-upload/${encodeURIComponent(token)}`
+        )
         const data = await res.json()
         if (!res.ok) {
           throw new Error(data.error || 'Invalid or expired link')
@@ -64,23 +67,33 @@ export default function FarmerAuctionUploadPage() {
       setVerifyError('Please enter your phone number.')
       return
     }
+    if (!token || typeof token !== 'string') {
+      setVerifyError('Invalid upload link.')
+      return
+    }
 
     setVerifyBusy(true)
     try {
-      const res = await fetch(`/api/farmer-upload/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'verify', phone: clean }),
-      })
+      const res = await fetch(
+        `/api/farmer-upload/${encodeURIComponent(token)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'verify', phone: clean }),
+        }
+      )
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Phone not recognized for this link.')
+        throw new Error(
+          data.error || 'Phone not recognized for this link.'
+        )
       }
 
-      // success
       setPhoneVerified(true)
       setNormalizedPhone(clean)
-      setSubmitSuccess('Phone verified. You can now upload goat photos.')
+      setSubmitSuccess(
+        'Phone verified. You can now upload goat photos.'
+      )
     } catch (err) {
       console.error(err)
       setVerifyError(err.message)
@@ -105,6 +118,10 @@ export default function FarmerAuctionUploadPage() {
       setSubmitError('Please verify your phone number first.')
       return
     }
+    if (!token || typeof token !== 'string') {
+      setSubmitError('Invalid upload link.')
+      return
+    }
 
     const priceNum = Number(price)
     if (!priceNum || priceNum <= 0) {
@@ -126,7 +143,7 @@ export default function FarmerAuctionUploadPage() {
 
     setSubmitBusy(true)
     try {
-      // 1) Upload image (reuse your existing uploader)
+      // 1) Upload image
       const fd = new FormData()
       fd.append('file', file)
 
@@ -141,25 +158,27 @@ export default function FarmerAuctionUploadPage() {
       const imageUrl = uploadJson.url
 
       // 2) Create lot via farmer-upload endpoint
-      const res = await fetch(`/api/farmer-upload/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'createLot',
-          phone: normalizedPhone,
-          price: priceNum,
-          gender,
-          ageRange,
-          description,
-          imageUrl,
-        }),
-      })
+      const res = await fetch(
+        `/api/farmer-upload/${encodeURIComponent(token)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'createLot',
+            phone: normalizedPhone,
+            price: priceNum,
+            gender,
+            ageRange,
+            description,
+            imageUrl,
+          }),
+        }
+      )
       const data = await res.json()
       if (!res.ok) {
         throw new Error(data.error || 'Could not create lot.')
       }
 
-      // success
       setSubmitSuccess(
         'Goat uploaded successfully! It will be reviewed by the market admin before going live.'
       )
@@ -246,7 +265,6 @@ export default function FarmerAuctionUploadPage() {
 
         {!expired && (
           <>
-            {/* Important notice */}
             <div className="alert alert-info">
               <h5 className="mb-2">Important:</h5>
               <ul className="mb-0">
@@ -281,9 +299,7 @@ export default function FarmerAuctionUploadPage() {
                     className="form-control"
                     placeholder="07xxxxxxxx or 2547xxxxxxxxx"
                     value={phone}
-                    onChange={(e) =>
-                      setPhone(e.target.value)
-                    }
+                    onChange={(e) => setPhone(e.target.value)}
                     disabled={phoneVerified || verifyBusy}
                   />
                 </div>
@@ -331,9 +347,7 @@ export default function FarmerAuctionUploadPage() {
                     type="number"
                     className="form-control"
                     value={price}
-                    onChange={(e) =>
-                      setPrice(e.target.value)
-                    }
+                    onChange={(e) => setPrice(e.target.value)}
                     disabled={!phoneVerified || submitBusy}
                   />
                 </div>
@@ -345,9 +359,7 @@ export default function FarmerAuctionUploadPage() {
                   <select
                     className="form-select"
                     value={gender}
-                    onChange={(e) =>
-                      setGender(e.target.value)
-                    }
+                    onChange={(e) => setGender(e.target.value)}
                     disabled={!phoneVerified || submitBusy}
                   >
                     <option value="">-- Select --</option>
@@ -365,9 +377,7 @@ export default function FarmerAuctionUploadPage() {
                     className="form-control"
                     placeholder="e.g. 6–8 months"
                     value={ageRange}
-                    onChange={(e) =>
-                      setAgeRange(e.target.value)
-                    }
+                    onChange={(e) => setAgeRange(e.target.value)}
                     disabled={!phoneVerified || submitBusy}
                   />
                 </div>
@@ -381,9 +391,7 @@ export default function FarmerAuctionUploadPage() {
                     rows={3}
                     placeholder="Any extra details about this goat."
                     value={description}
-                    onChange={(e) =>
-                      setDescription(e.target.value)
-                    }
+                    onChange={(e) => setDescription(e.target.value)}
                     disabled={!phoneVerified || submitBusy}
                   />
                 </div>
@@ -422,20 +430,13 @@ export default function FarmerAuctionUploadPage() {
                     {submitError}
                   </div>
                 )}
-                {submitSuccess && !phoneVerified && (
-                  <div className="alert alert-success">
-                    {submitSuccess}
-                  </div>
-                )}
 
                 <button
                   type="submit"
                   className="btn btn-success"
                   disabled={!phoneVerified || submitBusy}
                 >
-                  {submitBusy
-                    ? 'Uploading…'
-                    : 'Submit Goat Lot'}
+                  {submitBusy ? 'Uploading…' : 'Submit Goat Lot'}
                 </button>
               </form>
 
