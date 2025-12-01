@@ -4,10 +4,11 @@ import Product from '../../../models/Product'
 import Auction from '../../../models/Auction'
 import mongoose from 'mongoose'
 
-// Helper to keep the response shape consistent
+// Keep response shape consistent across GET / PUT / PATCH
 function serializeProduct(doc) {
   if (!doc) return null
   const obj = doc.toObject ? doc.toObject() : doc
+
   return {
     _id:           obj._id.toString(),
     name:          obj.name,
@@ -29,7 +30,7 @@ export default async function handler(req, res) {
   const { method } = req
   const { id }     = req.query
 
-  // Validate ID
+  // Basic ID validation
   if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({ error: 'Invalid product ID' })
   }
@@ -43,8 +44,9 @@ export default async function handler(req, res) {
     case 'GET': {
       try {
         const doc = await Product.findById(id).lean()
-        if (!doc) return res.status(404).json({ error: 'Product not found' })
-
+        if (!doc) {
+          return res.status(404).json({ error: 'Product not found' })
+        }
         return res.status(200).json(serializeProduct(doc))
       } catch (err) {
         console.error('GET /api/products/[id] error:', err)
@@ -53,7 +55,7 @@ export default async function handler(req, res) {
     }
 
     // --------------------------------------------------
-    // FULL UPDATE (admin edit page etc.)
+    // FULL UPDATE (admin edit page, etc.)
     // --------------------------------------------------
     case 'PUT': {
       try {
@@ -67,7 +69,7 @@ export default async function handler(req, res) {
           images,
           video,
           sold,   // allow toggling archive/unarchive
-          source, // keep/update 'catalog' | 'auction'
+          source, // 'catalog' | 'auction'
         } = req.body || {}
 
         const update = {
@@ -116,32 +118,32 @@ export default async function handler(req, res) {
     }
 
     // --------------------------------------------------
-    // PATCH – centralised “sale” logic + auction sync
+    // PATCH – centralised sale logic + auction total update
     // --------------------------------------------------
     case 'PATCH': {
       try {
         const { decrementBy, ...rest } = req.body || {}
 
-        // If we are decrementing stock, load product, adjust qty,
-        // mark as sold when it hits 0, and re-sync auction totals.
+        // If we are decrementing stock, handle sale
         if (typeof decrementBy === 'number') {
           const product = await Product.findById(id)
           if (!product) {
             return res.status(404).json({ error: 'Product not found' })
           }
 
-          const currentQty = Number(product.quantity || 0)
+          const currentQty = Number(product.quantity ?? 0)
           const decRaw     = Number(decrementBy)
           const dec        = Number.isFinite(decRaw)
             ? Math.max(0, decRaw)
             : 0
 
-          // How many goats are actually being sold now
+          // Actual quantity sold in this request
           const soldNow = Math.min(currentQty, dec)
           const newQty  = Math.max(0, currentQty - soldNow)
+
           product.quantity = newQty
 
-          // Optional debug log – helps trace “313 → 0” if it ever appears again
+          // Optional debug log to trace any weird behaviour
           console.log('PATCH product sale', {
             productId: id,
             currentQty,
@@ -150,38 +152,34 @@ export default async function handler(req, res) {
             newQty,
           })
 
-          // If quantity is now zero, flag as sold
+          // If we just hit zero from a positive quantity, mark as sold
           if (newQty <= 0 && currentQty > 0) {
             product.sold = true
           }
 
-          // Apply any other updates (if you ever pass them)
+          // Any extra partial updates (if you send them)
           Object.assign(product, rest)
 
           await product.save()
 
-          // 🔁 RE-SYNC any auctions that reference this product.
-          const auctions = await Auction.find({ items: product._id })
+          // 🔁 Update auction.totalGoatsSupplied by subtracting soldNow
+          // (not recomputing from auction.items, since not all goats are products)
+          if (soldNow > 0) {
+            const auctions = await Auction.find({ items: product._id })
 
-          for (const auction of auctions) {
-            const aProducts = await Product.find({
-              _id:  { $in: auction.items },
-              sold: { $ne: true },
-            }).select('quantity sold')
+            for (const auction of auctions) {
+              const currentTotal = Number(auction.totalGoatsSupplied ?? 0)
+              const newTotal     = Math.max(0, currentTotal - soldNow)
 
-            const newTotal = aProducts.reduce(
-              (sum, p) => sum + Number(p.quantity || 0),
-              0
-            )
-
-            auction.totalGoatsSupplied = newTotal
-            await auction.save()
+              auction.totalGoatsSupplied = newTotal
+              await auction.save()
+            }
           }
 
           return res.status(200).json(serializeProduct(product))
         }
 
-        // No decrementBy – just do a normal partial update
+        // No decrementBy → plain partial update (no stock movement)
         const updated = await Product.findByIdAndUpdate(id, rest, {
           new: true,
           runValidators: true,
@@ -198,6 +196,9 @@ export default async function handler(req, res) {
       }
     }
 
+    // --------------------------------------------------
+    // METHOD NOT ALLOWED
+    // --------------------------------------------------
     default: {
       res.setHeader('Allow', ['GET', 'PUT', 'DELETE', 'PATCH'])
       return res.status(405).json({ error: `Method ${method} Not Allowed` })
