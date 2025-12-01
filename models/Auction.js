@@ -9,10 +9,10 @@ const FarmerSubSchema = new mongoose.Schema(
     ward:          { type: String, default: '', trim: true },
     goatsSupplied: { type: Number, required: true, min: 1 },
 
-    // NEW: optional price per goat (used by sub-admin form / lot price)
+    // optional price per goat (used by sub-admin form / lot price)
     pricePerGoat:  { type: Number },
 
-    // NEW: base64 PNG string captured from the signature canvas
+    // base64 PNG string captured from the signature canvas
     signature:     { type: String, default: '' },
 
     createdAt:     { type: Date, default: Date.now },
@@ -20,7 +20,7 @@ const FarmerSubSchema = new mongoose.Schema(
   { _id: false }
 )
 
-// NEW: farmer upload link subdocument
+// Farmer-upload link used for WhatsApp/SMS invites
 const FarmerUploadLinkSchema = new mongoose.Schema(
   {
     // normalized digits only (e.g. 2547xxxxxxxx)
@@ -32,7 +32,7 @@ const FarmerUploadLinkSchema = new mongoose.Schema(
     token: {
       type: String,
       required: true,
-      unique: true,
+      unique: true, // unique per collection
       trim: true,
     },
     status: {
@@ -48,26 +48,26 @@ const FarmerUploadLinkSchema = new mongoose.Schema(
 
 const AuctionSchema = new mongoose.Schema(
   {
-    title:        { type: String, required: true, trim: true },
-    description:  { type: String, default: '' },
-    location:     { type: String, default: '' },
+    title:       { type: String, required: true, trim: true },
+    description: { type: String, default: '' },
+    location:    { type: String, default: '' },
 
-    startTime:    { type: Date,   required: true },
-    endTime:      { type: Date,   required: true },
+    startTime:   { type: Date, required: true },
+    endTime:     { type: Date, required: true },
 
     reservePrice: { type: Number, default: 0 },
 
-    items:        [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
+    items: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
     totalGoatsSupplied: { type: Number, default: 0 },
 
     // existing farmer summary records
-    farmers:            { type: [FarmerSubSchema], default: [] },
+    farmers: { type: [FarmerSubSchema], default: [] },
 
-    // NEW: per-auction farmer upload links
-    farmerUploadLinks:  { type: [FarmerUploadLinkSchema], default: [] },
+    // per-auction farmer upload links
+    farmerUploadLinks: { type: [FarmerUploadLinkSchema], default: [] },
 
-    isActive:     { type: Boolean, default: true },
+    isActive: { type: Boolean, default: true },
 
     externalLink:      { type: String, default: '', trim: true },
     externalLinkLabel: { type: String, default: '', trim: true },
