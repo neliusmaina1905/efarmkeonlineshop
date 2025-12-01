@@ -9,22 +9,21 @@ import getNearestHub from '../../lib/getNearestHub'
 // One hub
 const HUB_NAME = 'Baringo Hub'
 
-// Counties for the selector (you can expand this list)
+// Counties for the selector
 const COUNTIES = [
   'Samburu', 'Marsabit', 'Turkana', 'Isiolo', 'Garissa', 'Wajir', 'Mandera',
   'Baringo', 'West Pokot', 'Elgeyo Marakwet', 'Laikipia', 'Nakuru', 'Trans-Nzoia', 'Uasin Gishu',
   'Nandi', 'Kericho', 'Bomet', 'Kisumu', 'Siaya', 'Homa Bay', 'Kisii', 'Nyamira', 'Migori',
-  'Nairobi', 'Machakos', 'Kiambu', 'Murang\'a', 'Kajiado', 'Makueni', 'Tharaka Nithi', 'Nyandarua',
-  'Embu', 'Meru', 'Kirinyaga', 'Kitui', 'Taita Taveta', 'Nyeri', 'Tana River', 'Kwale', 'Kilifi', 'Lamu'
+  'Nairobi', 'Machakos', 'Kiambu', "Murang'a", 'Kajiado', 'Makueni', 'Tharaka Nithi', 'Nyandarua',
+  'Embu', 'Meru', 'Kirinyaga', 'Kitui', 'Taita Taveta', 'Nyeri', 'Tana River', 'Kwale', 'Kilifi', 'Lamu',
 ]
 
-// LocalStorage keys (align with cart)
+// LocalStorage keys (align with cart / checkout)
 const CART_KEY   = 'efarmerke_cart'
 const COUNTY_KEY = 'efarmerke_auction_county'
 
 // Transport / capacity constants
 const PER_GOAT_FEE   = 300
-const FLAT_1_TO_3    = 7500 // (unused now, kept as requested)
 const FLAT_4PLUS     = 40000
 const LORRY_CAPACITY = 100
 
@@ -34,8 +33,15 @@ export default function ProductDetail({ product }) {
   const { user } = useContext(AuthContext)
   const router   = useRouter()
 
-  // Treat missing source as 'catalog'
-  const isAuction = (product.source || 'catalog') === 'auction'
+  // Normalise product fields from API
+  const source       = product.source || 'catalog'
+  const isAuction    = source === 'auction'
+  const numericQty   = Number.isFinite(Number(product.quantity))
+    ? Number(product.quantity)
+    : 0
+  const stockCap     = numericQty > 0 ? numericQty : 0
+  const limit        = Math.max(0, stockCap)
+  const [reservedUntil, setReservedUntil] = useState(product.reservedUntil || null)
 
   // County selection (auctions only)
   const [county, setCounty]       = useState('')
@@ -47,18 +53,17 @@ export default function ProductDetail({ product }) {
     setCounty(saved)
   }, [])
 
-  // Stock limits
-  const stockCap = Number.isFinite(product.quantity) ? product.quantity : Infinity
-  const limit    = Math.max(1, stockCap)
-
-  const [reservedUntil, setReservedUntil] = useState(product.reservedUntil)
-
   // Lookup logistics for the selected county (auctions)
-  const info = isAuction && county ? getNearestHub(county) : { hops: Infinity, minGoats: 1, cost: 0 }
+  const info = isAuction && county
+    ? getNearestHub(county)
+    : { hops: Infinity, minGoats: 1, cost: 0 }
   const activeHops = isAuction ? info.hops : 0
 
   // Minimum order logic
-  const baseMinForCounty = isAuction ? (Number.isFinite(info.minGoats) ? info.minGoats : 1) : 1
+  const baseMinForCounty = isAuction
+    ? (Number.isFinite(info.minGoats) ? info.minGoats : 1)
+    : 1
+
   const minForCounty =
     isAuction && Number.isFinite(activeHops)
       ? (activeHops === 0
@@ -70,17 +75,20 @@ export default function ProductDetail({ product }) {
 
   const [quantity, setQuantity] = useState(minForCounty)
 
+  // Keep quantity inside [minForCounty, limit]
   useEffect(() => {
-    setQuantity(q => Math.max(minForCounty, Math.min(q, limit)))
+    setQuantity(q =>
+      Math.max(
+        minForCounty,
+        limit > 0 ? Math.min(q, limit) : minForCounty,
+      ),
+    )
   }, [minForCounty, limit])
 
   const isReserved =
     !!reservedUntil && new Date(reservedUntil).getTime() > Date.now()
 
   // --- Transport math (auction only) ---
-  // 0 hops        -> KSh 300 per goat (min 1)
-  // 1–3 hops      -> KSh 300 per goat (min 25)
-  // 4+ hops       -> ceil(quantity / 100) * KSh 40,000 (min from county)
   const lorries = isAuction && activeHops >= 4
     ? Math.ceil(quantity / LORRY_CAPACITY)
     : 0
@@ -119,7 +127,7 @@ export default function ProductDetail({ product }) {
       ageRange:  product.ageRange || '',
       price:     product.price,
       image:     product.images?.[0] || '',
-      quantity,
+      quantity:  Number(quantity) || 0,
       transportFee,
       transportMeta: {
         hub: HUB_NAME,
@@ -130,7 +138,7 @@ export default function ProductDetail({ product }) {
         lorries,
         perLorry: FLAT_4PLUS,
       },
-      source:        product.source || 'catalog',
+      source,
       auctionHops:   activeHops,
       auctionCounty: county,
     }
@@ -159,7 +167,7 @@ export default function ProductDetail({ product }) {
       `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${
         Number.isFinite(activeHops) ? activeHops : '—'
       }\n` +
-      `Transport: KSh ${transportFee.toLocaleString()}`
+      `Transport: KSh ${transportFee.toLocaleString()}`,
     )
   }
 
@@ -171,7 +179,6 @@ export default function ProductDetail({ product }) {
       return router.push(`/signin?next=${next}`)
     }
 
-    // Auctions require county to compute min/fees
     if (isAuction && !county) {
       setAskCounty(true)
       return
@@ -179,13 +186,16 @@ export default function ProductDetail({ product }) {
 
     if (quantity < minForCounty) {
       return alert(
-        `Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`
+        `Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`,
       )
     }
-    if (quantity > limit) {
+    if (limit > 0 && quantity > limit) {
       return alert(
-        `You can add at most ${limit} goat(s) (based on available stock).`
+        `You can add at most ${limit} goat(s) (based on available stock).`,
       )
+    }
+    if (limit === 0) {
+      return alert('This product is out of stock.')
     }
 
     await addToCartCore()
@@ -197,12 +207,13 @@ export default function ProductDetail({ product }) {
     setAskCounty(false)
 
     const newInfo = getNearestHub(county)
-    const hops = newInfo.hops
+    const hops    = newInfo.hops
     const baseMin = Number.isFinite(newInfo.minGoats) ? newInfo.minGoats : 1
     const newMin =
       Number.isFinite(hops)
         ? (hops === 0 ? 1 : hops <= 3 ? 25 : baseMin)
         : 1
+
     setQuantity(q => Math.max(newMin, q))
 
     setTimeout(() => addToCartCore(), 0)
@@ -220,7 +231,6 @@ export default function ProductDetail({ product }) {
           <a className="btn btn-outline-primary mb-3">← Back to Listings</a>
         </Link>
 
-        {/* Auction banner with explicit “Select county” button */}
         {isAuction && (
           <div className="alert alert-info d-flex justify-content-between align-items-center">
             <div>
@@ -249,7 +259,7 @@ export default function ProductDetail({ product }) {
           <div className="col-md-6">
             <div id="prodCarousel" className="carousel slide" data-bs-ride="carousel">
               <div className="carousel-inner">
-                {product.images.map((src, i) => (
+                {(product.images || []).map((src, i) => (
                   <div key={i} className={`carousel-item ${i === 0 ? 'active' : ''}`}>
                     <img
                       src={src}
@@ -260,7 +270,7 @@ export default function ProductDetail({ product }) {
                   </div>
                 ))}
               </div>
-              {product.images.length > 1 && (
+              {product.images && product.images.length > 1 && (
                 <>
                   <button
                     className="carousel-control-prev"
@@ -302,7 +312,7 @@ export default function ProductDetail({ product }) {
             <small className="text-muted mb-4">
               In stock:{' '}
               <strong>
-                {Number.isFinite(product.quantity) ? product.quantity : '—'}
+                {limit > 0 ? limit : 0}
               </strong>
             </small>
 
@@ -324,11 +334,11 @@ export default function ProductDetail({ product }) {
               <button
                 type="button"
                 className="btn btn-outline-secondary"
-                disabled={quantity >= limit}
+                disabled={limit === 0 || quantity >= limit}
                 onClick={() =>
-                  setQuantity(q => Math.min(limit, q + 1))
+                  setQuantity(q => Math.min(limit || minForCounty, q + 1))
                 }
-                title={`Max ${limit} (stock)`}
+                title={limit > 0 ? `Max ${limit} (stock)` : 'Out of stock'}
               >
                 +
               </button>
@@ -371,7 +381,6 @@ export default function ProductDetail({ product }) {
               )}
             </small>
 
-            {/* Order summary */}
             <div className="card mb-3">
               <div className="card-body">
                 <div className="d-flex justify-content-between">
@@ -398,10 +407,14 @@ export default function ProductDetail({ product }) {
 
             <button
               onClick={addToCart}
-              disabled={isReserved || limit < minForCounty}
+              disabled={isReserved || limit === 0 || limit < minForCounty}
               className="btn btn-success btn-lg mt-1"
             >
-              {isReserved ? 'Reserved' : `Add ${quantity} to Cart`}
+              {isReserved
+                ? 'Reserved'
+                : limit === 0
+                  ? 'Out of stock'
+                  : `Add ${quantity} to Cart`}
             </button>
             {isReserved && (
               <small className="text-muted mt-2">
@@ -489,15 +502,21 @@ export default function ProductDetail({ product }) {
 
 export async function getServerSideProps({ params, req }) {
   const protocol = req.headers['x-forwarded-proto'] || 'http'
-  const host = req.headers['host']
-  const baseUrl = `${protocol}://${host}`
+  const host     = req.headers['host']
+  const baseUrl  = `${protocol}://${host}`
 
   const res = await fetch(`${baseUrl}/api/products/${params.id}`)
   if (!res.ok) {
     return { notFound: true }
   }
-  const product = await res.json()
 
+  const product = await res.json()
   if (!product.source) product.source = 'catalog'
+
+  // Make quantity numeric before passing to the component
+  product.quantity = Number.isFinite(Number(product.quantity))
+    ? Number(product.quantity)
+    : 0
+
   return { props: { product } }
 }
