@@ -70,7 +70,7 @@ export async function getServerSideProps() {
     isPublished: { $ne: false },
     $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
   })
-    .select('title location startTime totalGoatsSupplied')
+    .select('title location startTime') // no more totalGoatsSupplied
     .sort({ startTime: 1 })
     .lean()
 
@@ -80,27 +80,25 @@ export async function getServerSideProps() {
 
   const auctionIds = docs.map((a) => a._id)
 
-  // 2) Count extra goats from APPROVED farmer uploads for each auction
-  //    (source: 'auction', approved: true, farmer.phone exists, not sold)
-  const farmerCounts = await Product.aggregate([
+  // 2) Sum quantity from all active auction products
+  //    Source of truth = sum of Product.quantity for each auction
+  const quantityTotals = await Product.aggregate([
     {
       $match: {
         auction: { $in: auctionIds },
         source: 'auction',
-        approved: true,
         sold: { $ne: true },
-        'farmer.phone': { $exists: true, $ne: '' },
       },
     },
     {
       $group: {
         _id: '$auction',
-        totalExtra: {
+        total: {
           $sum: {
             $cond: [
-              { $ifNull: ['$quantity', false] }, // if quantity present use it
+              { $ifNull: ['$quantity', false] }, // if quantity present, use it
               '$quantity',
-              1, // otherwise treat as one goat per product
+              1, // fallback: treat as 1 goat
             ],
           },
         },
@@ -108,22 +106,21 @@ export async function getServerSideProps() {
     },
   ])
 
-  // Map auctionId -> extra goats from farmer uploads
-  const extraMap = new Map(
-    farmerCounts.map((f) => [f._id.toString(), f.totalExtra])
+  // Map auctionId -> total quantity
+  const totalsMap = new Map(
+    quantityTotals.map((q) => [q._id.toString(), q.total])
   )
 
-  // 3) Build props – base totalGoatsSupplied + extra farmer goats
+  // 3) Build props – use aggregated totals only
   const auctions = docs.map((a) => {
-    const base = a.totalGoatsSupplied ?? 0
-    const extra = extraMap.get(a._id.toString()) ?? 0
+    const total = totalsMap.get(a._id.toString()) ?? 0
 
     return {
       _id: a._id.toString(),
       title: a.title ?? '',
       location: a.location ?? '',
       startTime: a.startTime?.toISOString?.() ?? null,
-      totalAvailableGoats: base + extra, // 👈 596 + 2 = 598
+      totalAvailableGoats: total,
     }
   })
 
