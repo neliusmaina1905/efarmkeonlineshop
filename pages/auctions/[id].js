@@ -103,7 +103,7 @@ export default function AuctionDetail({ auction, products, photos }) {
           </div>
         )}
 
-        {/* Farmer photo gallery – images only (still using photoOnly for now) */}
+        {/* Farmer photo gallery – from approved farmerUploads */}
         {photos.length > 0 && (
           <>
             <h5 className="mt-4 mb-3">Farmer Photos</h5>
@@ -173,7 +173,6 @@ export async function getServerSideProps({ params }) {
     ? await Product.find({
         _id: { $in: objectIds },
         sold: { $ne: true },
-        photoOnly: { $ne: true }, // ignore farmer photo records (for now)
       }).lean()
     : []
 
@@ -188,21 +187,23 @@ export async function getServerSideProps({ params }) {
       : '',
   }))
 
-  // ✅ 3) Farmer photo-only uploads linked to this auction (old photoOnly approach)
-  const photoDocs = await Product.find({
-    auction: auctionDoc._id,
-    photoOnly: true,
-  })
-    .select('images')
-    .lean()
+  // ✅ 3) Farmer photos from approved farmerUploads on these products
+  const photoEntries = []
 
-  const photos = (photoDocs || [])
-    .map((p) => ({
-      _id: p._id.toString(),
-      image:
-        Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : '',
-    }))
-    .filter((p) => p.image)
+  for (const p of pDocs || []) {
+    if (Array.isArray(p.farmerUploads)) {
+      for (const fu of p.farmerUploads) {
+        if (fu && fu.approved && fu.imageUrl) {
+          photoEntries.push({
+            _id: fu._id.toString(),
+            image: fu.imageUrl,
+          })
+        }
+      }
+    }
+  }
+
+  const photos = photoEntries
 
   const a = auctionDoc
 
