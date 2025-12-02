@@ -7,12 +7,12 @@ import Product from '../../../models/Product'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ✅ NEW: Pending farmer lots component
+// ✅ Pending farmer photos component (using farmerUploads)
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [items, setItems] = useState([])
-  const [approvingId, setApprovingId] = useState(null)
+  const [approvingId, setApprovingId] = useState(null) // uploadId
 
   const fetchPending = async () => {
     if (!auctionId) return
@@ -26,6 +26,7 @@ function PendingFarmerLots({ auctionId }) {
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load pending lots')
       }
+      // items: [{ _id: uploadId, productId, imageUrl, phone, uploadedAt }, ...]
       setItems(data.items || [])
     } catch (err) {
       console.error(err)
@@ -40,22 +41,26 @@ function PendingFarmerLots({ auctionId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auctionId])
 
-  const handleApprove = async (id) => {
-    if (!id) return
-    if (!confirm('Approve this goat lot and make it visible to buyers?')) {
+  const handleApprove = async (productId, uploadId) => {
+    if (!productId || !uploadId) return
+    if (!confirm('Approve this photo and attach it to the lot?')) {
       return
     }
-    setApprovingId(id)
+
+    setApprovingId(uploadId)
     try {
-      const res = await fetch(`/api/admin/products/${id}/approve`, {
+      const res = await fetch(`/api/admin/products/${productId}/approve`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, uploadId }),
       })
       const data = await res.json()
       if (!res.ok) {
         throw new Error(data.error || 'Approval failed')
       }
-      // remove from local list
-      setItems((prev) => prev.filter((p) => p._id !== id))
+
+      // Remove just this upload from the pending list
+      setItems(prev => prev.filter(item => item._id !== uploadId))
     } catch (err) {
       console.error(err)
       alert(err.message)
@@ -66,18 +71,18 @@ function PendingFarmerLots({ auctionId }) {
 
   return (
     <section className="mt-4">
-      <h4>Pending farmer lots</h4>
+      <h4>Pending farmer photos</h4>
       <p className="text-muted">
-        These goats were uploaded by farmers via the auction link and are hidden
-        from the marketplace until you approve them.
+        These photos were uploaded by farmers via the auction link and will be
+        attached to online lots once you approve them.
       </p>
 
-      {loading && <p>Loading pending lots…</p>}
+      {loading && <p>Loading pending photos…</p>}
       {error && <div className="alert alert-danger">{error}</div>}
 
       {!loading && !error && items.length === 0 && (
         <div className="alert alert-success">
-          No pending farmer lots for this auction.
+          No pending farmer photos for this auction.
         </div>
       )}
 
@@ -86,41 +91,39 @@ function PendingFarmerLots({ auctionId }) {
           {items.map((item) => (
             <div className="col-md-4" key={item._id}>
               <div className="card h-100">
-                {item.images && item.images[0] && (
+                {item.imageUrl && (
                   <img
-                    src={item.images[0]}
+                    src={item.imageUrl}
                     className="card-img-top"
-                    alt={item.name || 'Goat'}
+                    alt="Farmer uploaded goat"
                     style={{ objectFit: 'cover', maxHeight: 180 }}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none'
+                    }}
                   />
                 )}
                 <div className="card-body">
-                  <h5 className="card-title">
-                    {item.name || 'Auction Goat'}
-                  </h5>
                   <p className="card-text mb-1">
-                    <strong>Price:</strong> KSh {item.price}
+                    <strong>Farmer phone:</strong> {item.phone || '—'}
                   </p>
-                  <p className="card-text mb-1">
-                    <strong>Gender:</strong> {item.gender}{' '}
-                    <strong>Age:</strong> {item.ageRange}
-                  </p>
-                  {item.farmerPhone && (
-                    <p className="card-text mb-1">
-                      <strong>Farmer phone:</strong> {item.farmerPhone}
+                  {item.uploadedAt && (
+                    <p className="card-text">
+                      <small className="text-muted">
+                        Uploaded:{' '}
+                        {new Date(item.uploadedAt).toLocaleString()}
+                      </small>
                     </p>
-                  )}
-                  {item.description && (
-                    <p className="card-text small">{item.description}</p>
                   )}
                 </div>
                 <div className="card-footer bg-transparent border-top">
                   <button
                     className="btn btn-sm btn-success w-100"
-                    onClick={() => handleApprove(item._id)}
+                    onClick={() => handleApprove(item.productId, item._id)}
                     disabled={approvingId === item._id}
                   >
-                    {approvingId === item._id ? 'Approving…' : 'Approve lot'}
+                    {approvingId === item._id
+                      ? 'Approving…'
+                      : 'Approve photo'}
                   </button>
                 </div>
               </div>
@@ -501,7 +504,7 @@ export default function AdminAuctionDetail({ auction, products }) {
           )}
         </ul>
 
-        {/* ✅ NEW: Pending farmer lots below main list */}
+        {/* ✅ Pending farmer photos below main list */}
         <PendingFarmerLots auctionId={auction._id} />
       </main>
     </>
@@ -528,20 +531,3 @@ export async function getServerSideProps({ params }) {
     gender: p.gender || null,
     ageRange: p.ageRange || null,
     images: p.images || [],
-    sold: !!p.sold,
-  }))
-
-  return {
-    props: {
-      auction: {
-        _id: aDoc._id.toString(),
-        title: aDoc.title ?? '',
-        description: aDoc.description || null,
-        location: aDoc.location || '',
-        startTime: aDoc.startTime?.toISOString?.() ?? null,
-        endTime: aDoc.endTime?.toISOString?.() ?? null,
-      },
-      products,
-    },
-  }
-}
