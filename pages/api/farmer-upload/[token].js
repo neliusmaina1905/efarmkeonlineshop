@@ -2,7 +2,6 @@
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
-import mongoose from 'mongoose'
 
 function normalizePhone(p = '') {
   return p.replace(/\D+/g, '')
@@ -24,6 +23,7 @@ export default async function handler(req, res) {
       title: 1,
       location: 1,
       farmerUploadLinks: 1,
+      totalGoatsSupplied: 1, // harmless, might be useful later
     }
   )
 
@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   }
 
   const link = (auction.farmerUploadLinks || []).find(
-    l => l.token === token
+    (l) => l.token === token
   )
 
   if (!link) {
@@ -53,6 +53,18 @@ export default async function handler(req, res) {
       .json({ error: 'This upload link is no longer active.' })
   }
 
+  // Helper to extract farmer-side meta from the link
+  const farmerName =
+    link.farmerName || link.name || link.contactName || null
+  const registeredGoats =
+    typeof link.registeredGoats === 'number'
+      ? link.registeredGoats
+      : typeof link.expectedGoats === 'number'
+      ? link.expectedGoats
+      : typeof link.totalGoats === 'number'
+      ? link.totalGoats
+      : null
+
   // ---------- GET: load info for the public page ----------
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -61,13 +73,23 @@ export default async function handler(req, res) {
       auctionLocation: auction.location,
       expiresAt: link.expiresAt,
       status: link.status,
+      // optional farmer info (read-only, for display)
+      farmerName,
+      registeredGoats,
     })
   }
 
   // ---------- POST: verify phone / create lot ----------
   if (req.method === 'POST') {
-    const { mode, phone, price, gender, ageRange, description, imageUrl } =
-      req.body || {}
+    const {
+      mode,
+      phone,
+      price,
+      gender,
+      ageRange,
+      description,
+      imageUrl,
+    } = req.body || {}
 
     // common phone check
     const normalized = normalizePhone(phone || '')
@@ -86,13 +108,18 @@ export default async function handler(req, res) {
 
     // --- Mode: verify phone only ---
     if (mode === 'verify') {
-      // You can optionally mark link as "used" here
-      // link.status = 'used'
-      // await auction.save()
+      // How many goat lots this farmer has already uploaded (for info only)
+      const uploadedGoats = await Product.countDocuments({
+        auction: auction._id,
+        'farmer.phone': link.phone,
+      })
 
       return res.status(200).json({
         ok: true,
         message: 'Phone verified.',
+        farmerName,
+        registeredGoats,
+        uploadedGoats,
       })
     }
 
@@ -120,6 +147,9 @@ export default async function handler(req, res) {
           .json({ error: 'Image URL is required.' })
       }
 
+      // NOTE: We DO NOT modify auction.totalGoatsSupplied here.
+      // Goat counts are managed only by sub-admin/admin.
+
       // Create product lot (unapproved by default)
       const product = await Product.create({
         name: 'Auction Goat',
@@ -134,10 +164,11 @@ export default async function handler(req, res) {
         approved: false, // gate for admin review
         farmer: {
           phone: link.phone,
+          name: farmerName || undefined,
         },
       })
 
-      // Attach to auction.items
+      // Attach to auction.items so it shows on the auction detail
       await Auction.updateOne(
         { _id: auction._id },
         { $addToSet: { items: product._id } }
