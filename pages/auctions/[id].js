@@ -15,7 +15,6 @@ export default function AuctionDetail({ auction, products, photos }) {
     )
   }
 
-  // ✅ Total goats now come from live Product.quantity sum
   const totalAvailable = auction.totalAvailable ?? 0
 
   return (
@@ -55,7 +54,6 @@ export default function AuctionDetail({ auction, products, photos }) {
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
 
-        {/* Online sale lots (admin/sub-admin) */}
         {products.length === 0 ? (
           <p>No specific sale lots have been published for this auction yet.</p>
         ) : (
@@ -103,7 +101,6 @@ export default function AuctionDetail({ auction, products, photos }) {
           </div>
         )}
 
-        {/* Farmer photo gallery – from approved farmerUploads */}
         {photos.length > 0 && (
           <>
             <h5 className="mt-4 mb-3">Farmer Photos</h5>
@@ -140,24 +137,7 @@ export async function getServerSideProps({ params }) {
   const auctionDoc = await Auction.findById(params.id)
   if (!auctionDoc) return { notFound: true }
 
-  // ✅ 1) Calculate totalAvailable from all live auction products
-  const liveProducts = await Product.find({
-    auction: auctionDoc._id,
-    source: 'auction',
-    sold: { $ne: true },
-  })
-    .select('quantity')
-    .lean()
-
-  const totalAvailable = liveProducts.reduce((sum, p) => {
-    const q =
-      typeof p.quantity === 'number' && Number.isFinite(p.quantity)
-        ? p.quantity
-        : 1 // fallback: treat as 1 goat
-    return sum + q
-  }, 0)
-
-  // ✅ 2) Build product list from admin-defined items only
+  // 1) Load products from this auction's items array
   const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
   const objectIds = ids
     .map((x) => {
@@ -176,6 +156,15 @@ export async function getServerSideProps({ params }) {
       }).lean()
     : []
 
+  // 2) Total = sum of quantities of these products
+  const totalAvailable = pDocs.reduce((sum, p) => {
+    const q =
+      typeof p.quantity === 'number' && Number.isFinite(p.quantity)
+        ? p.quantity
+        : 1
+    return sum + q
+  }, 0)
+
   const products = (pDocs || []).map((p) => ({
     _id: p._id.toString(),
     name: p.name || p.title || 'Goat lot',
@@ -187,14 +176,13 @@ export async function getServerSideProps({ params }) {
       : '',
   }))
 
-  // ✅ 3) Farmer photos from approved farmerUploads on these products
-  const photoEntries = []
-
-  for (const p of pDocs || []) {
+  // 3) Farmer photos from approved farmerUploads on these products
+  const photos = []
+  for (const p of pDocs) {
     if (Array.isArray(p.farmerUploads)) {
       for (const fu of p.farmerUploads) {
         if (fu && fu.approved && fu.imageUrl) {
-          photoEntries.push({
+          photos.push({
             _id: fu._id.toString(),
             image: fu.imageUrl,
           })
@@ -202,8 +190,6 @@ export async function getServerSideProps({ params }) {
       }
     }
   }
-
-  const photos = photoEntries
 
   const a = auctionDoc
 
@@ -216,7 +202,6 @@ export async function getServerSideProps({ params }) {
         location: a.location || '',
         startTime: a.startTime?.toISOString?.() ?? null,
         endTime: a.endTime?.toISOString?.() ?? null,
-        // ✅ pass computed total instead of totalGoatsSupplied
         totalAvailable,
       },
       products,
