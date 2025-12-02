@@ -15,8 +15,8 @@ export default function AuctionDetail({ auction, products, photos }) {
     )
   }
 
-  // Total goats now come ONLY from the auction record
-  const totalAvailable = auction.totalGoatsSupplied ?? 0
+  // ✅ Total goats now come from live Product.quantity sum
+  const totalAvailable = auction.totalAvailable ?? 0
 
   return (
     <>
@@ -103,7 +103,7 @@ export default function AuctionDetail({ auction, products, photos }) {
           </div>
         )}
 
-        {/* Farmer photo gallery – images only */}
+        {/* Farmer photo gallery – images only (still using photoOnly for now) */}
         {photos.length > 0 && (
           <>
             <h5 className="mt-4 mb-3">Farmer Photos</h5>
@@ -133,14 +133,31 @@ export default function AuctionDetail({ auction, products, photos }) {
   )
 }
 
-// Always fetch fresh data and auto-repair online lot if missing
+// Always fetch fresh data
 export async function getServerSideProps({ params }) {
   await dbConnect()
 
   const auctionDoc = await Auction.findById(params.id)
   if (!auctionDoc) return { notFound: true }
 
-  // build product IDs from admin-defined items only
+  // ✅ 1) Calculate totalAvailable from all live auction products
+  const liveProducts = await Product.find({
+    auction: auctionDoc._id,
+    source: 'auction',
+    sold: { $ne: true },
+  })
+    .select('quantity')
+    .lean()
+
+  const totalAvailable = liveProducts.reduce((sum, p) => {
+    const q =
+      typeof p.quantity === 'number' && Number.isFinite(p.quantity)
+        ? p.quantity
+        : 1 // fallback: treat as 1 goat
+    return sum + q
+  }, 0)
+
+  // ✅ 2) Build product list from admin-defined items only
   const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
   const objectIds = ids
     .map((x) => {
@@ -152,37 +169,13 @@ export async function getServerSideProps({ params }) {
     })
     .filter(Boolean)
 
-  let pDocs = objectIds.length
+  const pDocs = objectIds.length
     ? await Product.find({
         _id: { $in: objectIds },
         sold: { $ne: true },
-        photoOnly: { $ne: true },   // ignore farmer photo records
-      })
+        photoOnly: { $ne: true }, // ignore farmer photo records (for now)
+      }).lean()
     : []
-
-  // auto-repair logic (unchanged)
-  if (
-    (!pDocs || pDocs.length === 0) &&
-    Number(auctionDoc.totalGoatsSupplied || 0) > 0
-  ) {
-    const quantity = Number(auctionDoc.totalGoatsSupplied || 0)
-
-    const newProduct = await Product.create({
-      name: auctionDoc.title || 'Auction Goats',
-      description: auctionDoc.description || '',
-      price: auctionDoc.basePrice || auctionDoc.onlinePrice || 0,
-      quantity,
-      sold: false,
-      source: 'auction',
-      images: auctionDoc.bannerImage ? [auctionDoc.bannerImage] : [],
-      photoOnly: false,
-    })
-
-    auctionDoc.items = [newProduct._id]
-    await auctionDoc.save()
-
-    pDocs = [newProduct]
-  }
 
   const products = (pDocs || []).map((p) => ({
     _id: p._id.toString(),
@@ -195,7 +188,7 @@ export async function getServerSideProps({ params }) {
       : '',
   }))
 
-  // farmer photo-only uploads linked to this auction
+  // ✅ 3) Farmer photo-only uploads linked to this auction (old photoOnly approach)
   const photoDocs = await Product.find({
     auction: auctionDoc._id,
     photoOnly: true,
@@ -206,7 +199,8 @@ export async function getServerSideProps({ params }) {
   const photos = (photoDocs || [])
     .map((p) => ({
       _id: p._id.toString(),
-      image: Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : '',
+      image:
+        Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : '',
     }))
     .filter((p) => p.image)
 
@@ -221,7 +215,8 @@ export async function getServerSideProps({ params }) {
         location: a.location || '',
         startTime: a.startTime?.toISOString?.() ?? null,
         endTime: a.endTime?.toISOString?.() ?? null,
-        totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
+        // ✅ pass computed total instead of totalGoatsSupplied
+        totalAvailable,
       },
       products,
       photos,
