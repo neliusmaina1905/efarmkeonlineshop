@@ -57,6 +57,18 @@ const AuctionSchema = new mongoose.Schema(
 
     reservePrice: { type: Number, default: 0 },
 
+    // 💰 Revenue sharing config (county + platform)
+    revenueConfig: {
+      countyPercent: {
+        type: Number,
+        default: 11,   // 11% of sale price goes to county
+      },
+      platformPercent: {
+        type: Number,
+        default: 4,    // 4% of sale price goes to website/platform
+      },
+    },
+
     items: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
     totalGoatsSupplied: { type: Number, default: 0 },
