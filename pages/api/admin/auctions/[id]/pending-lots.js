@@ -22,7 +22,7 @@ export default async function handler(req, res) {
 
   const session = await getServerSession(req, res, authOptions)
   const role = session?.user?.role || 'guest'
-  // you can allow subadmin too if you want
+  // allow admin and subadmin to review pending farmer uploads
   if (!['admin', 'subadmin'].includes(role)) {
     return res.status(401).json({ error: 'Unauthorized' })
   }
@@ -34,25 +34,43 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: 'Auction not found' })
   }
 
-  const lots = await Product.find({
-    auction: id,
-    approved: false,
-    archived: { $ne: true },
+  // 🔹 Get all auction products (we only care about their farmerUploads)
+  const products = await Product.find({
+    auction: auction._id,
+    source: 'auction',
   })
-    .sort({ createdAt: -1 })
+    .select('farmerUploads')
     .lean()
 
-  const items = lots.map(p => ({
-    _id: p._id.toString(),
-    name: p.name,
-    price: p.price,
-    gender: p.gender,
-    ageRange: p.ageRange,
-    description: p.description || '',
-    images: p.images || [],
-    farmerPhone: p.farmer?.phone || '',
-    createdAt: p.createdAt,
-  }))
+  // 🔹 Flatten all unapproved farmerUploads into a simple list
+  const items = []
+
+  for (const p of products) {
+    const prodId = p._id.toString()
+    const uploads = Array.isArray(p.farmerUploads)
+      ? p.farmerUploads
+      : []
+
+    uploads.forEach((upload, idx) => {
+      if (!upload) return
+      // only PENDING ones
+      if (upload.approved === true) return
+
+      // make sure we have some stable id for the upload
+      const uploadId =
+        upload._id
+          ? upload._id.toString()
+          : `${prodId}::${idx}`
+
+      items.push({
+        _id: uploadId,                 // id of this farmerUploads entry (or synthetic)
+        productId: prodId,             // parent product
+        imageUrl: upload.imageUrl || '',
+        phone: upload.phone || '',
+        uploadedAt: upload.uploadedAt || null,
+      })
+    })
+  }
 
   return res.status(200).json({
     auctionId: auction._id.toString(),
