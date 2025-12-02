@@ -1,12 +1,20 @@
 // models/Product.js
 import mongoose from 'mongoose'
 
+const FarmerUploadSchema = new mongoose.Schema(
+  {
+    imageUrl: { type: String, required: true },
+    phone: { type: String },
+    uploadedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+)
+
 const ProductSchema = new mongoose.Schema(
   {
     name:        { type: String, required: true },
     description: { type: String, default: '' },
     price:       { type: Number, required: true },
-
     quantity:    { type: Number, required: true, default: 0 },
 
     gender: {
@@ -14,7 +22,6 @@ const ProductSchema = new mongoose.Schema(
       enum: ['Buck', 'Doe', 'Mixed'],
       default: 'Mixed',
     },
-
     ageRange: {
       type: String,
       enum: ['1-6 months', '7-12 months', '13-24 months', '25+ months'],
@@ -47,13 +54,6 @@ const ProductSchema = new mongoose.Schema(
     reservedUntil: { type: Date, default: null },
     sold:          { type: Boolean, default: false },
 
-    // NEW: mark farmer uploads that are photos only
-    photoOnly: {
-      type: Boolean,
-      default: false,
-      index: true,
-    },
-
     farmer: {
       name:          { type: String },
       phone:         { type: String },
@@ -61,6 +61,9 @@ const ProductSchema = new mongoose.Schema(
       ward:          { type: String },
       goatsSupplied: { type: Number },
     },
+
+    // NEW: log of extra photos from farmers
+    farmerUploads: { type: [FarmerUploadSchema], default: [] },
 
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
