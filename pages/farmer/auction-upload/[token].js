@@ -22,6 +22,11 @@ export default function FarmerAuctionUploadPage() {
   const [verifyBusy, setVerifyBusy] = useState(false)
   const [verifyError, setVerifyError] = useState('')
 
+  // farmer registration info (for display only)
+  const [farmerName, setFarmerName] = useState('')
+  const [registeredCount, setRegisteredCount] = useState(null) // goats recorded by sub-admin
+  const [uploadedCount, setUploadedCount] = useState(null)     // photos already uploaded
+
   // lot form
   const [price, setPrice] = useState('')
   const [gender, setGender] = useState('')
@@ -91,13 +96,43 @@ export default function FarmerAuctionUploadPage() {
 
       setPhoneVerified(true)
       setNormalizedPhone(clean)
+
+      // Optional extra info from the API (display only)
+      const nameFromServer =
+        data.farmerName || data.farmer || data.name || ''
+      setFarmerName(nameFromServer)
+
+      let maxFromServer = null
+      if (typeof data.allowedLots === 'number')
+        maxFromServer = data.allowedLots
+      else if (typeof data.totalGoats === 'number')
+        maxFromServer = data.totalGoats
+      else if (typeof data.registeredGoats === 'number')
+        maxFromServer = data.registeredGoats
+      setRegisteredCount(maxFromServer)
+
+      let usedFromServer = null
+      if (typeof data.usedLots === 'number')
+        usedFromServer = data.usedLots
+      else if (typeof data.uploadedLots === 'number')
+        usedFromServer = data.uploadedLots
+      else if (typeof data.uploadedGoats === 'number')
+        usedFromServer = data.uploadedGoats
+      setUploadedCount(usedFromServer)
+
+      const extra =
+        maxFromServer != null
+          ? ` You are registered with ${maxFromServer} goat(s) for this auction.`
+          : ''
       setSubmitSuccess(
-        'Phone verified. You can now upload goat photos.'
+        'Phone verified. You can now upload goat photos.' + extra
       )
     } catch (err) {
       console.error(err)
       setVerifyError(err.message)
       setPhoneVerified(false)
+      setRegisteredCount(null)
+      setUploadedCount(null)
     } finally {
       setVerifyBusy(false)
     }
@@ -122,6 +157,10 @@ export default function FarmerAuctionUploadPage() {
       setSubmitError('Invalid upload link.')
       return
     }
+
+    // 🔴 NOTE: we do NOT restrict uploads based on registeredCount.
+    // The numeric counts for the auction are managed by sub-admin/admin,
+    // and photos do not affect the total goats.
 
     const priceNum = Number(price)
     if (!priceNum || priceNum <= 0) {
@@ -188,6 +227,11 @@ export default function FarmerAuctionUploadPage() {
       setDescription('')
       setFile(null)
       setPreview('')
+
+      // increment local uploaded count if we know it (for display only)
+      setUploadedCount((prev) =>
+        typeof prev === 'number' ? prev + 1 : prev
+      )
     } catch (err) {
       console.error(err)
       setSubmitError(err.message)
@@ -224,6 +268,12 @@ export default function FarmerAuctionUploadPage() {
 
   const expired =
     auctionInfo.status && auctionInfo.status !== 'pending'
+
+  const remaining =
+    typeof registeredCount === 'number' &&
+    typeof uploadedCount === 'number'
+      ? Math.max(registeredCount - uploadedCount, 0)
+      : null
 
   return (
     <>
@@ -327,6 +377,39 @@ export default function FarmerAuctionUploadPage() {
                   {submitSuccess}
                 </div>
               )}
+
+              {phoneVerified && registeredCount != null && (
+                <div className="alert alert-secondary mt-3">
+                  {farmerName && (
+                    <p className="mb-1">
+                      Farmer: <strong>{farmerName}</strong>
+                    </p>
+                  )}
+                  <p className="mb-1">
+                    Goats registered for this auction:{' '}
+                    <strong>{registeredCount}</strong>
+                  </p>
+                  {uploadedCount != null && (
+                    <>
+                      <p className="mb-1">
+                        Photos uploaded so far:{' '}
+                        <strong>{uploadedCount}</strong>
+                      </p>
+                      <p className="mb-0">
+                        Remaining goats (for your reference):{' '}
+                        <strong>
+                          {remaining != null ? remaining : '—'}
+                        </strong>
+                      </p>
+                    </>
+                  )}
+                  <p className="small text-muted mt-1 mb-0">
+                    Goat numbers are managed by the field/sub-admin
+                    team. Uploading photos here does not change the
+                    official count for the auction.
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* Lot upload form */}
@@ -353,9 +436,7 @@ export default function FarmerAuctionUploadPage() {
                 </div>
 
                 <div className="mb-3">
-                  <label className="form-label">
-                    Gender
-                  </label>
+                  <label className="form-label">Gender</label>
                   <select
                     className="form-select"
                     value={gender}
@@ -369,9 +450,7 @@ export default function FarmerAuctionUploadPage() {
                 </div>
 
                 <div className="mb-3">
-                  <label className="form-label">
-                    Age Range
-                  </label>
+                  <label className="form-label">Age Range</label>
                   <select
                     className="form-select"
                     value={ageRange}
@@ -447,7 +526,8 @@ export default function FarmerAuctionUploadPage() {
               <p className="mt-3 small text-muted">
                 After review by the market admin, approved goats will
                 appear in the online auction for buyers to view and
-                purchase.
+                purchase. The total number of goats in the auction is
+                managed separately by the field/sub-admin team.
               </p>
             </section>
           </>
