@@ -7,26 +7,25 @@ import Product from '../../../models/Product'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ✅ Pending farmer photos component (using farmerUploads)
+// ✅ Pending farmer photos component (using farmerUploads entries)
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [items, setItems] = useState([])
-  const [approvingId, setApprovingId] = useState(null) // uploadId
+  const [approvingId, setApprovingId] = useState(null)
 
   const fetchPending = async () => {
     if (!auctionId) return
     setLoading(true)
     setError('')
+
     try {
-      const res = await fetch(
-        `/api/admin/auctions/${auctionId}/pending-lots`
-      )
+      const res = await fetch(`/api/admin/auctions/${auctionId}/pending-lots`)
       const data = await res.json()
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load pending lots')
       }
-      // items: [{ _id: uploadId, productId, imageUrl, phone, uploadedAt }, ...]
+      // items = [{ _id, productId, imageUrl, phone, uploadedAt }]
       setItems(data.items || [])
     } catch (err) {
       console.error(err)
@@ -43,13 +42,13 @@ function PendingFarmerLots({ auctionId }) {
 
   const handleApprove = async (productId, uploadId) => {
     if (!productId || !uploadId) return
-    if (!confirm('Approve this photo and attach it to the lot?')) {
+    if (!confirm('Approve this farmer photo and show it on the product?')) {
       return
     }
 
     setApprovingId(uploadId)
     try {
-      const res = await fetch(`/api/admin/products/${productId}/approve`, {
+      const res = await fetch('/api/admin/products/approve-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId, uploadId }),
@@ -59,8 +58,8 @@ function PendingFarmerLots({ auctionId }) {
         throw new Error(data.error || 'Approval failed')
       }
 
-      // Remove just this upload from the pending list
-      setItems(prev => prev.filter(item => item._id !== uploadId))
+      // Remove the approved upload from the local list
+      setItems((prev) => prev.filter((it) => it._id !== uploadId))
     } catch (err) {
       console.error(err)
       alert(err.message)
@@ -73,8 +72,8 @@ function PendingFarmerLots({ auctionId }) {
     <section className="mt-4">
       <h4>Pending farmer photos</h4>
       <p className="text-muted">
-        These photos were uploaded by farmers via the auction link and will be
-        attached to online lots once you approve them.
+        These photos were uploaded by farmers via the auction link. Approving a
+        photo will attach it to the matching goat lot and show it to buyers.
       </p>
 
       {loading && <p>Loading pending photos…</p>}
@@ -95,7 +94,7 @@ function PendingFarmerLots({ auctionId }) {
                   <img
                     src={item.imageUrl}
                     className="card-img-top"
-                    alt="Farmer uploaded goat"
+                    alt="Farmer goat"
                     style={{ objectFit: 'cover', maxHeight: 180 }}
                     onError={(e) => {
                       e.currentTarget.style.display = 'none'
@@ -106,14 +105,14 @@ function PendingFarmerLots({ auctionId }) {
                   <p className="card-text mb-1">
                     <strong>Farmer phone:</strong> {item.phone || '—'}
                   </p>
-                  {item.uploadedAt && (
-                    <p className="card-text">
-                      <small className="text-muted">
-                        Uploaded:{' '}
-                        {new Date(item.uploadedAt).toLocaleString()}
-                      </small>
-                    </p>
-                  )}
+                  <p className="card-text">
+                    <small className="text-muted">
+                      Uploaded:{' '}
+                      {item.uploadedAt
+                        ? new Date(item.uploadedAt).toLocaleString()
+                        : '—'}
+                    </small>
+                  </p>
                 </div>
                 <div className="card-footer bg-transparent border-top">
                   <button
@@ -261,7 +260,9 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
     setMsg(null)
     setErr(null)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
   }
 
   // Archive / Unarchive toggle
@@ -531,3 +532,20 @@ export async function getServerSideProps({ params }) {
     gender: p.gender || null,
     ageRange: p.ageRange || null,
     images: p.images || [],
+    sold: !!p.sold,
+  }))
+
+  return {
+    props: {
+      auction: {
+        _id: aDoc._id.toString(),
+        title: aDoc.title ?? '',
+        description: aDoc.description || null,
+        location: aDoc.location || '',
+        startTime: aDoc.startTime?.toISOString?.() ?? null,
+        endTime: aDoc.endTime?.toISOString?.() ?? null,
+      },
+      products,
+    },
+  }
+}
