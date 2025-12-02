@@ -2,6 +2,7 @@
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
+import mongoose from 'mongoose'
 
 function normalizePhone(p = '') {
   return p.replace(/\D+/g, '')
@@ -16,9 +17,19 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
+  // Find the auction that owns this token
   const auction = await Auction.findOne(
     { 'farmerUploadLinks.token': token },
-    { title: 1, location: 1, farmerUploadLinks: 1 }
+    {
+      title: 1,
+      location: 1,
+      farmerUploadLinks: 1,
+      items: 1,
+      description: 1,
+      totalGoatsSupplied: 1,
+      basePrice: 1,
+      onlinePrice: 1,
+    }
   )
 
   if (!auction) {
@@ -47,7 +58,7 @@ export default async function handler(req, res) {
       .json({ error: 'This upload link is no longer active.' })
   }
 
-  // ---------- GET ----------
+  // ---------- GET: load info ----------
   if (req.method === 'GET') {
     return res.status(200).json({
       auctionId: auction._id.toString(),
@@ -62,11 +73,14 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     const { mode, phone, imageUrl } = req.body || {}
 
+    // common phone check
     const normalized = normalizePhone(phone || '')
     const linkPhone = normalizePhone(link.phone || '')
 
     if (!normalized) {
-      return res.status(400).json({ error: 'Phone number is required.' })
+      return res
+        .status(400)
+        .json({ error: 'Phone number is required.' })
     }
     if (normalized !== linkPhone) {
       return res.status(401).json({
@@ -74,43 +88,83 @@ export default async function handler(req, res) {
       })
     }
 
-    // verify only
+    // --- Mode: verify phone only ---
     if (mode === 'verify') {
+      // you can return extra info if you like
       return res.status(200).json({
         ok: true,
         message: 'Phone verified.',
+        // example extras for UI:
+        farmerName: link.farmerName || '',
+        registeredGoats: link.registeredGoats || null,
+        uploadedGoats: link.uploadedGoats || null,
       })
     }
 
-    // create photo-only lot
-    if (mode === 'createLot') {
+    // --- Mode: createPhoto (attach to main product) ---
+    if (mode === 'createPhoto') {
       if (!imageUrl || typeof imageUrl !== 'string') {
         return res
           .status(400)
           .json({ error: 'Image URL is required.' })
       }
 
-      const product = await Product.create({
-        name: 'Auction Goat Photo',
-        description: '',
-        price: 0,          // photo only – not a sale lot
-        quantity: 0,       // does NOT affect goat totals
-        images: [imageUrl],
-        source: 'auction',
-        auction: auction._id,
-        approved: false,   // admin can review/approve later
-        farmer: {
-          phone: link.phone,
-        },
-        photoOnly: true,   // <-- key flag
+      // 1) Find the "main" auction product (online lot)
+      let mainProduct = null
+
+      // Prefer a product already linked via auction.items
+      if (Array.isArray(auction.items) && auction.items.length > 0) {
+        mainProduct = await Product.findOne({
+          _id: { $in: auction.items },
+          auction: auction._id,
+          source: 'auction',
+        }).sort({ quantity: -1 }) // the one with biggest stock
+      }
+
+      // Fallback: find by auction reference alone
+      if (!mainProduct) {
+        mainProduct = await Product.findOne({
+          auction: auction._id,
+          source: 'auction',
+        }).sort({ quantity: -1 })
+      }
+
+      // If still none, create a single online-lot product now
+      if (!mainProduct) {
+        mainProduct = await Product.create({
+          name: auction.title || 'Auction Lot',
+          description: auction.description || '',
+          price: auction.basePrice || auction.onlinePrice || 0,
+          quantity: Number(auction.totalGoatsSupplied || 0),
+          images: [],
+          source: 'auction',
+          auction: auction._id,
+          approved: true,
+        })
+
+        await Auction.updateOne(
+          { _id: auction._id },
+          { $addToSet: { items: mainProduct._id } }
+        )
+      }
+
+      // 2) Attach image to product
+      mainProduct.images = mainProduct.images || []
+      mainProduct.images.push(imageUrl)
+
+      // optional: log who uploaded
+      mainProduct.farmerUploads = mainProduct.farmerUploads || []
+      mainProduct.farmerUploads.push({
+        imageUrl,
+        phone: normalized,
+        uploadedAt: new Date(),
       })
 
-      // NOTE: we DO NOT push this into auction.items.
-      // That keeps sale lots and goat counts under admin control.
+      await mainProduct.save()
 
       return res.status(201).json({
         ok: true,
-        productId: product._id.toString(),
+        productId: mainProduct._id.toString(),
       })
     }
 
