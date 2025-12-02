@@ -133,7 +133,7 @@ export default function FarmerAuctionUploadPage() {
       return
     }
     if (!ageRange.trim()) {
-      setSubmitError('Please enter the age range.')
+      setSubmitError('Please select the age range.')
       return
     }
     if (!file) {
@@ -372,14 +372,18 @@ export default function FarmerAuctionUploadPage() {
                   <label className="form-label">
                     Age Range
                   </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. 6–8 months"
+                  <select
+                    className="form-select"
                     value={ageRange}
                     onChange={(e) => setAgeRange(e.target.value)}
                     disabled={!phoneVerified || submitBusy}
-                  />
+                  >
+                    <option value="">-- Select age range --</option>
+                    <option value="1-6 months">1-6 months</option>
+                    <option value="7-12 months">7-12 months</option>
+                    <option value="13-24 months">13-24 months</option>
+                    <option value="25+ months">25+ months</option>
+                  </select>
                 </div>
 
                 <div className="mb-3">
