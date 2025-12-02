@@ -15,15 +15,29 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
-  // Prefer the combined total sent from the server.
-  // Fall back to summing visible products if for some reason it is missing.
-  const fallbackFromProducts = products.reduce(
-    (sum, p) => sum + Number(p.quantity || 0),
+  // how many goats came in via farmer upload lots
+  const farmerOnlineLots = products.reduce(
+    (sum, p) =>
+      p.isFarmerLot ? sum + Number(p.quantity || 0) : sum,
     0
   )
-  const totalAvailable = Number.isFinite(auction.totalAvailable)
-    ? auction.totalAvailable
-    : fallbackFromProducts
+
+  // if we have a field total, use it + farmer online lots
+  // otherwise just sum all products as before
+  let totalAvailable
+  if (
+    typeof auction.totalGoatsSupplied === 'number' &&
+    auction.totalGoatsSupplied > 0
+  ) {
+    totalAvailable =
+      Number(auction.totalGoatsSupplied || 0) +
+      farmerOnlineLots
+  } else {
+    totalAvailable = products.reduce(
+      (sum, p) => sum + Number(p.quantity || 0),
+      0
+    )
+  }
 
   return (
     <>
@@ -71,11 +85,12 @@ export default function AuctionDetail({ auction, products }) {
 
         {products.length === 0 ? (
           <p>
-            No specific sale lots have been published for this auction yet.
+            No specific sale lots have been published for this
+            auction yet.
           </p>
         ) : (
           <div className="row">
-            {products.map((p) => (
+            {products.map(p => (
               <div key={p._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
                   {p.images?.[0] && (
@@ -84,7 +99,7 @@ export default function AuctionDetail({ auction, products }) {
                       className="card-img-top"
                       alt={p.name}
                       style={{ objectFit: 'cover', height: 220 }}
-                      onError={(e) => {
+                      onError={e => {
                         e.currentTarget.style.display = 'none'
                       }}
                     />
@@ -96,7 +111,9 @@ export default function AuctionDetail({ auction, products }) {
                       KSH {Number(p.price ?? 0).toLocaleString()}
                       <br />
                       <strong>In stock:</strong>{' '}
-                      {Number.isFinite(p.quantity) ? p.quantity : '—'}
+                      {Number.isFinite(p.quantity)
+                        ? p.quantity
+                        : '—'}
                     </p>
                     {p.shortDescription && (
                       <p className="small text-muted flex-grow-1">
@@ -131,9 +148,11 @@ export async function getServerSideProps({ params }) {
   if (!auctionDoc) return { notFound: true }
 
   // Build product IDs from auction.items (strings or ObjectIds)
-  const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
+  const ids = Array.isArray(auctionDoc.items)
+    ? auctionDoc.items
+    : []
   const objectIds = ids
-    .map((x) => {
+    .map(x => {
       try {
         return new mongoose.Types.ObjectId(x)
       } catch {
@@ -162,13 +181,13 @@ export async function getServerSideProps({ params }) {
       name: auctionDoc.title || 'Auction Goats',
       description: auctionDoc.description || '',
       price:
-        auctionDoc.basePrice ||
-        auctionDoc.onlinePrice ||
-        0, // if you have such fields
+        auctionDoc.basePrice || auctionDoc.onlinePrice || 0,
       quantity,
       sold: false,
       source: 'auction',
-      images: auctionDoc.bannerImage ? [auctionDoc.bannerImage] : [],
+      images: auctionDoc.bannerImage
+        ? [auctionDoc.bannerImage]
+        : [],
     })
 
     auctionDoc.items = [newProduct._id]
@@ -177,21 +196,7 @@ export async function getServerSideProps({ params }) {
     pDocs = [newProduct]
   }
 
-  // 🧮 Extra goats from farmer-uploaded lots
-  // (we identify them by farmerPhone or farmerUploadToken fields)
-  const farmerLotsTotal = (pDocs || []).reduce((sum, p) => {
-    const isFarmerLot =
-      p.farmerPhone ||
-      p.farmerUploadToken ||
-      p.fromFarmerUpload
-    if (!isFarmerLot) return sum
-    return sum + Number(p.quantity || 0)
-  }, 0)
-
-  const baseTotal = Number(auctionDoc.totalGoatsSupplied || 0)
-  const totalAvailable = baseTotal + farmerLotsTotal
-
-  const products = (pDocs || []).map((p) => ({
+  const products = (pDocs || []).map(p => ({
     _id: p._id.toString(),
     name: p.name || p.title || 'Goat lot',
     price: p.price ?? 0,
@@ -200,6 +205,12 @@ export async function getServerSideProps({ params }) {
     shortDescription: p.description
       ? String(p.description).slice(0, 120)
       : '',
+    // flag farmer-uploaded lots so we can count them separately
+    isFarmerLot: !!(
+      p.farmerPhone ||
+      p.farmerUploadToken ||
+      p.source === 'auction-farmer'
+    ),
   }))
 
   const a = auctionDoc
@@ -213,9 +224,7 @@ export async function getServerSideProps({ params }) {
         location: a.location || '',
         startTime: a.startTime?.toISOString?.() ?? null,
         endTime: a.endTime?.toISOString?.() ?? null,
-        totalGoatsSupplied: baseTotal,
-        farmerLotsTotal,
-        totalAvailable,
+        totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
       },
       products,
     },
