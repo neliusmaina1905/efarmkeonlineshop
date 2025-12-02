@@ -6,7 +6,7 @@ import Auction from '../../models/Auction'
 import Product from '../../models/Product'
 import mongoose from 'mongoose'
 
-export default function AuctionDetail({ auction, products }) {
+export default function AuctionDetail({ auction, products, photos }) {
   if (!auction) {
     return (
       <main className="container py-5">
@@ -15,45 +15,18 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
-  // how many goats came in via farmer upload lots
-  const farmerOnlineLots = products.reduce(
-    (sum, p) =>
-      p.isFarmerLot ? sum + Number(p.quantity || 0) : sum,
-    0
-  )
-
-  // if we have a field total, use it + farmer online lots
-  // otherwise just sum all products as before
-  let totalAvailable
-  if (
-    typeof auction.totalGoatsSupplied === 'number' &&
-    auction.totalGoatsSupplied > 0
-  ) {
-    totalAvailable =
-      Number(auction.totalGoatsSupplied || 0) +
-      farmerOnlineLots
-  } else {
-    totalAvailable = products.reduce(
-      (sum, p) => sum + Number(p.quantity || 0),
-      0
-    )
-  }
+  // Total goats now come ONLY from the auction record
+  const totalAvailable = auction.totalGoatsSupplied ?? 0
 
   return (
     <>
       <Head>
         <title>{auction.title} • EfarmerKE Auctions</title>
-        <meta
-          name="viewport"
-          content="width=device-width, initial-scale=1"
-        />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <main className="container py-4">
-        <Link
-          href="/auctions"
-          className="btn btn-outline-primary mb-3"
-        >
+        <Link href="/auctions" className="btn btn-outline-primary mb-3">
           ← Back to Auctions
         </Link>
 
@@ -77,20 +50,17 @@ export default function AuctionDetail({ auction, products }) {
         )}
 
         <p className="h5 mt-3 mb-4">
-          <strong>Total available goats:</strong>{' '}
-          {totalAvailable}
+          <strong>Total available goats:</strong> {totalAvailable}
         </p>
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
 
+        {/* Online sale lots (admin/sub-admin) */}
         {products.length === 0 ? (
-          <p>
-            No specific sale lots have been published for this
-            auction yet.
-          </p>
+          <p>No specific sale lots have been published for this auction yet.</p>
         ) : (
           <div className="row">
-            {products.map(p => (
+            {products.map((p) => (
               <div key={p._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
                   {p.images?.[0] && (
@@ -99,7 +69,7 @@ export default function AuctionDetail({ auction, products }) {
                       className="card-img-top"
                       alt={p.name}
                       style={{ objectFit: 'cover', height: 220 }}
-                      onError={e => {
+                      onError={(e) => {
                         e.currentTarget.style.display = 'none'
                       }}
                     />
@@ -111,9 +81,7 @@ export default function AuctionDetail({ auction, products }) {
                       KSH {Number(p.price ?? 0).toLocaleString()}
                       <br />
                       <strong>In stock:</strong>{' '}
-                      {Number.isFinite(p.quantity)
-                        ? p.quantity
-                        : '—'}
+                      {Number.isFinite(p.quantity) ? p.quantity : '—'}
                     </p>
                     {p.shortDescription && (
                       <p className="small text-muted flex-grow-1">
@@ -134,6 +102,32 @@ export default function AuctionDetail({ auction, products }) {
             ))}
           </div>
         )}
+
+        {/* Farmer photo gallery – images only */}
+        {photos.length > 0 && (
+          <>
+            <h5 className="mt-4 mb-3">Farmer Photos</h5>
+            <div className="row">
+              {photos.map((ph) => (
+                <div key={ph._id} className="col-md-3 col-sm-4 col-6 mb-3">
+                  <div className="card h-100">
+                    {ph.image && (
+                      <img
+                        src={ph.image}
+                        alt="Auction goat"
+                        className="card-img-top"
+                        style={{ objectFit: 'cover', height: 180 }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </main>
     </>
   )
@@ -143,16 +137,13 @@ export default function AuctionDetail({ auction, products }) {
 export async function getServerSideProps({ params }) {
   await dbConnect()
 
-  // Get a live (non-lean) doc so we can modify it if needed
   const auctionDoc = await Auction.findById(params.id)
   if (!auctionDoc) return { notFound: true }
 
-  // Build product IDs from auction.items (strings or ObjectIds)
-  const ids = Array.isArray(auctionDoc.items)
-    ? auctionDoc.items
-    : []
+  // build product IDs from admin-defined items only
+  const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
   const objectIds = ids
-    .map(x => {
+    .map((x) => {
       try {
         return new mongoose.Types.ObjectId(x)
       } catch {
@@ -165,12 +156,11 @@ export async function getServerSideProps({ params }) {
     ? await Product.find({
         _id: { $in: objectIds },
         sold: { $ne: true },
+        photoOnly: { $ne: true },   // ignore farmer photo records
       })
     : []
 
-  // 🔧 AUTO-REPAIR:
-  // If the auction claims to have goats but there are no valid
-  // product docs attached, create a single online lot and attach it.
+  // auto-repair logic (unchanged)
   if (
     (!pDocs || pDocs.length === 0) &&
     Number(auctionDoc.totalGoatsSupplied || 0) > 0
@@ -180,14 +170,12 @@ export async function getServerSideProps({ params }) {
     const newProduct = await Product.create({
       name: auctionDoc.title || 'Auction Goats',
       description: auctionDoc.description || '',
-      price:
-        auctionDoc.basePrice || auctionDoc.onlinePrice || 0,
+      price: auctionDoc.basePrice || auctionDoc.onlinePrice || 0,
       quantity,
       sold: false,
       source: 'auction',
-      images: auctionDoc.bannerImage
-        ? [auctionDoc.bannerImage]
-        : [],
+      images: auctionDoc.bannerImage ? [auctionDoc.bannerImage] : [],
+      photoOnly: false,
     })
 
     auctionDoc.items = [newProduct._id]
@@ -196,7 +184,7 @@ export async function getServerSideProps({ params }) {
     pDocs = [newProduct]
   }
 
-  const products = (pDocs || []).map(p => ({
+  const products = (pDocs || []).map((p) => ({
     _id: p._id.toString(),
     name: p.name || p.title || 'Goat lot',
     price: p.price ?? 0,
@@ -205,13 +193,22 @@ export async function getServerSideProps({ params }) {
     shortDescription: p.description
       ? String(p.description).slice(0, 120)
       : '',
-    // flag farmer-uploaded lots so we can count them separately
-    isFarmerLot: !!(
-      p.farmerPhone ||
-      p.farmerUploadToken ||
-      p.source === 'auction-farmer'
-    ),
   }))
+
+  // farmer photo-only uploads linked to this auction
+  const photoDocs = await Product.find({
+    auction: auctionDoc._id,
+    photoOnly: true,
+  })
+    .select('images')
+    .lean()
+
+  const photos = (photoDocs || [])
+    .map((p) => ({
+      _id: p._id.toString(),
+      image: Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : '',
+    }))
+    .filter((p) => p.image)
 
   const a = auctionDoc
 
@@ -227,6 +224,7 @@ export async function getServerSideProps({ params }) {
         totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
       },
       products,
+      photos,
     },
   }
 }
