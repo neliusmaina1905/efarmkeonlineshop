@@ -90,18 +90,16 @@ export default async function handler(req, res) {
 
     // --- Mode: verify phone only ---
     if (mode === 'verify') {
-      // you can return extra info if you like
       return res.status(200).json({
         ok: true,
         message: 'Phone verified.',
-        // example extras for UI:
         farmerName: link.farmerName || '',
         registeredGoats: link.registeredGoats || null,
         uploadedGoats: link.uploadedGoats || null,
       })
     }
 
-    // --- Mode: createPhoto (attach to main product) ---
+    // --- Mode: createPhoto (store as pending for admin review) ---
     if (mode === 'createPhoto') {
       if (!imageUrl || typeof imageUrl !== 'string') {
         return res
@@ -109,19 +107,17 @@ export default async function handler(req, res) {
           .json({ error: 'Image URL is required.' })
       }
 
-      // 1) Find the "main" auction product (online lot)
+      // 1) Find / create the main auction product (same as before)
       let mainProduct = null
 
-      // Prefer a product already linked via auction.items
       if (Array.isArray(auction.items) && auction.items.length > 0) {
         mainProduct = await Product.findOne({
           _id: { $in: auction.items },
           auction: auction._id,
           source: 'auction',
-        }).sort({ quantity: -1 }) // the one with biggest stock
+        }).sort({ quantity: -1 })
       }
 
-      // Fallback: find by auction reference alone
       if (!mainProduct) {
         mainProduct = await Product.findOne({
           auction: auction._id,
@@ -129,7 +125,6 @@ export default async function handler(req, res) {
         }).sort({ quantity: -1 })
       }
 
-      // If still none, create a single online-lot product now
       if (!mainProduct) {
         mainProduct = await Product.create({
           name: auction.title || 'Auction Lot',
@@ -148,23 +143,24 @@ export default async function handler(req, res) {
         )
       }
 
-      // 2) Attach image to product
-      mainProduct.images = mainProduct.images || []
-      mainProduct.images.push(imageUrl)
-
-      // optional: log who uploaded
+      // 2) Store as a *pending* farmer upload (do NOT add to images[])
       mainProduct.farmerUploads = mainProduct.farmerUploads || []
       mainProduct.farmerUploads.push({
         imageUrl,
         phone: normalized,
         uploadedAt: new Date(),
+        approved: false,
       })
 
       await mainProduct.save()
 
+      const lastUpload =
+        mainProduct.farmerUploads[mainProduct.farmerUploads.length - 1]
+
       return res.status(201).json({
         ok: true,
         productId: mainProduct._id.toString(),
+        uploadId: lastUpload?._id?.toString() || null,
       })
     }
 
