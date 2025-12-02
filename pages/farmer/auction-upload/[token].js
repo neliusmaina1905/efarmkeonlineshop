@@ -22,7 +22,7 @@ export default function FarmerAuctionUploadPage() {
   const [verifyBusy, setVerifyBusy] = useState(false)
   const [verifyError, setVerifyError] = useState('')
 
-  // optional display-only info
+  // optional display info
   const [farmerName, setFarmerName] = useState('')
   const [registeredCount, setRegisteredCount] = useState(null)
   const [uploadedCount, setUploadedCount] = useState(null)
@@ -46,9 +46,7 @@ export default function FarmerAuctionUploadPage() {
           `/api/farmer-upload/${encodeURIComponent(token)}`
         )
         const data = await res.json()
-        if (!res.ok) {
-          throw new Error(data.error || 'Invalid or expired link')
-        }
+        if (!res.ok) throw new Error(data.error || 'Invalid or expired link')
         setAuctionInfo(data)
       } catch (err) {
         console.error(err)
@@ -84,14 +82,11 @@ export default function FarmerAuctionUploadPage() {
         }
       )
       const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || 'Phone not recognized for this link.')
-      }
+      if (!res.ok) throw new Error(data.error || 'Phone not recognized.')
 
       setPhoneVerified(true)
       setNormalizedPhone(clean)
 
-      // optional extra info if backend sends it
       const nameFromServer =
         data.farmerName || data.farmer || data.name || ''
       setFarmerName(nameFromServer)
@@ -135,7 +130,7 @@ export default function FarmerAuctionUploadPage() {
     setPreview(f ? URL.createObjectURL(f) : '')
   }
 
-  const handleCreateLot = async (e) => {
+  const handleCreatePhoto = async (e) => {
     e.preventDefault()
     setSubmitError('')
     setSubmitSuccess('')
@@ -169,26 +164,24 @@ export default function FarmerAuctionUploadPage() {
       }
       const imageUrl = uploadJson.url
 
-      // 2) Tell backend to register this photo against the auction
+      // 2) Tell the farmer-upload API to attach this image
       const res = await fetch(
         `/api/farmer-upload/${encodeURIComponent(token)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            mode: 'createLot',
+            mode: 'createPhoto',
             phone: normalizedPhone,
             imageUrl,
           }),
         }
       )
       const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not save goat photo.')
-      }
+      if (!res.ok) throw new Error(data.error || 'Could not save photo.')
 
       setSubmitSuccess(
-        'Goat photo uploaded successfully! It will be reviewed by the market admin.'
+        'Photo uploaded successfully! It will appear on the online auction listing after review.'
       )
       setFile(null)
       setPreview('')
@@ -203,7 +196,7 @@ export default function FarmerAuctionUploadPage() {
     }
   }
 
-  // ------------- UI --------------
+  // --------- UI ----------
 
   if (loading) {
     return (
@@ -268,8 +261,8 @@ export default function FarmerAuctionUploadPage() {
 
         {expired && (
           <div className="alert alert-warning">
-            This upload link is no longer active. Please contact the
-            auction organizer.
+            This upload link is no longer active. Please contact the auction
+            organizer.
           </div>
         )}
 
@@ -280,24 +273,20 @@ export default function FarmerAuctionUploadPage() {
               <ul className="mb-0">
                 <li>
                   <strong>
-                    Upload a clear photo of <u>one goat only</u> per
-                    lot.
+                    Upload a clear photo of <u>one goat only</u> per upload.
                   </strong>
                 </li>
                 <li>Do NOT upload photos of groups of goats.</li>
-                <li>
-                  You can repeat the form to add several goats, one
-                  by one.
-                </li>
+                <li>You can repeat the form to add several goats, one by one.</li>
               </ul>
             </div>
 
-            {/* Phone verification */}
+            {/* Step 1: Verify phone */}
             <section className="mb-4">
               <h5>Step 1: Verify Your Phone Number</h5>
               <p className="text-muted">
-                Enter the phone number that the auction organizer used
-                when sending this link.
+                Enter the phone number that the auction organizer used when
+                sending this link.
               </p>
               <form className="row g-2" onSubmit={handleVerifyPhone}>
                 <div className="col-sm-8">
@@ -361,28 +350,25 @@ export default function FarmerAuctionUploadPage() {
                     </>
                   )}
                   <p className="small text-muted mt-1 mb-0">
-                    Goat numbers are managed by the field/sub-admin
-                    team. Uploading photos here does not change the
-                    official count for the auction.
+                    Goat numbers are managed by the field/sub-admin team.
+                    Uploading photos here does not change the official count.
                   </p>
                 </div>
               )}
             </section>
 
-            {/* Photo upload form */}
+            {/* Step 2: Photo only */}
             <section className="mb-5">
-              <h5>Step 2: Upload One Goat (One Photo)</h5>
+              <h5>Step 2: Upload One Goat Photo</h5>
               {!phoneVerified && (
                 <p className="text-danger">
                   Please verify your phone number first.
                 </p>
               )}
 
-              <form onSubmit={handleCreateLot}>
+              <form onSubmit={handleCreatePhoto}>
                 <div className="mb-3">
-                  <label className="form-label">
-                    Photo (ONE goat only)
-                  </label>
+                  <label className="form-label">Photo (ONE goat only)</label>
                   <input
                     type="file"
                     accept="image/*"
@@ -419,15 +405,14 @@ export default function FarmerAuctionUploadPage() {
                   className="btn btn-success"
                   disabled={!phoneVerified || submitBusy}
                 >
-                  {submitBusy ? 'Uploading…' : 'Submit Goat Photo'}
+                  {submitBusy ? 'Uploading…' : 'Submit Photo'}
                 </button>
               </form>
 
               <p className="mt-3 small text-muted">
-                After review by the market admin, approved photos will
-                appear in the online auction for buyers to see. The
-                official goat counts are managed separately by the
-                field/sub-admin team.
+                After review by the market admin, photos will be attached to the
+                online auction listing so buyers can see them on the View &amp;
+                Buy page. The total number of goats is managed separately.
               </p>
             </section>
           </>
