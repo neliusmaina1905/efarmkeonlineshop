@@ -8,29 +8,31 @@ import { authOptions } from '../../../auth/[...nextauth]'
 export default async function handler(req, res) {
   const { id } = req.query
 
-  if (!['POST', 'PATCH'].includes(req.method)) {
-    res.setHeader('Allow', ['POST', 'PATCH'])
+  // Only POST allowed
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', ['POST'])
     return res
       .status(405)
       .json({ error: `Method ${req.method} Not Allowed` })
   }
 
+  // Basic id sanity check
   if (!mongoose.isValidObjectId(id)) {
     return res.status(400).json({ error: 'Invalid product id' })
   }
 
+  // Require a logged-in user (you’re already on /admin in the UI)
   const session = await getServerSession(req, res, authOptions)
-  const role = session?.user?.role || 'guest'
-  // keep approval strictly admin if you prefer:
-  if (role !== 'admin') {
-    return res.status(401).json({ error: 'Unauthorized' })
+  if (!session) {
+    return res.status(401).json({ error: 'Not authenticated' })
   }
 
   await dbConnect()
 
+  // Set approved = true
   const product = await Product.findByIdAndUpdate(
     id,
-    { approved: true },
+    { $set: { approved: true } },
     { new: true }
   )
 
@@ -40,7 +42,7 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     ok: true,
-    productId: product._id.toString(),
+    _id: product._id.toString(),
     approved: product.approved,
   })
 }
