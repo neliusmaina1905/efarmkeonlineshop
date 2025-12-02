@@ -7,21 +7,23 @@ const ProductSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     price:       { type: Number, required: true },
 
-    // stock count
+    // Stock count (for auction lots this is usually 1 or a group size)
     quantity:    { type: Number, required: true, default: 0 },
 
-    // 🔹 NOT required any more, give a safe default so auction lots pass validation
+    // Optional goat metadata – used mainly for auction lots.
+    // Not required so old products / catalog items still validate.
     gender: {
       type: String,
       enum: ['Buck', 'Doe', 'Mixed'],
-      default: 'Mixed',
+      default: 'Mixed',       // safe default for generic lots
+      required: false,
     },
 
-    // 🔹 Also not required; use a generic default
     ageRange: {
       type: String,
       enum: ['1-6 months', '7-12 months', '13-24 months', '25+ months'],
-      default: '13-24 months',
+      default: '13-24 months', // generic mid-range default
+      required: false,
     },
 
     images: { type: [String], default: [] }, // array of image URLs
@@ -35,7 +37,7 @@ const ProductSchema = new mongoose.Schema(
       index: true,
     },
 
-    // 🔹 Link to an auction (so lots belong to an auction)
+    // Auction this lot belongs to (null for normal products)
     auction: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Auction',
@@ -43,23 +45,24 @@ const ProductSchema = new mongoose.Schema(
       index: true,
     },
 
-    // 🔹 Admin approval flag (farmer lots start as false)
+    // Admin approval flag (farmer lots start as false)
     approved: {
       type: Boolean,
-      default: true, // normal products visible by default
+      default: true, // normal catalog products visible by default
       index: true,
     },
 
     reservedUntil: { type: Date, default: null },
     sold:          { type: Boolean, default: false },
 
-    // farmer details captured at the auction
+    // Farmer details captured when goats are registered / uploaded
     farmer: {
-      name:          { type: String },   // farmer full name
-      phone:         { type: String },   // M-Pesa phone
+      name:          { type: String },
+      phone:         { type: String },
       constituency:  { type: String },
       ward:          { type: String },
-      goatsSupplied: { type: Number },   // often same as quantity
+      // informational only; sub-admin controls official counts
+      goatsSupplied: { type: Number },
     },
 
     // which user (admin / sub-admin) created this product
