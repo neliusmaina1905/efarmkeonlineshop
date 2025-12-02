@@ -3,7 +3,6 @@ import Head from 'next/head'
 import Link from 'next/link'
 import dbConnect from '../../lib/mongodb'
 import Auction from '../../models/Auction'
-import Product from '../../models/Product'
 
 export default function AuctionList({ auctions }) {
   return (
@@ -39,7 +38,7 @@ export default function AuctionList({ auctions }) {
                       : 'TBA'}
                     <br />
                     <strong>Available goats:</strong>{' '}
-                    {a.availableGoats ?? 0}
+                    {a.totalGoatsSupplied ?? 0}
                   </p>
 
                   <div className="mt-auto">
@@ -60,69 +59,27 @@ export default function AuctionList({ auctions }) {
   )
 }
 
-// ✅ Server-side on every request
+// ✅ Server-side every request (no stale cache)
 export async function getServerSideProps() {
   await dbConnect()
   const now = new Date()
 
-  // 1) Fetch upcoming / running auctions
-  const auctionDocs = await Auction.find({
+  // Only show published + upcoming / running auctions
+  const docs = await Auction.find({
     isPublished: { $ne: false },
     $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
   })
-    .select('_id title location startTime totalGoatsSupplied')
+    .select('title location startTime totalGoatsSupplied') // <— only needed fields
     .sort({ startTime: 1 })
     .lean()
 
-  const auctionIds = auctionDocs.map((a) => a._id)
-
-  // 2) For those auctions, sum quantities of UNSOLD auction products
-  let qtyByAuction = {}
-  if (auctionIds.length > 0) {
-    const groups = await Product.aggregate([
-      {
-        $match: {
-          auction: { $in: auctionIds },
-          source: 'auction',
-          sold: { $ne: true },
-        },
-      },
-      {
-        $group: {
-          _id: '$auction',
-          totalQty: {
-            $sum: {
-              $ifNull: ['$quantity', 0],
-            },
-          },
-        },
-      },
-    ])
-
-    qtyByAuction = groups.reduce((acc, g) => {
-      acc[String(g._id)] = g.totalQty
-      return acc
-    }, {})
-  }
-
-  // 3) Build props – prefer product-based count, fall back to totalGoatsSupplied
-  const auctions = auctionDocs.map((a) => {
-    const id = a._id.toString()
-    const fromProducts = qtyByAuction[id] ?? 0
-    const fromField = a.totalGoatsSupplied ?? 0
-
-    const availableGoats =
-      fromProducts > 0 ? fromProducts : fromField
-
-    return {
-      _id: id,
-      title: a.title ?? '',
-      location: a.location ?? '',
-      startTime: a.startTime?.toISOString?.() ?? null,
-      totalGoatsSupplied: fromField,
-      availableGoats,
-    }
-  })
+  const auctions = docs.map((a) => ({
+    _id: a._id.toString(),
+    title: a.title ?? '',
+    location: a.location ?? '',
+    startTime: a.startTime?.toISOString?.() ?? null,
+    totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
+  }))
 
   return { props: { auctions } }
 }
