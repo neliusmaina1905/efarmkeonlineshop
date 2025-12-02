@@ -65,12 +65,12 @@ export async function getServerSideProps() {
   await dbConnect()
   const now = new Date()
 
-  // 1) Get all published + upcoming / running auctions
+  // 1) Get all published + upcoming / running auctions (including items)
   const docs = await Auction.find({
     isPublished: { $ne: false },
     $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
   })
-    .select('title location startTime') // no more totalGoatsSupplied
+    .select('title location startTime items')
     .sort({ startTime: 1 })
     .lean()
 
@@ -78,49 +78,57 @@ export async function getServerSideProps() {
     return { props: { auctions: [] } }
   }
 
-  const auctionIds = docs.map((a) => a._id)
+  // 2) Build a mapping productId -> auctionId from auction.items
+  const productIdToAuctionId = new Map()
+  const productIds = []
 
-  // 2) Sum quantity from all active auction products
-  //    Source of truth = sum of Product.quantity for each auction
-  const quantityTotals = await Product.aggregate([
-    {
-      $match: {
-        auction: { $in: auctionIds },
-        source: 'auction',
-        sold: { $ne: true },
-      },
-    },
-    {
-      $group: {
-        _id: '$auction',
-        total: {
-          $sum: {
-            $cond: [
-              { $ifNull: ['$quantity', false] }, // if quantity present, use it
-              '$quantity',
-              1, // fallback: treat as 1 goat
-            ],
-          },
-        },
-      },
-    },
-  ])
+  for (const a of docs) {
+    const aIdStr = a._id.toString()
+    const itemIds = Array.isArray(a.items) ? a.items : []
+    for (const pid of itemIds) {
+      const pidStr = pid.toString()
+      productIds.push(pidStr)
+      productIdToAuctionId.set(pidStr, aIdStr)
+    }
+  }
 
-  // Map auctionId -> total quantity
-  const totalsMap = new Map(
-    quantityTotals.map((q) => [q._id.toString(), q.total])
-  )
+  // 3) Load those products and sum quantities per auction
+  const totalsMap = new Map()
 
-  // 3) Build props – use aggregated totals only
+  if (productIds.length) {
+    const products = await Product.find({
+      _id: { $in: productIds },
+      sold: { $ne: true },
+    })
+      .select('quantity')
+      .lean()
+
+    for (const p of products) {
+      const pidStr = p._id.toString()
+      const auctionId = productIdToAuctionId.get(pidStr)
+      if (!auctionId) continue
+
+      const q =
+        typeof p.quantity === 'number' && Number.isFinite(p.quantity)
+          ? p.quantity
+          : 1
+
+      const prev = totalsMap.get(auctionId) || 0
+      totalsMap.set(auctionId, prev + q)
+    }
+  }
+
+  // 4) Build props array
   const auctions = docs.map((a) => {
-    const total = totalsMap.get(a._id.toString()) ?? 0
+    const aIdStr = a._id.toString()
+    const totalAvailableGoats = totalsMap.get(aIdStr) || 0
 
     return {
-      _id: a._id.toString(),
+      _id: aIdStr,
       title: a.title ?? '',
       location: a.location ?? '',
       startTime: a.startTime?.toISOString?.() ?? null,
-      totalAvailableGoats: total,
+      totalAvailableGoats,
     }
   })
 
