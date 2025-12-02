@@ -15,21 +15,31 @@ export default function AuctionDetail({ auction, products }) {
     )
   }
 
-  // Always compute from live products.
-  const totalAvailable = products.reduce(
+  // Prefer the combined total sent from the server.
+  // Fall back to summing visible products if for some reason it is missing.
+  const fallbackFromProducts = products.reduce(
     (sum, p) => sum + Number(p.quantity || 0),
     0
   )
+  const totalAvailable = Number.isFinite(auction.totalAvailable)
+    ? auction.totalAvailable
+    : fallbackFromProducts
 
   return (
     <>
       <Head>
         <title>{auction.title} • EfarmerKE Auctions</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1"
+        />
       </Head>
 
       <main className="container py-4">
-        <Link href="/auctions" className="btn btn-outline-primary mb-3">
+        <Link
+          href="/auctions"
+          className="btn btn-outline-primary mb-3"
+        >
           ← Back to Auctions
         </Link>
 
@@ -151,7 +161,10 @@ export async function getServerSideProps({ params }) {
     const newProduct = await Product.create({
       name: auctionDoc.title || 'Auction Goats',
       description: auctionDoc.description || '',
-      price: auctionDoc.basePrice || auctionDoc.onlinePrice || 0, // if you have such fields
+      price:
+        auctionDoc.basePrice ||
+        auctionDoc.onlinePrice ||
+        0, // if you have such fields
       quantity,
       sold: false,
       source: 'auction',
@@ -163,6 +176,20 @@ export async function getServerSideProps({ params }) {
 
     pDocs = [newProduct]
   }
+
+  // 🧮 Extra goats from farmer-uploaded lots
+  // (we identify them by farmerPhone or farmerUploadToken fields)
+  const farmerLotsTotal = (pDocs || []).reduce((sum, p) => {
+    const isFarmerLot =
+      p.farmerPhone ||
+      p.farmerUploadToken ||
+      p.fromFarmerUpload
+    if (!isFarmerLot) return sum
+    return sum + Number(p.quantity || 0)
+  }, 0)
+
+  const baseTotal = Number(auctionDoc.totalGoatsSupplied || 0)
+  const totalAvailable = baseTotal + farmerLotsTotal
 
   const products = (pDocs || []).map((p) => ({
     _id: p._id.toString(),
@@ -186,7 +213,9 @@ export async function getServerSideProps({ params }) {
         location: a.location || '',
         startTime: a.startTime?.toISOString?.() ?? null,
         endTime: a.endTime?.toISOString?.() ?? null,
-        totalGoatsSupplied: a.totalGoatsSupplied ?? 0,
+        totalGoatsSupplied: baseTotal,
+        farmerLotsTotal,
+        totalAvailable,
       },
       products,
     },
