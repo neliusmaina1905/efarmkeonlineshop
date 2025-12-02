@@ -1,21 +1,56 @@
 // models/Auction.js
 import mongoose from 'mongoose'
 
+const RevenuePortionSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      enum: ['percent', 'flat'],
+      default: 'percent',
+    },
+    value: {
+      type: Number,
+      default: 0,
+    },
+  },
+  { _id: false }
+)
+
+const RevenueConfigSchema = new mongoose.Schema(
+  {
+    county: {
+      type: RevenuePortionSchema,
+      default: () => ({
+        type: 'percent',
+        value: 11, // 11% to county
+      }),
+    },
+    platform: {
+      type: RevenuePortionSchema,
+      default: () => ({
+        type: 'percent',
+        value: 4, // 4% to website
+      }),
+    },
+  },
+  { _id: false }
+)
+
 const FarmerSubSchema = new mongoose.Schema(
   {
-    name:          { type: String, required: true, trim: true },
-    phone:         { type: String, required: true, trim: true },
-    constituency:  { type: String, default: '', trim: true },
-    ward:          { type: String, default: '', trim: true },
+    name: { type: String, required: true, trim: true },
+    phone: { type: String, required: true, trim: true },
+    constituency: { type: String, default: '', trim: true },
+    ward: { type: String, default: '', trim: true },
     goatsSupplied: { type: Number, required: true, min: 1 },
 
     // optional price per goat (used by sub-admin form / lot price)
-    pricePerGoat:  { type: Number },
+    pricePerGoat: { type: Number },
 
     // base64 PNG string captured from the signature canvas
-    signature:     { type: String, default: '' },
+    signature: { type: String, default: '' },
 
-    createdAt:     { type: Date, default: Date.now },
+    createdAt: { type: Date, default: Date.now },
   },
   { _id: false }
 )
@@ -48,26 +83,14 @@ const FarmerUploadLinkSchema = new mongoose.Schema(
 
 const AuctionSchema = new mongoose.Schema(
   {
-    title:       { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
-    location:    { type: String, default: '' },
+    location: { type: String, default: '' },
 
-    startTime:   { type: Date, required: true },
-    endTime:     { type: Date, required: true },
+    startTime: { type: Date, required: true },
+    endTime: { type: Date, required: true },
 
     reservePrice: { type: Number, default: 0 },
-
-    // 💰 Revenue sharing config (county + platform)
-    revenueConfig: {
-      countyPercent: {
-        type: Number,
-        default: 11,   // 11% of sale price goes to county
-      },
-      platformPercent: {
-        type: Number,
-        default: 4,    // 4% of sale price goes to website/platform
-      },
-    },
 
     items: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
@@ -79,9 +102,18 @@ const AuctionSchema = new mongoose.Schema(
     // per-auction farmer upload links
     farmerUploadLinks: { type: [FarmerUploadLinkSchema], default: [] },
 
+    // ✅ NEW: revenue split config (county + platform)
+    revenueConfig: {
+      type: RevenueConfigSchema,
+      default: () => ({
+        county: { type: 'percent', value: 11 },
+        platform: { type: 'percent', value: 4 },
+      }),
+    },
+
     isActive: { type: Boolean, default: true },
 
-    externalLink:      { type: String, default: '', trim: true },
+    externalLink: { type: String, default: '', trim: true },
     externalLinkLabel: { type: String, default: '', trim: true },
   },
   { timestamps: true }
