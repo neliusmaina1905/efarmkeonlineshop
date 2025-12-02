@@ -3,72 +3,23 @@ import mongoose from 'mongoose'
 
 const FarmerUploadSchema = new mongoose.Schema(
   {
-    imageUrl: { type: String, required: true },
-    phone: { type: String },
+    imageUrl:   { type: String, required: true },
+    phone:      { type: String },
     uploadedAt: { type: Date, default: Date.now },
-  },
-  { _id: false }
-)
+    approved:   { type: Boolean, default: false },
+  }
+) // keep default _id so we can reference this upload later
 
 const ProductSchema = new mongoose.Schema(
   {
-    name:        { type: String, required: true },
-    description: { type: String, default: '' },
-    price:       { type: Number, required: true },
-    quantity:    { type: Number, required: true, default: 0 },
-
-    gender: {
-      type: String,
-      enum: ['Buck', 'Doe', 'Mixed'],
-      default: 'Mixed',
-    },
-    ageRange: {
-      type: String,
-      enum: ['1-6 months', '7-12 months', '13-24 months', '25+ months'],
-      default: '13-24 months',
-    },
+    // ...existing fields...
 
     images: { type: [String], default: [] },
-    video:  { type: String, default: null },
 
-    source: {
-      type: String,
-      enum: ['catalog', 'auction'],
-      default: 'catalog',
-      index: true,
-    },
-
-    auction: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Auction',
-      default: null,
-      index: true,
-    },
-
-    approved: {
-      type: Boolean,
-      default: true,
-      index: true,
-    },
-
-    reservedUntil: { type: Date, default: null },
-    sold:          { type: Boolean, default: false },
-
-    farmer: {
-      name:          { type: String },
-      phone:         { type: String },
-      constituency:  { type: String },
-      ward:          { type: String },
-      goatsSupplied: { type: Number },
-    },
-
-    // NEW: log of extra photos from farmers
+    // NEW: farmer-submitted photos (pending until approved)
     farmerUploads: { type: [FarmerUploadSchema], default: [] },
 
-    createdBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-    },
+    // ...rest of schema...
   },
   { timestamps: true }
 )
