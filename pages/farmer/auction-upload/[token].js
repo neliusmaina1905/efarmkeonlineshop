@@ -22,16 +22,12 @@ export default function FarmerAuctionUploadPage() {
   const [verifyBusy, setVerifyBusy] = useState(false)
   const [verifyError, setVerifyError] = useState('')
 
-  // farmer registration info (for display only)
+  // optional display-only info
   const [farmerName, setFarmerName] = useState('')
-  const [registeredCount, setRegisteredCount] = useState(null) // goats recorded by sub-admin
-  const [uploadedCount, setUploadedCount] = useState(null)     // photos already uploaded
+  const [registeredCount, setRegisteredCount] = useState(null)
+  const [uploadedCount, setUploadedCount] = useState(null)
 
-  // lot form
-  const [price, setPrice] = useState('')
-  const [gender, setGender] = useState('')
-  const [ageRange, setAgeRange] = useState('')
-  const [description, setDescription] = useState('')
+  // photo upload
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [submitBusy, setSubmitBusy] = useState(false)
@@ -89,31 +85,26 @@ export default function FarmerAuctionUploadPage() {
       )
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(
-          data.error || 'Phone not recognized for this link.'
-        )
+        throw new Error(data.error || 'Phone not recognized for this link.')
       }
 
       setPhoneVerified(true)
       setNormalizedPhone(clean)
 
-      // Optional extra info from the API (display only)
+      // optional extra info if backend sends it
       const nameFromServer =
         data.farmerName || data.farmer || data.name || ''
       setFarmerName(nameFromServer)
 
       let maxFromServer = null
-      if (typeof data.allowedLots === 'number')
-        maxFromServer = data.allowedLots
-      else if (typeof data.totalGoats === 'number')
-        maxFromServer = data.totalGoats
+      if (typeof data.allowedLots === 'number') maxFromServer = data.allowedLots
+      else if (typeof data.totalGoats === 'number') maxFromServer = data.totalGoats
       else if (typeof data.registeredGoats === 'number')
         maxFromServer = data.registeredGoats
       setRegisteredCount(maxFromServer)
 
       let usedFromServer = null
-      if (typeof data.usedLots === 'number')
-        usedFromServer = data.usedLots
+      if (typeof data.usedLots === 'number') usedFromServer = data.usedLots
       else if (typeof data.uploadedLots === 'number')
         usedFromServer = data.uploadedLots
       else if (typeof data.uploadedGoats === 'number')
@@ -157,24 +148,6 @@ export default function FarmerAuctionUploadPage() {
       setSubmitError('Invalid upload link.')
       return
     }
-
-    // 🔴 NOTE: we do NOT restrict uploads based on registeredCount.
-    // The numeric counts for the auction are managed by sub-admin/admin,
-    // and photos do not affect the total goats.
-
-    const priceNum = Number(price)
-    if (!priceNum || priceNum <= 0) {
-      setSubmitError('Please enter a valid price.')
-      return
-    }
-    if (!gender || !['Buck', 'Doe'].includes(gender)) {
-      setSubmitError('Please select gender: Buck or Doe.')
-      return
-    }
-    if (!ageRange.trim()) {
-      setSubmitError('Please select the age range.')
-      return
-    }
     if (!file) {
       setSubmitError('Please choose a clear photo of ONE goat.')
       return
@@ -196,7 +169,7 @@ export default function FarmerAuctionUploadPage() {
       }
       const imageUrl = uploadJson.url
 
-      // 2) Create lot via farmer-upload endpoint
+      // 2) Tell backend to register this photo against the auction
       const res = await fetch(
         `/api/farmer-upload/${encodeURIComponent(token)}`,
         {
@@ -205,30 +178,20 @@ export default function FarmerAuctionUploadPage() {
           body: JSON.stringify({
             mode: 'createLot',
             phone: normalizedPhone,
-            price: priceNum,
-            gender,
-            ageRange,
-            description,
             imageUrl,
           }),
         }
       )
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Could not create lot.')
+        throw new Error(data.error || 'Could not save goat photo.')
       }
 
       setSubmitSuccess(
-        'Goat uploaded successfully! It will be reviewed by the market admin before going live.'
+        'Goat photo uploaded successfully! It will be reviewed by the market admin.'
       )
-      setPrice('')
-      setGender('')
-      setAgeRange('')
-      setDescription('')
       setFile(null)
       setPreview('')
-
-      // increment local uploaded count if we know it (for display only)
       setUploadedCount((prev) =>
         typeof prev === 'number' ? prev + 1 : prev
       )
@@ -279,10 +242,7 @@ export default function FarmerAuctionUploadPage() {
     <>
       <Head>
         <title>Auction Upload • eFarmerKE</title>
-        <meta
-          name="viewport"
-          content="width=device-width, initial-scale=1"
-        />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <div className="container py-4" style={{ maxWidth: 720 }}>
@@ -339,10 +299,7 @@ export default function FarmerAuctionUploadPage() {
                 Enter the phone number that the auction organizer used
                 when sending this link.
               </p>
-              <form
-                className="row g-2"
-                onSubmit={handleVerifyPhone}
-              >
+              <form className="row g-2" onSubmit={handleVerifyPhone}>
                 <div className="col-sm-8">
                   <input
                     type="tel"
@@ -412,9 +369,9 @@ export default function FarmerAuctionUploadPage() {
               )}
             </section>
 
-            {/* Lot upload form */}
+            {/* Photo upload form */}
             <section className="mb-5">
-              <h5>Step 2: Upload One Goat (One Lot)</h5>
+              <h5>Step 2: Upload One Goat (One Photo)</h5>
               {!phoneVerified && (
                 <p className="text-danger">
                   Please verify your phone number first.
@@ -422,63 +379,6 @@ export default function FarmerAuctionUploadPage() {
               )}
 
               <form onSubmit={handleCreateLot}>
-                <div className="mb-3">
-                  <label className="form-label">
-                    Price (KSh)
-                  </label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    disabled={!phoneVerified || submitBusy}
-                  />
-                </div>
-
-                <div className="mb-3">
-                  <label className="form-label">Gender</label>
-                  <select
-                    className="form-select"
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value)}
-                    disabled={!phoneVerified || submitBusy}
-                  >
-                    <option value="">-- Select --</option>
-                    <option value="Buck">Buck</option>
-                    <option value="Doe">Doe</option>
-                  </select>
-                </div>
-
-                <div className="mb-3">
-                  <label className="form-label">Age Range</label>
-                  <select
-                    className="form-select"
-                    value={ageRange}
-                    onChange={(e) => setAgeRange(e.target.value)}
-                    disabled={!phoneVerified || submitBusy}
-                  >
-                    <option value="">-- Select age range --</option>
-                    <option value="1-6 months">1-6 months</option>
-                    <option value="7-12 months">7-12 months</option>
-                    <option value="13-24 months">13-24 months</option>
-                    <option value="25+ months">25+ months</option>
-                  </select>
-                </div>
-
-                <div className="mb-3">
-                  <label className="form-label">
-                    Description (optional)
-                  </label>
-                  <textarea
-                    className="form-control"
-                    rows={3}
-                    placeholder="Any extra details about this goat."
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    disabled={!phoneVerified || submitBusy}
-                  />
-                </div>
-
                 <div className="mb-3">
                   <label className="form-label">
                     Photo (ONE goat only)
@@ -519,15 +419,15 @@ export default function FarmerAuctionUploadPage() {
                   className="btn btn-success"
                   disabled={!phoneVerified || submitBusy}
                 >
-                  {submitBusy ? 'Uploading…' : 'Submit Goat Lot'}
+                  {submitBusy ? 'Uploading…' : 'Submit Goat Photo'}
                 </button>
               </form>
 
               <p className="mt-3 small text-muted">
-                After review by the market admin, approved goats will
-                appear in the online auction for buyers to view and
-                purchase. The total number of goats in the auction is
-                managed separately by the field/sub-admin team.
+                After review by the market admin, approved photos will
+                appear in the online auction for buyers to see. The
+                official goat counts are managed separately by the
+                field/sub-admin team.
               </p>
             </section>
           </>
