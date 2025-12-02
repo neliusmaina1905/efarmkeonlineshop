@@ -4,10 +4,11 @@ import { useState, useEffect } from 'react'
 import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
+import { computePerGoatSplit, computeLotSplit } from '../../../lib/revenue'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ✅ Pending farmer photos component (using farmerUploads entries)
+// ✅ Pending farmer lots component (unchanged logic except new data shape already done earlier)
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -18,14 +19,12 @@ function PendingFarmerLots({ auctionId }) {
     if (!auctionId) return
     setLoading(true)
     setError('')
-
     try {
       const res = await fetch(`/api/admin/auctions/${auctionId}/pending-lots`)
       const data = await res.json()
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load pending lots')
       }
-      // items = [{ _id, productId, imageUrl, phone, uploadedAt }]
       setItems(data.items || [])
     } catch (err) {
       console.error(err)
@@ -42,10 +41,9 @@ function PendingFarmerLots({ auctionId }) {
 
   const handleApprove = async (productId, uploadId) => {
     if (!productId || !uploadId) return
-    if (!confirm('Approve this farmer photo and show it on the product?')) {
+    if (!confirm('Approve this photo and attach it to the lot?')) {
       return
     }
-
     setApprovingId(uploadId)
     try {
       const res = await fetch('/api/admin/products/approve-photo', {
@@ -57,9 +55,8 @@ function PendingFarmerLots({ auctionId }) {
       if (!res.ok) {
         throw new Error(data.error || 'Approval failed')
       }
-
-      // Remove the approved upload from the local list
-      setItems((prev) => prev.filter((it) => it._id !== uploadId))
+      // remove from local list
+      setItems(prev => prev.filter(p => p._id !== uploadId))
     } catch (err) {
       console.error(err)
       alert(err.message)
@@ -72,8 +69,8 @@ function PendingFarmerLots({ auctionId }) {
     <section className="mt-4">
       <h4>Pending farmer photos</h4>
       <p className="text-muted">
-        These photos were uploaded by farmers via the auction link. Approving a
-        photo will attach it to the matching goat lot and show it to buyers.
+        These images were uploaded by farmers via the auction link and will be
+        attached to the corresponding lot after you approve them.
       </p>
 
       {loading && <p>Loading pending photos…</p>}
@@ -87,7 +84,7 @@ function PendingFarmerLots({ auctionId }) {
 
       {!loading && items.length > 0 && (
         <div className="row g-3">
-          {items.map((item) => (
+          {items.map(item => (
             <div className="col-md-4" key={item._id}>
               <div className="card h-100">
                 {item.imageUrl && (
@@ -96,16 +93,12 @@ function PendingFarmerLots({ auctionId }) {
                     className="card-img-top"
                     alt="Farmer goat"
                     style={{ objectFit: 'cover', maxHeight: 180 }}
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none'
-                    }}
                   />
                 )}
                 <div className="card-body">
-                  <p className="card-text mb-1">
-                    <strong>Farmer phone:</strong> {item.phone || '—'}
-                  </p>
                   <p className="card-text">
+                    <strong>Farmer phone:</strong> {item.phone || '—'}
+                    <br />
                     <small className="text-muted">
                       Uploaded:{' '}
                       {item.uploadedAt
@@ -155,12 +148,12 @@ export default function AdminAuctionDetail({ auction, products }) {
   // per-product busy when toggling archive
   const [busyId, setBusyId] = useState(null)
 
-  const onChange = (e) =>
-    setForm((f) => ({ ...f, [e.target.name]: e.target.value }))
-  const onImages = (e) => setImageFiles(Array.from(e.target.files || []))
-  const onVideo = (e) => setVideoFile(e.target.files?.[0] || null)
+  const onChange = e =>
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
+  const onImages = e => setImageFiles(Array.from(e.target.files || []))
+  const onVideo = e => setVideoFile(e.target.files?.[0] || null)
 
-  const uploadFile = async (file) => {
+  const uploadFile = async file => {
     const fd = new FormData()
     fd.append('file', file)
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -182,7 +175,19 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
   }
 
-  const handleSubmit = async (e) => {
+  // ✅ live preview of split for the current form (per goat + lot)
+  const priceNumber = Number(form.price || 0)
+  const quantityNumber = Number(form.quantity || 0)
+  const perGoatPreview = computePerGoatSplit(
+    priceNumber,
+    auction.revenueConfig
+  )
+  const lotPreview = computeLotSplit(
+    { price: priceNumber, quantity: quantityNumber || 0 },
+    auction
+  )
+
+  const handleSubmit = async e => {
     e.preventDefault()
     setBusy(true)
     setMsg(null)
@@ -215,8 +220,8 @@ export default function AdminAuctionDetail({ auction, products }) {
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Update failed')
 
-        setList((prev) =>
-          prev.map((p) => (p._id === editingId ? { ...p, ...data } : p))
+        setList(prev =>
+          prev.map(p => (p._id === editingId ? { ...p, ...data } : p))
         )
         setMsg('Goat updated.')
         resetForm()
@@ -235,7 +240,7 @@ export default function AdminAuctionDetail({ auction, products }) {
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to add goat')
-        setList((prev) => [data.product, ...prev])
+        setList(prev => [data.product, ...prev])
         setMsg('Goat created and added to this auction.')
         resetForm()
       }
@@ -246,7 +251,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     }
   }
 
-  const startEdit = (p) => {
+  const startEdit = p => {
     setEditingId(p._id)
     setForm({
       name: p.name || '',
@@ -260,9 +265,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
     setMsg(null)
     setErr(null)
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-    }
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   // Archive / Unarchive toggle
@@ -279,8 +282,8 @@ export default function AdminAuctionDetail({ auction, products }) {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to update')
-      setList((prev) =>
-        prev.map((p) => (p._id === prod._id ? { ...p, sold: data.sold } : p))
+      setList(prev =>
+        prev.map(p => (p._id === prod._id ? { ...p, sold: data.sold } : p))
       )
       setMsg(!prod.sold ? 'Goat archived.' : 'Goat unarchived.')
     } catch (e) {
@@ -290,7 +293,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async id => {
     if (!confirm('Permanently delete this goat from the auction?')) return
     setBusy(true)
     setErr(null)
@@ -303,7 +306,7 @@ export default function AdminAuctionDetail({ auction, products }) {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Delete failed')
-      setList((prev) => prev.filter((p) => p._id !== id))
+      setList(prev => prev.filter(p => p._id !== id))
       if (editingId === id) resetForm()
       setMsg('Goat deleted.')
     } catch (e) {
@@ -328,7 +331,9 @@ export default function AdminAuctionDetail({ auction, products }) {
         {/* Add/Edit goat form */}
         <section className="mt-3 mb-5">
           <h5 className="mb-3">
-            {editingId ? 'Edit Goat in this Auction' : 'Add a Goat to this Auction'}
+            {editingId
+              ? 'Edit Goat in this Auction'
+              : 'Add a Goat to this Auction'}
           </h5>
 
           <form
@@ -392,7 +397,7 @@ export default function AdminAuctionDetail({ auction, products }) {
                 className="form-select"
               >
                 <option value="">-- Select --</option>
-                {AGE_RANGES.map((r) => (
+                {AGE_RANGES.map(r => (
                   <option key={r} value={r}>
                     {r}
                   </option>
@@ -428,6 +433,40 @@ export default function AdminAuctionDetail({ auction, products }) {
                 className="form-control"
               />
             </div>
+
+            {/* ✅ Split preview */}
+            <div className="col-12">
+              <div className="alert alert-info small mb-0">
+                <strong>Per goat split preview</strong>
+                <br />
+                Gross: KSh{' '}
+                {perGoatPreview.gross.toLocaleString('en-KE')} &nbsp;|&nbsp;
+                Farmer: KSh{' '}
+                {perGoatPreview.farmerNet.toLocaleString('en-KE')} &nbsp;|&nbsp;
+                County (11%): KSh{' '}
+                {perGoatPreview.county.toLocaleString('en-KE')} &nbsp;|&nbsp;
+                Platform (4%): KSh{' '}
+                {perGoatPreview.platform.toLocaleString('en-KE')}
+                {quantityNumber > 0 && (
+                  <>
+                    <br />
+                    <strong>
+                      Lot totals for {quantityNumber} goat
+                      {quantityNumber > 1 ? 's' : ''}:
+                    </strong>{' '}
+                    Farmer: KSh{' '}
+                    {lotPreview.totals.farmerNet.toLocaleString('en-KE')}{' '}
+                    &nbsp;|&nbsp;
+                    County: KSh{' '}
+                    {lotPreview.totals.county.toLocaleString('en-KE')}{' '}
+                    &nbsp;|&nbsp;
+                    Platform: KSh{' '}
+                    {lotPreview.totals.platform.toLocaleString('en-KE')}
+                  </>
+                )}
+              </div>
+            </div>
+
             <div className="col-12">
               <button className="btn btn-primary me-2" disabled={busy}>
                 {busy
@@ -453,9 +492,12 @@ export default function AdminAuctionDetail({ auction, products }) {
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
         <ul className="list-group">
-          {list.map((p) => {
+          {list.map(p => {
             const archived = !!p.sold
             const toggleLabel = archived ? 'Unarchive' : 'Archive'
+
+            const { perGoat, totals } = computeLotSplit(p, auction)
+
             return (
               <li
                 key={p._id}
@@ -463,12 +505,28 @@ export default function AdminAuctionDetail({ auction, products }) {
               >
                 <div>
                   <strong>{p.name}</strong> — KSH{' '}
-                  {Number(p.price ?? 0).toLocaleString()}
+                  {Number(p.price ?? 0).toLocaleString('en-KE')}
                   <div className="text-muted">
                     {p.gender} • {p.ageRange} • qty {p.quantity ?? 0}
                     {archived && (
-                      <span className="ms-2 badge bg-secondary">archived</span>
+                      <span className="ms-2 badge bg-secondary">
+                        archived
+                      </span>
                     )}
+                  </div>
+                  <div className="small text-muted mt-1">
+                    Per goat: Farmer KSh{' '}
+                    {perGoat.farmerNet.toLocaleString('en-KE')} &nbsp;|&nbsp;
+                    County KSh {perGoat.county.toLocaleString('en-KE')}{' '}
+                    &nbsp;|&nbsp;
+                    Platform KSh {perGoat.platform.toLocaleString('en-KE')}
+                  </div>
+                  <div className="small text-muted">
+                    Lot totals: Farmer KSh{' '}
+                    {totals.farmerNet.toLocaleString('en-KE')} &nbsp;|&nbsp;
+                    County KSh {totals.county.toLocaleString('en-KE')}{' '}
+                    &nbsp;|&nbsp;
+                    Platform KSh {totals.platform.toLocaleString('en-KE')}
                   </div>
                 </div>
                 <div className="btn-group">
@@ -524,7 +582,7 @@ export async function getServerSideProps({ params }) {
       }).lean()
     : []
 
-  const products = pDocs.map((p) => ({
+  const products = pDocs.map(p => ({
     _id: p._id.toString(),
     name: p.name,
     price: p.price,
@@ -544,6 +602,7 @@ export async function getServerSideProps({ params }) {
         location: aDoc.location || '',
         startTime: aDoc.startTime?.toISOString?.() ?? null,
         endTime: aDoc.endTime?.toISOString?.() ?? null,
+        revenueConfig: aDoc.revenueConfig || null, // ✅ pass config to UI
       },
       products,
     },
