@@ -3,9 +3,10 @@ import mongoose from 'mongoose'
 
 const FarmerUploadSchema = new mongoose.Schema(
   {
-    imageUrl: { type: String, required: true },
-    phone: { type: String },
+    imageUrl:   { type: String, required: true },
+    phone:      { type: String },
     uploadedAt: { type: Date, default: Date.now },
+    approved:   { type: Boolean, default: false }, // ✅ new field
   },
   { _id: false }
 )
@@ -62,7 +63,7 @@ const ProductSchema = new mongoose.Schema(
       goatsSupplied: { type: Number },
     },
 
-    // NEW: log of extra photos from farmers
+    // ✅ log of extra photos from farmers, each with its own approved flag
     farmerUploads: { type: [FarmerUploadSchema], default: [] },
 
     createdBy: {
