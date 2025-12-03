@@ -49,7 +49,7 @@ function PendingFarmerLots({ auctionId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auctionId])
 
-  const handleApprove = async (productId, uploadId) => {
+  const handleApprove = async (productId, uploadId, meta = {}) => {
     if (!productId || !uploadId) return
     if (!confirm('Approve this photo and attach it to the lot?')) {
       return
@@ -61,7 +61,13 @@ function PendingFarmerLots({ auctionId }) {
       const res = await fetch('/api/products/approve-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productId, uploadId }),
+        body: JSON.stringify({
+          productId,
+          uploadId,
+          phone: meta.phone || null,
+          imageUrl: meta.imageUrl || null,
+          uploadedAt: meta.uploadedAt || null,
+        }),
       })
 
       // Safely try to read JSON (in case of HTML error pages, etc.)
@@ -135,7 +141,7 @@ function PendingFarmerLots({ auctionId }) {
                 <div className="card-footer bg-transparent border-top">
                   <button
                     className="btn btn-sm btn-success w-100"
-                    onClick={() => handleApprove(item.productId, item._id)}
+                    onClick={() => handleApprove(item.productId, item._id, item)}
                     disabled={approvingId === item._id}
                   >
                     {approvingId === item._id
