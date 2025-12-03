@@ -8,20 +8,18 @@ import { computePerGoatSplit, computeLotSplit } from '../../../lib/revenue'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ---------- helpers ----------
-function toNumber(value, fallback = 0) {
-  const n = typeof value === 'number' ? value : Number(value)
+// small helpers to avoid client-side crashes on bad numbers
+const safeNumber = (v, fallback = 0) => {
+  const n = typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : fallback
 }
 
-function fmtMoney(value) {
-  const n = toNumber(value, 0)
-  return n.toLocaleString('en-KE')
-}
+const safeMoney = (v) =>
+  safeNumber(v, 0).toLocaleString('en-KE')
 
-// -----------------------------------------------------
-// Pending farmer photos
-// -----------------------------------------------------
+// ------------------------------------------------------
+// Pending farmer photos (unchanged logic)
+// ------------------------------------------------------
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -36,12 +34,12 @@ function PendingFarmerLots({ auctionId }) {
       const res = await fetch(`/api/admin/auctions/${auctionId}/pending-lots`)
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to load pending photos')
+        throw new Error(data.error || 'Failed to load pending lots')
       }
-      setItems(Array.isArray(data.items) ? data.items : [])
+      setItems(data.items || [])
     } catch (err) {
       console.error(err)
-      setError(err.message || 'Error loading pending photos')
+      setError(err.message)
     } finally {
       setLoading(false)
     }
@@ -54,8 +52,9 @@ function PendingFarmerLots({ auctionId }) {
 
   const handleApprove = async (productId, uploadId) => {
     if (!productId || !uploadId) return
-    if (!confirm('Approve this photo and attach it to the lot?')) return
-
+    if (!confirm('Approve this photo and attach it to the lot?')) {
+      return
+    }
     setApprovingId(uploadId)
     try {
       const res = await fetch('/api/admin/products/approve-photo', {
@@ -67,10 +66,11 @@ function PendingFarmerLots({ auctionId }) {
       if (!res.ok) {
         throw new Error(data.error || 'Approval failed')
       }
-      setItems(prev => prev.filter(p => p._id !== uploadId))
+      // remove from local list
+      setItems((prev) => prev.filter((p) => p._id !== uploadId))
     } catch (err) {
       console.error(err)
-      alert(err.message || 'Error approving photo')
+      alert(err.message)
     } finally {
       setApprovingId(null)
     }
@@ -95,7 +95,7 @@ function PendingFarmerLots({ auctionId }) {
 
       {!loading && items.length > 0 && (
         <div className="row g-3">
-          {items.map(item => (
+          {items.map((item) => (
             <div className="col-md-4" key={item._id}>
               <div className="card h-100">
                 {item.imageUrl && (
@@ -124,7 +124,9 @@ function PendingFarmerLots({ auctionId }) {
                     onClick={() => handleApprove(item.productId, item._id)}
                     disabled={approvingId === item._id}
                   >
-                    {approvingId === item._id ? 'Approving…' : 'Approve photo'}
+                    {approvingId === item._id
+                      ? 'Approving…'
+                      : 'Approve photo'}
                   </button>
                 </div>
               </div>
@@ -136,9 +138,9 @@ function PendingFarmerLots({ auctionId }) {
   )
 }
 
-// -----------------------------------------------------
-// Farmer payout summary
-// -----------------------------------------------------
+// ------------------------------------------------------
+// Farmer payout summary (NEW – uses safeNumber/safeMoney)
+// ------------------------------------------------------
 function FarmerPayoutSummary({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -159,12 +161,12 @@ function FarmerPayoutSummary({ auctionId }) {
         if (!res.ok) {
           throw new Error(data.error || 'Failed to load payout summary')
         }
-        setRows(Array.isArray(data.summary) ? data.summary : [])
+        setRows(data.summary || [])
         setTotals(data.grandTotals || null)
         setConfig(data.revenueConfig || null)
       } catch (err) {
         console.error(err)
-        setError(err.message || 'Error loading payout summary')
+        setError(err.message)
       } finally {
         setLoading(false)
       }
@@ -189,18 +191,18 @@ function FarmerPayoutSummary({ auctionId }) {
 
     const lines = [header.join(',')]
 
-    rows.forEach(r => {
+    rows.forEach((r) => {
       lines.push(
         [
           `"${(r.farmerName || '').replace(/"/g, '""')}"`,
           `"${(r.phone || '').replace(/"/g, '""')}"`,
           `"${(r.constituency || '').replace(/"/g, '""')}"`,
           `"${(r.ward || '').replace(/"/g, '""')}"`,
-          toNumber(r.totalGoats, 0),
-          toNumber(r.gross, 0),
-          toNumber(r.county, 0),
-          toNumber(r.platform, 0),
-          toNumber(r.farmerNet, 0),
+          safeNumber(r.totalGoats, 0),
+          safeNumber(r.gross, 0),
+          safeNumber(r.county, 0),
+          safeNumber(r.platform, 0),
+          safeNumber(r.farmerNet, 0),
         ].join(',')
       )
     })
@@ -212,11 +214,11 @@ function FarmerPayoutSummary({ auctionId }) {
           '',
           '',
           '',
-          toNumber(totals.goats, 0),
-          toNumber(totals.gross, 0),
-          toNumber(totals.county, 0),
-          toNumber(totals.platform, 0),
-          toNumber(totals.farmerNet, 0),
+          safeNumber(totals.goats, 0),
+          safeNumber(totals.gross, 0),
+          safeNumber(totals.county, 0),
+          safeNumber(totals.platform, 0),
+          safeNumber(totals.farmerNet, 0),
         ].join(',')
       )
     }
@@ -300,11 +302,11 @@ function FarmerPayoutSummary({ auctionId }) {
                   <td>{r.phone}</td>
                   <td>{r.constituency}</td>
                   <td>{r.ward}</td>
-                  <td className="text-end">{toNumber(r.totalGoats, 0)}</td>
-                  <td className="text-end">{fmtMoney(r.gross)}</td>
-                  <td className="text-end">{fmtMoney(r.county)}</td>
-                  <td className="text-end">{fmtMoney(r.platform)}</td>
-                  <td className="text-end">{fmtMoney(r.farmerNet)}</td>
+                  <td className="text-end">{safeNumber(r.totalGoats, 0)}</td>
+                  <td className="text-end">{safeMoney(r.gross)}</td>
+                  <td className="text-end">{safeMoney(r.county)}</td>
+                  <td className="text-end">{safeMoney(r.platform)}</td>
+                  <td className="text-end">{safeMoney(r.farmerNet)}</td>
                 </tr>
               ))}
             </tbody>
@@ -312,11 +314,11 @@ function FarmerPayoutSummary({ auctionId }) {
               <tfoot>
                 <tr>
                   <th colSpan={4}>Totals</th>
-                  <th className="text-end">{toNumber(totals.goats, 0)}</th>
-                  <th className="text-end">{fmtMoney(totals.gross)}</th>
-                  <th className="text-end">{fmtMoney(totals.county)}</th>
-                  <th className="text-end">{fmtMoney(totals.platform)}</th>
-                  <th className="text-end">{fmtMoney(totals.farmerNet)}</th>
+                  <th className="text-end">{safeNumber(totals.goats, 0)}</th>
+                  <th className="text-end">{safeMoney(totals.gross)}</th>
+                  <th className="text-end">{safeMoney(totals.county)}</th>
+                  <th className="text-end">{safeMoney(totals.platform)}</th>
+                  <th className="text-end">{safeMoney(totals.farmerNet)}</th>
                 </tr>
               </tfoot>
             )}
@@ -327,11 +329,11 @@ function FarmerPayoutSummary({ auctionId }) {
   )
 }
 
-// -----------------------------------------------------
-// Main page
-// -----------------------------------------------------
+// ------------------------------------------------------
+// Main admin auction page (original logic, unchanged)
+// ------------------------------------------------------
 export default function AdminAuctionDetail({ auction, products }) {
-  const [list, setList] = useState(Array.isArray(products) ? products : [])
+  const [list, setList] = useState(products)
   const [editingId, setEditingId] = useState(null)
 
   const [form, setForm] = useState({
@@ -347,14 +349,16 @@ export default function AdminAuctionDetail({ auction, products }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [err, setErr] = useState(null)
+
+  // per-product busy when toggling archive
   const [busyId, setBusyId] = useState(null)
 
-  const onChange = e =>
-    setForm(f => ({ ...f, [e.target.name]: e.target.value }))
-  const onImages = e => setImageFiles(Array.from(e.target.files || []))
-  const onVideo = e => setVideoFile(e.target.files?.[0] || null)
+  const onChange = (e) =>
+    setForm((f) => ({ ...f, [e.target.name]: e.target.value }))
+  const onImages = (e) => setImageFiles(Array.from(e.target.files || []))
+  const onVideo = (e) => setVideoFile(e.target.files?.[0] || null)
 
-  const uploadFile = async file => {
+  const uploadFile = async (file) => {
     const fd = new FormData()
     fd.append('file', file)
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -376,18 +380,19 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
   }
 
-  const priceNumber = toNumber(form.price, 0)
-  const quantityNumber = toNumber(form.quantity, 0)
+  // live preview of split for the current form (per goat + lot)
+  const priceNumber = safeNumber(form.price, 0)
+  const quantityNumber = safeNumber(form.quantity, 0)
   const perGoatPreview = computePerGoatSplit(
     priceNumber,
     auction.revenueConfig
   )
   const lotPreview = computeLotSplit(
-    { price: priceNumber, quantity: quantityNumber },
+    { price: priceNumber, quantity: quantityNumber || 0 },
     auction
   )
 
-  const handleSubmit = async e => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setBusy(true)
     setMsg(null)
@@ -395,7 +400,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     try {
       if (!form.name.trim()) throw new Error('Name is required')
       if (!form.ageRange) throw new Error('Please select an age range')
-      if (!form.price || toNumber(form.price) <= 0)
+      if (!form.price || Number(form.price) <= 0)
         throw new Error('Price must be > 0')
       if (form.quantity === '' || Number.isNaN(Number(form.quantity)))
         throw new Error('Quantity must be a number')
@@ -404,13 +409,14 @@ export default function AdminAuctionDetail({ auction, products }) {
       const video = videoFile ? await uploadFile(videoFile) : undefined
 
       if (editingId) {
+        // UPDATE existing goat
         const res = await fetch(`/api/products/${editingId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
-            price: priceNumber,
-            quantity: quantityNumber,
+            price: Number(form.price),
+            quantity: Number(form.quantity),
             images,
             ...(video ? { video } : {}),
             source: 'auction',
@@ -419,38 +425,39 @@ export default function AdminAuctionDetail({ auction, products }) {
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Update failed')
 
-        setList(prev =>
-          prev.map(p => (p._id === editingId ? { ...p, ...data } : p))
+        setList((prev) =>
+          prev.map((p) => (p._id === editingId ? { ...p, ...data } : p))
         )
         setMsg('Goat updated.')
         resetForm()
       } else {
+        // CREATE new goat in this auction
         const res = await fetch(`/api/auctions/${auction._id}/items`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...form,
-            price: priceNumber,
-            quantity: quantityNumber,
+            price: Number(form.price),
+            quantity: Number(form.quantity),
             images,
             ...(video ? { video } : {}),
           }),
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to add goat')
-        setList(prev => [data.product, ...prev])
+        setList((prev) => [data.product, ...prev])
         setMsg('Goat created and added to this auction.')
         resetForm()
       }
     } catch (e) {
       console.error(e)
-      setErr(e.message || 'Error saving goat')
+      setErr(e.message)
     } finally {
       setBusy(false)
     }
   }
 
-  const startEdit = p => {
+  const startEdit = (p) => {
     setEditingId(p._id)
     setForm({
       name: p.name || '',
@@ -469,6 +476,7 @@ export default function AdminAuctionDetail({ auction, products }) {
     }
   }
 
+  // Archive / Unarchive toggle
   async function toggleArchive(prod) {
     try {
       setBusyId(prod._id)
@@ -482,19 +490,19 @@ export default function AdminAuctionDetail({ auction, products }) {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to update')
-      setList(prev =>
-        prev.map(p => (p._id === prod._id ? { ...p, sold: data.sold } : p))
+      setList((prev) =>
+        prev.map((p) => (p._id === prod._id ? { ...p, sold: data.sold } : p))
       )
       setMsg(!prod.sold ? 'Goat archived.' : 'Goat unarchived.')
     } catch (e) {
       console.error(e)
-      setErr(e.message || 'Error updating goat')
+      setErr(e.message)
     } finally {
       setBusyId(null)
     }
   }
 
-  const handleDelete = async id => {
+  const handleDelete = async (id) => {
     if (!confirm('Permanently delete this goat from the auction?')) return
     setBusy(true)
     setErr(null)
@@ -507,12 +515,12 @@ export default function AdminAuctionDetail({ auction, products }) {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Delete failed')
-      setList(prev => prev.filter(p => p._id !== id))
+      setList((prev) => prev.filter((p) => p._id !== id))
       if (editingId === id) resetForm()
       setMsg('Goat deleted.')
     } catch (e) {
       console.error(e)
-      setErr(e.message || 'Error deleting goat')
+      setErr(e.message)
     } finally {
       setBusy(false)
     }
@@ -526,6 +534,7 @@ export default function AdminAuctionDetail({ auction, products }) {
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
 
+        {/* Global success / error messages */}
         {msg && <div className="alert alert-success">{msg}</div>}
         {err && <div className="alert alert-danger">{err}</div>}
 
@@ -542,18 +551,108 @@ export default function AdminAuctionDetail({ auction, products }) {
             className="row g-3"
             encType="multipart/form-data"
           >
-            {/* form fields same as before ... */}
-            {/* ... (keep exactly as in previous message, using form handlers) */}
+            <div className="col-md-6">
+              <label className="form-label">Name</label>
+              <input
+                name="name"
+                value={form.name}
+                onChange={onChange}
+                required
+                className="form-control"
+              />
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Price (KSH)</label>
+              <input
+                type="number"
+                name="price"
+                value={form.price}
+                onChange={onChange}
+                required
+                className="form-control"
+              />
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Quantity</label>
+              <input
+                type="number"
+                name="quantity"
+                min="0"
+                value={form.quantity}
+                onChange={onChange}
+                required
+                className="form-control"
+              />
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Gender</label>
+              <select
+                name="gender"
+                value={form.gender}
+                onChange={onChange}
+                required
+                className="form-select"
+              >
+                <option value="Buck">Buck</option>
+                <option value="Doe">Doe</option>
+              </select>
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Age Range</label>
+              <select
+                name="ageRange"
+                value={form.ageRange}
+                onChange={onChange}
+                required
+                className="form-select"
+              >
+                <option value="">-- Select --</option>
+                {AGE_RANGES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-12">
+              <label className="form-label">Description</label>
+              <textarea
+                name="description"
+                rows={3}
+                value={form.description}
+                onChange={onChange}
+                className="form-control"
+              />
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Images</label>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={onImages}
+                className="form-control"
+              />
+            </div>
+            <div className="col-md-6">
+              <label className="form-label">Video (optional)</label>
+              <input
+                type="file"
+                accept="video/*"
+                onChange={onVideo}
+                className="form-control"
+              />
+            </div>
 
             {/* Split preview */}
             <div className="col-12">
               <div className="alert alert-info small mb-0">
                 <strong>Per goat split preview</strong>
                 <br />
-                Gross: KSh {fmtMoney(perGoatPreview.gross)} &nbsp;|&nbsp;
-                Farmer: KSh {fmtMoney(perGoatPreview.farmerNet)} &nbsp;|&nbsp;
-                County: KSh {fmtMoney(perGoatPreview.county)} &nbsp;|&nbsp;
-                Platform: KSh {fmtMoney(perGoatPreview.platform)}
+                Gross: KSh {safeMoney(perGoatPreview.gross)} &nbsp;|&nbsp;
+                Farmer: KSh {safeMoney(perGoatPreview.farmerNet)} &nbsp;|&nbsp;
+                County (11%): KSh {safeMoney(perGoatPreview.county)} &nbsp;|&nbsp;
+                Platform (4%): KSh {safeMoney(perGoatPreview.platform)}
                 {quantityNumber > 0 && (
                   <>
                     <br />
@@ -561,23 +660,45 @@ export default function AdminAuctionDetail({ auction, products }) {
                       Lot totals for {quantityNumber} goat
                       {quantityNumber > 1 ? 's' : ''}:
                     </strong>{' '}
-                    Farmer: KSh {fmtMoney(lotPreview.totals.farmerNet)} &nbsp;|&nbsp;
-                    County: KSh {fmtMoney(lotPreview.totals.county)} &nbsp;|&nbsp;
-                    Platform: KSh {fmtMoney(lotPreview.totals.platform)}
+                    Farmer: KSh {safeMoney(lotPreview.totals.farmerNet)}{' '}
+                    &nbsp;|&nbsp;
+                    County: KSh {safeMoney(lotPreview.totals.county)}{' '}
+                    &nbsp;|&nbsp;
+                    Platform: KSh {safeMoney(lotPreview.totals.platform)}
                   </>
                 )}
               </div>
             </div>
 
-            {/* submit buttons same as before */}
+            <div className="col-12">
+              <button className="btn btn-primary me-2" disabled={busy}>
+                {busy
+                  ? editingId
+                    ? 'Updating…'
+                    : 'Saving…'
+                  : editingId
+                  ? 'Update Goat'
+                  : 'Add Goat'}
+              </button>
+              {editingId && !busy && (
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={resetForm}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </form>
         </section>
 
         <h4 className="mt-4 mb-3">Goats in this Auction</h4>
         <ul className="list-group">
-          {list.map(p => {
+          {list.map((p) => {
             const archived = !!p.sold
             const toggleLabel = archived ? 'Unarchive' : 'Archive'
+
             const { perGoat, totals } = computeLotSplit(p, auction)
 
             return (
@@ -586,42 +707,76 @@ export default function AdminAuctionDetail({ auction, products }) {
                 className="list-group-item d-flex justify-content-between align-items-center"
               >
                 <div>
-                  <strong>{p.name}</strong> — KSH {fmtMoney(p.price)}
+                  <strong>{p.name}</strong> — KSH{' '}
+                  {safeMoney(p.price ?? 0)}
                   <div className="text-muted">
-                    {p.gender} • {p.ageRange} • qty {toNumber(p.quantity, 0)}
+                    {p.gender} • {p.ageRange} • qty {p.quantity ?? 0}
                     {archived && (
-                      <span className="ms-2 badge bg-secondary">archived</span>
+                      <span className="ms-2 badge bg-secondary">
+                        archived
+                      </span>
                     )}
                   </div>
                   <div className="small text-muted mt-1">
-                    Per goat: Farmer KSh {fmtMoney(perGoat.farmerNet)} &nbsp;|&nbsp;
-                    County KSh {fmtMoney(perGoat.county)} &nbsp;|&nbsp;
-                    Platform KSh {fmtMoney(perGoat.platform)}
+                    Per goat: Farmer KSh {safeMoney(perGoat.farmerNet)}{' '}
+                    &nbsp;|&nbsp;
+                    County KSh {safeMoney(perGoat.county)} &nbsp;|&nbsp;
+                    Platform KSh {safeMoney(perGoat.platform)}
                   </div>
                   <div className="small text-muted">
-                    Lot totals: Farmer KSh {fmtMoney(totals.farmerNet)} &nbsp;|&nbsp;
-                    County KSh {fmtMoney(totals.county)} &nbsp;|&nbsp;
-                    Platform KSh {fmtMoney(totals.platform)}
+                    Lot totals: Farmer KSh {safeMoney(totals.farmerNet)}{' '}
+                    &nbsp;|&nbsp;
+                    County KSh {safeMoney(totals.county)} &nbsp;|&nbsp;
+                    Platform KSh {safeMoney(totals.platform)}
                   </div>
                 </div>
-                {/* buttons as before */}
+                <div className="btn-group">
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => startEdit(p)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    className="btn btn-sm btn-outline-secondary"
+                    disabled={busyId === p._id}
+                    onClick={() => toggleArchive(p)}
+                    title={
+                      archived
+                        ? 'Make visible & purchasable again'
+                        : 'Hide from buyers'
+                    }
+                  >
+                    {busyId === p._id ? 'Saving…' : toggleLabel}
+                  </button>
+                  <button
+                    className="btn btn-sm btn-outline-danger"
+                    onClick={() => handleDelete(p._id)}
+                  >
+                    Delete
+                  </button>
+                </div>
               </li>
             )
           })}
-          {!list.length && <li className="list-group-item">None yet.</li>}
+          {!list.length && (
+            <li className="list-group-item">None yet.</li>
+          )}
         </ul>
 
-        {/* Payouts + pending photos */}
+        {/* NEW: payout summary for sold goats */}
         <FarmerPayoutSummary auctionId={auction._id} />
+
+        {/* Pending farmer photos below */}
         <PendingFarmerLots auctionId={auction._id} />
       </main>
     </>
   )
 }
 
-// -----------------------------------------------------
+// ------------------------------------------------------
 // SSR
-// -----------------------------------------------------
+// ------------------------------------------------------
 export async function getServerSideProps({ params }) {
   await dbConnect()
   const aDoc = await Auction.findById(params.id).lean()
@@ -634,11 +789,11 @@ export async function getServerSideProps({ params }) {
       }).lean()
     : []
 
-  const products = pDocs.map(p => ({
+  const products = pDocs.map((p) => ({
     _id: p._id.toString(),
-    name: p.name || '',
-    price: toNumber(p.price, 0),
-    quantity: toNumber(p.quantity, 0),
+    name: p.name,
+    price: p.price,
+    quantity: p.quantity ?? null,
     gender: p.gender || null,
     ageRange: p.ageRange || null,
     images: p.images || [],
@@ -654,7 +809,7 @@ export async function getServerSideProps({ params }) {
         location: aDoc.location || '',
         startTime: aDoc.startTime?.toISOString?.() ?? null,
         endTime: aDoc.endTime?.toISOString?.() ?? null,
-        revenueConfig: aDoc.revenueConfig || null,
+        revenueConfig: aDoc.revenueConfig || null, // pass config to UI
       },
       products,
     },
