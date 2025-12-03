@@ -62,12 +62,17 @@ export default async function handler(req, res) {
     for (const fu of p.farmerUploads) {
       if (!fu) continue
 
-      // …but only return uploads that are NOT approved
+      // only NOT approved and NOT removed
       if (fu.approved === true) continue
+      if (fu.removed === true) continue
       if (!fu.imageUrl) continue
 
       items.push({
-        _id: (fu._id || fu.uploadId || `${p._id}-${Math.random().toString(36).slice(2)}`).toString(),
+        _id: (
+          fu._id ||
+          fu.uploadId ||
+          `${p._id}-${Math.random().toString(36).slice(2)}`
+        ).toString(),
         productId: p._id.toString(),
         phone: fu.phone || '',
         imageUrl: fu.imageUrl,
