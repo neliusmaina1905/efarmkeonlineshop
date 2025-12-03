@@ -49,10 +49,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ items: [] })
   }
 
-  // Only products in this auction that still have UNAPPROVED farmer uploads
+  // Load ALL products in this auction…
   const products = await Product.find({
     _id: { $in: objectIds },
-    'farmerUploads.approved': { $ne: true },
   }).lean()
 
   const items = []
@@ -62,11 +61,13 @@ export default async function handler(req, res) {
 
     for (const fu of p.farmerUploads) {
       if (!fu) continue
+
+      // …but only return uploads that are NOT approved
       if (fu.approved === true) continue
       if (!fu.imageUrl) continue
 
       items.push({
-        _id: fu._id.toString(),
+        _id: (fu._id || fu.uploadId || `${p._id}-${Math.random().toString(36).slice(2)}`).toString(),
         productId: p._id.toString(),
         phone: fu.phone || '',
         imageUrl: fu.imageUrl,
