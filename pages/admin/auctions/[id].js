@@ -17,13 +17,15 @@ const safeNumber = (v, fallback = 0) => {
 const safeMoney = (v) => safeNumber(v, 0).toLocaleString('en-KE')
 
 // ------------------------------------------------------
-// Pending farmer photos
+// Pending farmer photos (with bulk approve)
 // ------------------------------------------------------
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [items, setItems] = useState([])
   const [approvingId, setApprovingId] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [bulkApproving, setBulkApproving] = useState(false)
 
   const fetchPending = async () => {
     if (!auctionId) return
@@ -36,6 +38,10 @@ function PendingFarmerLots({ auctionId }) {
         throw new Error(data.error || 'Failed to load pending lots')
       }
       setItems(data.items || [])
+      // Clean up selection for items that no longer exist
+      setSelectedIds((prev) =>
+        prev.filter((id) => (data.items || []).some((it) => it._id === id))
+      )
     } catch (err) {
       console.error(err)
       setError(err.message)
@@ -49,13 +55,44 @@ function PendingFarmerLots({ auctionId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auctionId])
 
-  const handleApprove = async (productId, uploadId, meta = {}) => {
+  const toggleSelect = (uploadId) => {
+    setSelectedIds((prev) =>
+      prev.includes(uploadId)
+        ? prev.filter((id) => id !== uploadId)
+        : [...prev, uploadId]
+    )
+  }
+
+  const toggleSelectAllVisible = () => {
+    if (!items.length) return
+    if (selectedIds.length === items.length) {
+      // all selected → clear
+      setSelectedIds([])
+    } else {
+      setSelectedIds(items.map((it) => it._id))
+    }
+  }
+
+  const handleApprove = async (
+    productId,
+    uploadId,
+    meta = {},
+    options = {}
+  ) => {
+    const { skipConfirm = false, silent = false, bulk = false } = options
+
     if (!productId || !uploadId) return
-    if (!confirm('Approve this photo and attach it to the lot?')) {
-      return
+
+    if (!skipConfirm) {
+      const ok = confirm(
+        'Approve this photo and attach it to the lot?'
+      )
+      if (!ok) return
     }
 
-    setApprovingId(uploadId)
+    if (!bulk) {
+      setApprovingId(uploadId)
+    }
 
     try {
       const res = await fetch('/api/products/approve-photo', {
@@ -70,13 +107,12 @@ function PendingFarmerLots({ auctionId }) {
         }),
       })
 
-      // Safely try to read JSON (in case of HTML error pages, etc.)
       const text = await res.text()
       let data = null
       try {
         data = text ? JSON.parse(text) : null
       } catch {
-        // ignore parse error – we'll fall back to generic message
+        // non-JSON response – ignore parse errors
       }
 
       if (!res.ok) {
@@ -86,12 +122,48 @@ function PendingFarmerLots({ auctionId }) {
         throw new Error(msg)
       }
 
-      // remove from local list
+      // remove approved upload from local list
       setItems((prev) => prev.filter((p) => p._id !== uploadId))
+      // also remove from current selection
+      setSelectedIds((prev) => prev.filter((id) => id !== uploadId))
     } catch (err) {
       console.error(err)
-      alert(err.message || 'Approval failed')
+      if (!silent) {
+        alert(err.message || 'Approval failed')
+      }
     } finally {
+      if (!bulk) {
+        setApprovingId(null)
+      }
+    }
+  }
+
+  const handleBulkApprove = async () => {
+    if (!selectedIds.length) return
+
+    const ok = confirm(
+      `Approve ${selectedIds.length} photo(s) and attach them to the lots?`
+    )
+    if (!ok) return
+
+    setBulkApproving(true)
+    setApprovingId(null)
+
+    try {
+      // Approve each selected upload one by one
+      for (const uploadId of selectedIds) {
+        const item = items.find((it) => it._id === uploadId)
+        if (!item) continue
+
+        await handleApprove(item.productId, item._id, item, {
+          skipConfirm: true,
+          silent: true,
+          bulk: true,
+        })
+      }
+    } finally {
+      setBulkApproving(false)
+      setSelectedIds([])
       setApprovingId(null)
     }
   }
@@ -100,8 +172,8 @@ function PendingFarmerLots({ auctionId }) {
     <section className="mt-4">
       <h4>Pending farmer photos</h4>
       <p className="text-muted">
-        These images were uploaded by farmers via the auction link and will be
-        attached to the corresponding lot after you approve them.
+        These images were uploaded by farmers via the auction link and
+        will be attached to the corresponding lot after you approve them.
       </p>
 
       {loading && <p>Loading pending photos…</p>}
@@ -114,45 +186,106 @@ function PendingFarmerLots({ auctionId }) {
       )}
 
       {!loading && items.length > 0 && (
-        <div className="row g-3">
-          {items.map((item) => (
-            <div className="col-md-4" key={item._id}>
-              <div className="card h-100">
-                {item.imageUrl && (
-                  <img
-                    src={item.imageUrl}
-                    className="card-img-top"
-                    alt="Farmer goat"
-                    style={{ objectFit: 'cover', maxHeight: 180 }}
-                  />
-                )}
-                <div className="card-body">
-                  <p className="card-text">
-                    <strong>Farmer phone:</strong> {item.phone || '—'}
-                    <br />
-                    <small className="text-muted">
-                      Uploaded:{' '}
-                      {item.uploadedAt
-                        ? new Date(item.uploadedAt).toLocaleString()
-                        : '—'}
-                    </small>
-                  </p>
-                </div>
-                <div className="card-footer bg-transparent border-top">
-                  <button
-                    className="btn btn-sm btn-success w-100"
-                    onClick={() => handleApprove(item.productId, item._id, item)}
-                    disabled={approvingId === item._id}
-                  >
-                    {approvingId === item._id
-                      ? 'Approving…'
-                      : 'Approve photo'}
-                  </button>
-                </div>
-              </div>
+        <>
+          <div className="d-flex justify-content-between align-items-center mb-2">
+            <div className="small text-muted">
+              {selectedIds.length
+                ? `${selectedIds.length} photo(s) selected`
+                : 'Select photos to approve multiple at once.'}
             </div>
-          ))}
-        </div>
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary me-2"
+                onClick={toggleSelectAllVisible}
+                disabled={!items.length}
+              >
+                {selectedIds.length === items.length
+                  ? 'Clear selection'
+                  : 'Select all'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-success"
+                onClick={handleBulkApprove}
+                disabled={bulkApproving || !selectedIds.length}
+              >
+                {bulkApproving
+                  ? 'Approving selected…'
+                  : 'Approve selected'}
+              </button>
+            </div>
+          </div>
+
+          <div className="row g-3">
+            {items.map((item) => {
+              const isSelected = selectedIds.includes(item._id)
+              return (
+                <div className="col-md-4" key={item._id}>
+                  <div className="card h-100">
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        className="card-img-top"
+                        alt="Farmer goat"
+                        style={{ objectFit: 'cover', maxHeight: 180 }}
+                      />
+                    )}
+                    <div className="card-body">
+                      <p className="card-text mb-2">
+                        <strong>Farmer phone:</strong>{' '}
+                        {item.phone || '—'}
+                        <br />
+                        <small className="text-muted">
+                          Uploaded:{' '}
+                          {item.uploadedAt
+                            ? new Date(
+                                item.uploadedAt
+                              ).toLocaleString()
+                            : '—'}
+                        </small>
+                      </p>
+                      <div className="form-check">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id={`select-${item._id}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelect(item._id)}
+                        />
+                        <label
+                          className="form-check-label small"
+                          htmlFor={`select-${item._id}`}
+                        >
+                          Select for bulk approval
+                        </label>
+                      </div>
+                    </div>
+                    <div className="card-footer bg-transparent border-top">
+                      <button
+                        className="btn btn-sm btn-success w-100"
+                        onClick={() =>
+                          handleApprove(
+                            item.productId,
+                            item._id,
+                            item
+                          )
+                        }
+                        disabled={
+                          approvingId === item._id || bulkApproving
+                        }
+                      >
+                        {approvingId === item._id
+                          ? 'Approving…'
+                          : 'Approve photo'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
       )}
     </section>
   )
