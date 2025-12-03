@@ -8,7 +8,9 @@ import { computePerGoatSplit, computeLotSplit } from '../../../lib/revenue'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ✅ Pending farmer lots component
+// -----------------------------------------------------
+// Pending farmer photos (farmerUploads with approved: false)
+// -----------------------------------------------------
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -23,7 +25,7 @@ function PendingFarmerLots({ auctionId }) {
       const res = await fetch(`/api/admin/auctions/${auctionId}/pending-lots`)
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to load pending lots')
+        throw new Error(data.error || 'Failed to load pending photos')
       }
       setItems(data.items || [])
     } catch (err) {
@@ -41,9 +43,8 @@ function PendingFarmerLots({ auctionId }) {
 
   const handleApprove = async (productId, uploadId) => {
     if (!productId || !uploadId) return
-    if (!confirm('Approve this photo and attach it to the lot?')) {
-      return
-    }
+    if (!confirm('Approve this photo and attach it to the lot?')) return
+
     setApprovingId(uploadId)
     try {
       const res = await fetch('/api/admin/products/approve-photo', {
@@ -113,9 +114,7 @@ function PendingFarmerLots({ auctionId }) {
                     onClick={() => handleApprove(item.productId, item._id)}
                     disabled={approvingId === item._id}
                   >
-                    {approvingId === item._id
-                      ? 'Approving…'
-                      : 'Approve photo'}
+                    {approvingId === item._id ? 'Approving…' : 'Approve photo'}
                   </button>
                 </div>
               </div>
@@ -127,7 +126,9 @@ function PendingFarmerLots({ auctionId }) {
   )
 }
 
-// ✅ NEW: Farmer payout summary (per farmer, uses /farmer-payouts API)
+// -----------------------------------------------------
+// Farmer payout summary (sold goats, grouped by farmer)
+// -----------------------------------------------------
 function FarmerPayoutSummary({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -332,6 +333,9 @@ function FarmerPayoutSummary({ auctionId }) {
   )
 }
 
+// -----------------------------------------------------
+// Main page component
+// -----------------------------------------------------
 export default function AdminAuctionDetail({ auction, products }) {
   const [list, setList] = useState(products)
   const [editingId, setEditingId] = useState(null)
@@ -349,9 +353,7 @@ export default function AdminAuctionDetail({ auction, products }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [err, setErr] = useState(null)
-
-  // per-product busy when toggling archive
-  const [busyId, setBusyId] = useState(null)
+  const [busyId, setBusyId] = useState(null) // per-product toggle
 
   const onChange = e =>
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
@@ -380,13 +382,10 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
   }
 
-  // ✅ live preview of split for the current form (per goat + lot)
+  // Split preview for current form
   const priceNumber = Number(form.price || 0)
   const quantityNumber = Number(form.quantity || 0)
-  const perGoatPreview = computePerGoatSplit(
-    priceNumber,
-    auction.revenueConfig
-  )
+  const perGoatPreview = computePerGoatSplit(priceNumber, auction.revenueConfig)
   const lotPreview = computeLotSplit(
     { price: priceNumber, quantity: quantityNumber || 0 },
     auction
@@ -409,7 +408,6 @@ export default function AdminAuctionDetail({ auction, products }) {
       const video = videoFile ? await uploadFile(videoFile) : undefined
 
       if (editingId) {
-        // UPDATE existing goat
         const res = await fetch(`/api/products/${editingId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -431,7 +429,6 @@ export default function AdminAuctionDetail({ auction, products }) {
         setMsg('Goat updated.')
         resetForm()
       } else {
-        // CREATE new goat in this auction
         const res = await fetch(`/api/auctions/${auction._id}/items`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -470,10 +467,11 @@ export default function AdminAuctionDetail({ auction, products }) {
     setVideoFile(null)
     setMsg(null)
     setErr(null)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
   }
 
-  // Archive / Unarchive toggle
   async function toggleArchive(prod) {
     try {
       setBusyId(prod._id)
@@ -529,7 +527,6 @@ export default function AdminAuctionDetail({ auction, products }) {
       <main className="container py-4">
         <h2 className="mb-3">{auction.title}</h2>
 
-        {/* Global success / error messages */}
         {msg && <div className="alert alert-success">{msg}</div>}
         {err && <div className="alert alert-danger">{err}</div>}
 
@@ -639,7 +636,7 @@ export default function AdminAuctionDetail({ auction, products }) {
               />
             </div>
 
-            {/* ✅ Split preview */}
+            {/* Split preview */}
             <div className="col-12">
               <div className="alert alert-info small mb-0">
                 <strong>Per goat split preview</strong>
@@ -648,9 +645,9 @@ export default function AdminAuctionDetail({ auction, products }) {
                 {perGoatPreview.gross.toLocaleString('en-KE')} &nbsp;|&nbsp;
                 Farmer: KSh{' '}
                 {perGoatPreview.farmerNet.toLocaleString('en-KE')} &nbsp;|&nbsp;
-                County (11%): KSh{' '}
+                County: KSh{' '}
                 {perGoatPreview.county.toLocaleString('en-KE')} &nbsp;|&nbsp;
-                Platform (4%): KSh{' '}
+                Platform: KSh{' '}
                 {perGoatPreview.platform.toLocaleString('en-KE')}
                 {quantityNumber > 0 && (
                   <>
@@ -700,7 +697,6 @@ export default function AdminAuctionDetail({ auction, products }) {
           {list.map(p => {
             const archived = !!p.sold
             const toggleLabel = archived ? 'Unarchive' : 'Archive'
-
             const { perGoat, totals } = computeLotSplit(p, auction)
 
             return (
@@ -714,9 +710,7 @@ export default function AdminAuctionDetail({ auction, products }) {
                   <div className="text-muted">
                     {p.gender} • {p.ageRange} • qty {p.quantity ?? 0}
                     {archived && (
-                      <span className="ms-2 badge bg-secondary">
-                        archived
-                      </span>
+                      <span className="ms-2 badge bg-secondary">archived</span>
                     )}
                   </div>
                   <div className="small text-muted mt-1">
@@ -768,16 +762,19 @@ export default function AdminAuctionDetail({ auction, products }) {
           )}
         </ul>
 
-        {/* ✅ Farmer payout summary (sold goats) */}
+        {/* Farmer payout summary (sold goats) */}
         <FarmerPayoutSummary auctionId={auction._id} />
 
-        {/* ✅ Pending farmer photos below main list */}
+        {/* Pending farmer photos */}
         <PendingFarmerLots auctionId={auction._id} />
       </main>
     </>
   )
 }
 
+// -----------------------------------------------------
+// SSR: load auction + its products
+// -----------------------------------------------------
 export async function getServerSideProps({ params }) {
   await dbConnect()
   const aDoc = await Auction.findById(params.id).lean()
@@ -810,7 +807,7 @@ export async function getServerSideProps({ params }) {
         location: aDoc.location || '',
         startTime: aDoc.startTime?.toISOString?.() ?? null,
         endTime: aDoc.endTime?.toISOString?.() ?? null,
-        revenueConfig: aDoc.revenueConfig || null, // ✅ pass config to UI
+        revenueConfig: aDoc.revenueConfig || null,
       },
       products,
     },
