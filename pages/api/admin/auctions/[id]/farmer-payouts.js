@@ -1,15 +1,10 @@
 // pages/api/admin/auctions/[id]/farmer-payouts.js
 import dbConnect from '../../../../../lib/mongodb'
 import Auction from '../../../../../models/Auction'
-import Product from '../../../../../models/Product'
 import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '../../../auth/[...nextauth]'
-import { computeLotSplit } from '../../../../../lib/revenue'
-
-function normalizePhone(p = '') {
-  return p.replace(/\D+/g, '')
-}
+import { computePerGoatSplit } from '../../../../../lib/revenue'
 
 export default async function handler(req, res) {
   const { id } = req.query
@@ -25,7 +20,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid auction id' })
   }
 
-  // ✅ only admin / subadmin
+  // Admin / subadmin only
   const session = await getServerSession(req, res, authOptions)
   const role = session?.user?.role || 'guest'
   if (!['admin', 'subadmin'].includes(role)) {
@@ -39,86 +34,80 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: 'Auction not found' })
   }
 
-  // For payout we normally care about SOLD goats
-  const products = await Product.find({
-    auction: id,
-    source: 'auction',
-    sold: true, // only sold lots
-    archived: { $ne: true },
-    'farmer.phone': { $exists: true, $ne: '' },
-  })
-    .select('price quantity farmer')
-    .lean()
+  const revenueConfig =
+    auction.revenueConfig || {
+      county: { type: 'percent', value: 11 },
+      platform: { type: 'percent', value: 4 },
+    }
 
-  const byFarmer = new Map()
-  const grandTotals = {
-    gross: 0,
-    county: 0,
-    platform: 0,
-    farmerNet: 0,
-    goats: 0,
-  }
+  const farmers = Array.isArray(auction.farmers) ? auction.farmers : []
 
-  for (const p of products) {
-    const farmer = p.farmer || {}
-    const normPhone = normalizePhone(farmer.phone || '')
-    const key = normPhone || (farmer.name || 'unknown')
-
-    const qty = Number(p.quantity || 0) || 0
-    if (!qty) continue
-
-    const { totals } = computeLotSplit(
-      { price: p.price, quantity: qty },
-      auction
-    )
-
-    if (!byFarmer.has(key)) {
-      byFarmer.set(key, {
-        farmerName: farmer.name || 'Unknown farmer',
-        phone: farmer.phone || '',
-        constituency: farmer.constituency || '',
-        ward: farmer.ward || '',
-        totalGoats: 0,
+  // If no farmers captured yet, just return empty summary
+  if (!farmers.length) {
+    return res.status(200).json({
+      auctionId: auction._id.toString(),
+      revenueConfig,
+      summary: [],
+      grandTotals: {
+        goats: 0,
         gross: 0,
         county: 0,
         platform: 0,
         farmerNet: 0,
-      })
-    }
-
-    const row = byFarmer.get(key)
-    row.totalGoats += qty
-    row.gross += totals.gross
-    row.county += totals.county
-    row.platform += totals.platform
-    row.farmerNet += totals.farmerNet
-
-    grandTotals.goats += qty
-    grandTotals.gross += totals.gross
-    grandTotals.county += totals.county
-    grandTotals.platform += totals.platform
-    grandTotals.farmerNet += totals.farmerNet
+      },
+    })
   }
 
-  const summary = Array.from(byFarmer.values()).map((row) => ({
-    ...row,
-    gross: Math.round(row.gross),
-    county: Math.round(row.county),
-    platform: Math.round(row.platform),
-    farmerNet: Math.round(row.farmerNet),
-  }))
+  const summary = []
+  const grandTotals = {
+    goats: 0,
+    gross: 0,
+    county: 0,
+    platform: 0,
+    farmerNet: 0,
+  }
+
+  for (const f of farmers) {
+    const goats = Number(f.goatsSupplied || 0)
+    const pricePerGoat = Number(f.pricePerGoat || 0)
+
+    const perGoat = computePerGoatSplit(pricePerGoat, revenueConfig)
+
+    const gross = perGoat.gross * goats
+    const county = perGoat.county * goats
+    const platform = perGoat.platform * goats
+    const farmerNet = perGoat.farmerNet * goats
+
+    summary.push({
+      farmerName: f.name,
+      phone: f.phone,
+      constituency: f.constituency || '',
+      ward: f.ward || '',
+      totalGoats: goats,
+      gross,
+      county,
+      platform,
+      farmerNet,
+      perGoat, // handy if you ever want to show it in the UI
+    })
+
+    grandTotals.goats += goats
+    grandTotals.gross += gross
+    grandTotals.county += county
+    grandTotals.platform += platform
+    grandTotals.farmerNet += farmerNet
+  }
+
+  // Optionally round totals to whole shillings
+  grandTotals.gross = Math.round(grandTotals.gross)
+  grandTotals.county = Math.round(grandTotals.county)
+  grandTotals.platform = Math.round(grandTotals.platform)
+  grandTotals.farmerNet = Math.round(grandTotals.farmerNet)
 
   return res.status(200).json({
     auctionId: auction._id.toString(),
-    auctionTitle: auction.title,
-    revenueConfig: auction.revenueConfig || null,
+    revenueConfig,
     summary,
-    grandTotals: {
-      goats: grandTotals.goats,
-      gross: Math.round(grandTotals.gross),
-      county: Math.round(grandTotals.county),
-      platform: Math.round(grandTotals.platform),
-      farmerNet: Math.round(grandTotals.farmerNet),
-    },
+    grandTotals,
   })
 }
