@@ -14,11 +14,10 @@ const safeNumber = (v, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback
 }
 
-const safeMoney = (v) =>
-  safeNumber(v, 0).toLocaleString('en-KE')
+const safeMoney = (v) => safeNumber(v, 0).toLocaleString('en-KE')
 
 // ------------------------------------------------------
-// Pending farmer photos (unchanged logic)
+// Pending farmer photos
 // ------------------------------------------------------
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
@@ -55,22 +54,37 @@ function PendingFarmerLots({ auctionId }) {
     if (!confirm('Approve this photo and attach it to the lot?')) {
       return
     }
+
     setApprovingId(uploadId)
+
     try {
-      const res = await fetch('/api/admin/products/approve-photo', {
+      const res = await fetch('/api/products/approve-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId, uploadId }),
       })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || 'Approval failed')
+
+      // Safely try to read JSON (in case of HTML error pages, etc.)
+      const text = await res.text()
+      let data = null
+      try {
+        data = text ? JSON.parse(text) : null
+      } catch {
+        // ignore parse error – we'll fall back to generic message
       }
+
+      if (!res.ok) {
+        const msg =
+          (data && data.error) ||
+          `Approval failed (status ${res.status})`
+        throw new Error(msg)
+      }
+
       // remove from local list
       setItems((prev) => prev.filter((p) => p._id !== uploadId))
     } catch (err) {
       console.error(err)
-      alert(err.message)
+      alert(err.message || 'Approval failed')
     } finally {
       setApprovingId(null)
     }
@@ -330,7 +344,7 @@ function FarmerPayoutSummary({ auctionId }) {
 }
 
 // ------------------------------------------------------
-// Main admin auction page (original logic, unchanged)
+// Main admin auction page (original logic)
 // ------------------------------------------------------
 export default function AdminAuctionDetail({ auction, products }) {
   const [list, setList] = useState(products)
