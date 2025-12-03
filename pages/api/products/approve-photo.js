@@ -30,8 +30,8 @@ export default async function handler(req, res) {
 
   let product = null
 
-  // 1) Fast path: if we have productId, just load that product
-  if (productId) {
+  // 1) Prefer direct lookup by productId when provided
+  if (productId && mongoose.isValidObjectId(productId)) {
     try {
       product = await Product.findById(productId)
     } catch {
@@ -39,14 +39,18 @@ export default async function handler(req, res) {
     }
   }
 
-  // 2) Fallback: no productId (or not found) → try to locate by existing farmerUploads
+  // 2) Fallback: locate product by farmerUploads._id / farmerUploads.uploadId
   if (!product) {
-    product = await Product.findOne({
-      $or: [
-        { 'farmerUploads._id': uploadId },
-        { 'farmerUploads.uploadId': uploadId },
-      ],
-    })
+    const queries = []
+
+    if (mongoose.isValidObjectId(uploadId)) {
+      queries.push({ 'farmerUploads._id': uploadId })
+    }
+
+    // For older records that may have uploadId stored explicitly
+    queries.push({ 'farmerUploads.uploadId': uploadId })
+
+    product = await Product.findOne({ $or: queries })
   }
 
   if (!product) {
@@ -59,25 +63,35 @@ export default async function handler(req, res) {
     ? product.farmerUploads
     : []
 
-  // Try Mongoose subdocument helper first
-  let upload =
-    typeof uploads.id === 'function' ? uploads.id(uploadId) : null
+  let upload = null
 
-  // Manual search by id / uploadId / phone / imageUrl
+  // 3) Try Mongoose subdocument helper when uploadId is a valid ObjectId
+  if (mongoose.isValidObjectId(uploadId) && typeof uploads.id === 'function') {
+    upload = uploads.id(uploadId)
+  }
+
+  // 4) Manual search by _id / uploadId / phone / imageUrl
   if (!upload) {
     upload = uploads.find((u) => {
       if (!u) return false
-      const idMatches =
-        (u._id && String(u._id) === String(uploadId)) ||
-        (u.uploadId && String(u.uploadId) === String(uploadId))
-      const phoneMatches = phone && u.phone && u.phone === phone
-      const imageMatches =
+
+      const sameSubdocId =
+        u._id && String(u._id) === String(uploadId)
+
+      const sameUploadId =
+        u.uploadId && String(u.uploadId) === String(uploadId)
+
+      const sameImage =
         imageUrl && u.imageUrl && u.imageUrl === imageUrl
-      return idMatches || phoneMatches || imageMatches
+
+      const samePhone =
+        phone && u.phone && u.phone === phone
+
+      return sameSubdocId || sameUploadId || (sameImage && samePhone)
     })
   }
 
-  // If still not found, create a new farmer upload entry
+  // 5) If still not found, create a new upload entry (rare – mostly for legacy data)
   if (!upload) {
     const newUploadId = mongoose.isValidObjectId(uploadId)
       ? uploadId
@@ -85,7 +99,7 @@ export default async function handler(req, res) {
 
     const newUpload = {
       _id: newUploadId,
-      uploadId,
+      uploadId: uploadId,
       phone: phone || null,
       imageUrl: imageUrl || null,
       uploadedAt: uploadedAt ? new Date(uploadedAt) : new Date(),
@@ -96,11 +110,16 @@ export default async function handler(req, res) {
     product.farmerUploads = uploads
     upload = newUpload
   } else {
-    // Already existed → just mark approved
+    // Already existed → just mark approved and sync basic fields
     upload.approved = true
+    if (phone && !upload.phone) upload.phone = phone
+    if (imageUrl && !upload.imageUrl) upload.imageUrl = imageUrl
+    if (uploadedAt && !upload.uploadedAt) {
+      upload.uploadedAt = new Date(uploadedAt)
+    }
   }
 
-  // Ensure product.images includes this image
+  // 6) Ensure product.images includes this image
   if (upload.imageUrl) {
     if (!Array.isArray(product.images)) {
       product.images = []
@@ -110,6 +129,7 @@ export default async function handler(req, res) {
     }
   }
 
+  // 7) Save changes
   product.markModified('farmerUploads')
   await product.save()
 
