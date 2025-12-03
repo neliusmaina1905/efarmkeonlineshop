@@ -60,8 +60,10 @@ export default function Products({ initialProducts }) {
       setHops(Infinity)
       setMinGoats(1)
       setTransportCost(0)
-      localStorage.removeItem('efarmerke_county')
-      localStorage.removeItem('efarmerke_transport')
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('efarmerke_county')
+        localStorage.removeItem('efarmerke_transport')
+      }
       return
     }
 
@@ -76,8 +78,10 @@ export default function Products({ initialProducts }) {
 
     setTransportCost(baseFee)
 
-    localStorage.setItem('efarmerke_county', county)
-    localStorage.setItem('efarmerke_transport', baseFee.toString())
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('efarmerke_county', county)
+      localStorage.setItem('efarmerke_transport', baseFee.toString())
+    }
   }, [county])
 
   // refresh products every 10s
@@ -104,9 +108,22 @@ export default function Products({ initialProducts }) {
     setQuantities(init)
   }, [products, minGoats])
 
-  const showAlert = msg => alert(msg)
+  const showAlert = msg => {
+    if (typeof window !== 'undefined') {
+      // can be swapped to a real toast implementation later
+      alert(msg)
+    }
+  }
 
   const handleAddToCart = (prod, qty) => {
+    // 🔒 Block auction goats – show toast-style alert instead
+    if (prod.source === 'auction') {
+      showAlert(
+        'This goat is part of an upcoming auction. Online ordering is not yet open. Please check back in about 7 days.'
+      )
+      return
+    }
+
     if (!user) {
       router.push('/signin')
       return
@@ -125,7 +142,11 @@ export default function Products({ initialProducts }) {
     }
 
     const CART_KEY = 'efarmerke_cart'
-    const cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+    const cart = JSON.parse(
+      (typeof window !== 'undefined'
+        ? localStorage.getItem(CART_KEY)
+        : '[]') || '[]'
+    )
     const idx = cart.findIndex(i => i.id === prod._id)
 
     const item = {
@@ -144,12 +165,16 @@ export default function Products({ initialProducts }) {
       cart.push(item)
     }
 
-    localStorage.setItem(CART_KEY, JSON.stringify(cart))
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart))
+    }
 
     const fee = hops > 3 ? transportCost : 300 * qty
 
-    localStorage.setItem('efarmerke_county', county)
-    localStorage.setItem('efarmerke_transport', fee.toString())
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('efarmerke_county', county)
+      localStorage.setItem('efarmerke_transport', fee.toString())
+    }
 
     // reserve stock briefly
     fetch('/api/products/reserve', {
@@ -227,77 +252,86 @@ export default function Products({ initialProducts }) {
         )}
 
         <div className="row">
-          {available.map(prod => (
-            <div key={prod._id} className="col-md-4 mb-4">
-              <div className="card h-100 shadow-sm">
-                <img
-                  src={prod.images?.[0] || ''}
-                  alt={prod.name}
-                  loading="lazy"
-                  className="card-img-top"
-                  style={{ objectFit: 'cover', height: '220px' }}
-                />
-                <div className="card-body d-flex flex-column">
-                  <h5 className="card-title">{prod.name}</h5>
-                  <p className="card-text fw-bold text-success">
-                    KSH {prod.price.toLocaleString()}
-                  </p>
-                  <p>
-                    <strong>Gender:</strong> {prod.gender || '—'}
-                  </p>
-                  <p className="mb-3">
-                    <strong>Age:</strong> {prod.ageRange || '—'}
-                  </p>
+          {available.map(prod => {
+            const isAuction = prod.source === 'auction'
+            return (
+              <div key={prod._id} className="col-md-4 mb-4">
+                <div className="card h-100 shadow-sm">
+                  <img
+                    src={prod.images?.[0] || ''}
+                    alt={prod.name}
+                    loading="lazy"
+                    className="card-img-top"
+                    style={{ objectFit: 'cover', height: '220px' }}
+                  />
+                  <div className="card-body d-flex flex-column">
+                    <h5 className="card-title">{prod.name}</h5>
+                    <p className="card-text fw-bold text-success">
+                      KSH {prod.price.toLocaleString()}
+                    </p>
+                    <p>
+                      <strong>Gender:</strong> {prod.gender || '—'}
+                    </p>
+                    <p className="mb-2">
+                      <strong>Age:</strong> {prod.ageRange || '—'}
+                    </p>
 
-                  <div className="mb-3">
-                    <label
-                      htmlFor={`qty-${prod._id}`}
-                      className="form-label small"
-                    >
-                      Quantity
-                    </label>
-                    <input
-                      id={`qty-${prod._id}`}
-                      type="number"
-                      className="form-control"
-                      style={{ maxWidth: '100px' }}
-                      min={minGoats}
-                      max={prod.quantity}
-                      value={quantities[prod._id] ?? minGoats}
-                      onChange={e =>
-                        setQuantities(qs => ({
-                          ...qs,
-                          [prod._id]: Number(e.target.value)
-                        }))
-                      }
-                    />
-                  </div>
+                    {isAuction && (
+                      <span className="badge bg-warning text-dark mb-2">
+                        Auction goat – ordering opens on auction day
+                      </span>
+                    )}
 
-                  <div className="mt-auto">
-                    <Link href={`/products/${prod._id}`} legacyBehavior>
-                      <a
-                        className="btn text-white w-100 mb-2"
-                        style={{ backgroundColor: '#001f3f' }}
+                    <div className="mb-3">
+                      <label
+                        htmlFor={`qty-${prod._id}`}
+                        className="form-label small"
                       >
-                        View Details
-                      </a>
-                    </Link>
-                    <button
-                      className="btn btn-primary w-100"
-                      onClick={() =>
-                        handleAddToCart(
-                          prod,
-                          quantities[prod._id] ?? minGoats
-                        )
-                      }
-                    >
-                      Add to Cart
-                    </button>
+                        Quantity
+                      </label>
+                      <input
+                        id={`qty-${prod._id}`}
+                        type="number"
+                        className="form-control"
+                        style={{ maxWidth: '100px' }}
+                        min={minGoats}
+                        max={prod.quantity}
+                        value={quantities[prod._id] ?? minGoats}
+                        onChange={e =>
+                          setQuantities(qs => ({
+                            ...qs,
+                            [prod._id]: Number(e.target.value)
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="mt-auto">
+                      <Link href={`/products/${prod._id}`} legacyBehavior>
+                        <a
+                          className="btn text-white w-100 mb-2"
+                          style={{ backgroundColor: '#001f3f' }}
+                        >
+                          View Details
+                        </a>
+                      </Link>
+                      <button
+                        className="btn btn-primary w-100"
+                        onClick={() =>
+                          handleAddToCart(
+                            prod,
+                            quantities[prod._id] ?? minGoats
+                          )
+                        }
+                      >
+                        {isAuction ? 'Auction not yet open' : 'Add to Cart'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           {available.length === 0 && (
             <p className="text-center">No goats available right now.</p>
@@ -322,7 +356,9 @@ export async function getStaticProps() {
     ageRange: p.ageRange || null,
     images: p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
-    sold: Boolean(p.sold)
+    sold: Boolean(p.sold),
+    // expose source so we can detect auction goats on the frontend
+    source: p.source || null
   }))
 
   return {
