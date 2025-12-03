@@ -337,6 +337,7 @@ function ApprovedFarmerPhotos({ auctionId }) {
         body: JSON.stringify({
           productId: item.productId,
           uploadId: item._id,
+          imageUrl: item.imageUrl,   // <-- added so API can match by URL
         }),
       })
       const data = await res.json()
