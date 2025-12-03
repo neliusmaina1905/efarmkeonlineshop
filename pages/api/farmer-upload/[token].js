@@ -153,6 +153,7 @@ export default async function handler(req, res) {
         phone: normalized,
         uploadedAt: new Date(),
         approved: false,
+        removed: false, // <-- new flag
       })
 
       await mainProduct.save()
