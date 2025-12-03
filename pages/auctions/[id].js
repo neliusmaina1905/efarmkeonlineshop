@@ -193,14 +193,31 @@ export async function getServerSideProps({ params }) {
     const photos = []
     for (const p of pDocs) {
       if (Array.isArray(p.farmerUploads)) {
-        for (const fu of p.farmerUploads) {
+        p.farmerUploads.forEach((fu, idx) => {
           if (fu && fu.approved && fu.imageUrl) {
+            // Safely derive a key for this upload
+            let uploadKey = null
+
+            if (fu._id && typeof fu._id.toString === 'function') {
+              uploadKey = fu._id.toString()
+            } else if (fu.uploadId) {
+              uploadKey = String(fu.uploadId)
+            } else {
+              // Fallback: combine product id + index
+              const baseId =
+                (p._id &&
+                  typeof p._id.toString === 'function' &&
+                  p._id.toString()) ||
+                String(p._id || 'upload')
+              uploadKey = `${baseId}-${idx}`
+            }
+
             photos.push({
-              _id: fu._id.toString(),
+              _id: uploadKey,
               image: fu.imageUrl,
             })
           }
-        }
+        })
       }
     }
 
