@@ -104,6 +104,7 @@ export default async function handler(req, res) {
       imageUrl: imageUrl || null,
       uploadedAt: uploadedAt ? new Date(uploadedAt) : new Date(),
       approved: true,
+      removed: false, // <-- ensure new uploads are marked not removed
     }
 
     uploads.push(newUpload)
@@ -112,6 +113,8 @@ export default async function handler(req, res) {
   } else {
     // Already existed → just mark approved and sync basic fields
     upload.approved = true
+    upload.removed = false // <-- clear any removed flag when re-approving
+
     if (phone && !upload.phone) upload.phone = phone
     if (imageUrl && !upload.imageUrl) upload.imageUrl = imageUrl
     if (uploadedAt && !upload.uploadedAt) {
