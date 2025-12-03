@@ -292,6 +292,132 @@ function PendingFarmerLots({ auctionId }) {
 }
 
 // ------------------------------------------------------
+// Approved farmer photos (removable)
+// ------------------------------------------------------
+function ApprovedFarmerPhotos({ auctionId }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [removingId, setRemovingId] = useState(null)
+
+  const fetchApproved = async () => {
+    if (!auctionId) return
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch(
+        `/api/admin/auctions/${auctionId}/approved-photos`
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to load photos')
+      setItems(data.items || [])
+    } catch (err) {
+      console.error(err)
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchApproved()
+  }, [auctionId])
+
+  const handleRemove = async (item) => {
+    const ok = confirm(
+      'Remove this photo from the auction page?'
+    )
+    if (!ok) return
+
+    setRemovingId(item._id)
+    try {
+      const res = await fetch('/api/products/remove-photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: item.productId,
+          uploadId: item._id,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to remove photo')
+
+      setItems((prev) => prev.filter((x) => x._id !== item._id))
+    } catch (err) {
+      console.error(err)
+      alert(err.message || 'Failed to remove photo')
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
+  return (
+    <section className="mt-5">
+      <h4>Approved farmer photos</h4>
+      <p className="text-muted">
+        These photos are currently visible on the auction page. You can
+        remove them here if needed.
+      </p>
+
+      {loading && <p>Loading approved photos…</p>}
+      {error && <div className="alert alert-danger">{error}</div>}
+
+      {!loading && !error && items.length === 0 && (
+        <div className="alert alert-secondary">
+          There are no approved farmer photos for this auction.
+        </div>
+      )}
+
+      {!loading && items.length > 0 && (
+        <div className="row g-3">
+          {items.map((item) => (
+            <div className="col-md-4" key={item._id}>
+              <div className="card h-100">
+                {item.imageUrl && (
+                  <img
+                    src={item.imageUrl}
+                    className="card-img-top"
+                    alt="Approved goat"
+                    style={{ objectFit: 'cover', maxHeight: 200 }}
+                  />
+                )}
+                <div className="card-body">
+                  <p className="card-text mb-1">
+                    <strong>Farmer phone:</strong>{' '}
+                    {item.phone || '—'}
+                  </p>
+                  <p className="card-text">
+                    <small className="text-muted">
+                      Uploaded:{' '}
+                      {item.uploadedAt
+                        ? new Date(
+                            item.uploadedAt
+                          ).toLocaleString()
+                        : '—'}
+                    </small>
+                  </p>
+                </div>
+                <div className="card-footer bg-transparent border-top">
+                  <button
+                    className="btn btn-sm btn-outline-danger w-100"
+                    onClick={() => handleRemove(item)}
+                    disabled={removingId === item._id}
+                  >
+                    {removingId === item._id
+                      ? 'Removing…'
+                      : 'Remove from auction'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ------------------------------------------------------
 // Farmer payout summary (NEW – uses safeNumber/safeMoney)
 // ------------------------------------------------------
 function FarmerPayoutSummary({ auctionId }) {
@@ -920,8 +1046,11 @@ export default function AdminAuctionDetail({ auction, products }) {
         {/* NEW: payout summary for sold goats */}
         <FarmerPayoutSummary auctionId={auction._id} />
 
-        {/* Pending farmer photos below */}
+        {/* Pending farmer photos */}
         <PendingFarmerLots auctionId={auction._id} />
+
+        {/* Approved farmer photos (with remove control) */}
+        <ApprovedFarmerPhotos auctionId={auction._id} />
       </main>
     </>
   )
