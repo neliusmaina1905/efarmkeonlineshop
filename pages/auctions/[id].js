@@ -194,7 +194,12 @@ export async function getServerSideProps({ params }) {
     for (const p of pDocs) {
       if (Array.isArray(p.farmerUploads)) {
         p.farmerUploads.forEach((fu, idx) => {
-          if (fu && fu.approved && fu.imageUrl) {
+          if (
+            fu &&
+            fu.approved === true &&
+            fu.removed !== true && // <-- ignore removed uploads
+            fu.imageUrl
+          ) {
             // Safely derive a key for this upload
             let uploadKey = null
 
