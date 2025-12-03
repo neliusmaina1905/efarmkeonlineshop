@@ -115,7 +115,7 @@ export default function AuctionDetail({ auction, products, photos, error }) {
 
         {photos.length > 0 && (
           <>
-            <h5 className="mt-4 mb-3">Farmer Photos</h5>
+            <h5 className="mt-4 mb-3">Goats in this Auction</h5>
             <div className="row">
               {photos.map((ph) => (
                 <div key={ph._id} className="col-md-3 col-sm-4 col-6 mb-3">
