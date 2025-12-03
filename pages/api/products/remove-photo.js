@@ -18,7 +18,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Not authenticated' })
   }
 
-  const { productId, uploadId } = req.body || {}
+  const { productId, uploadId, imageUrl } = req.body || {}
 
   if (!productId || !uploadId) {
     return res.status(400).json({
@@ -34,25 +34,38 @@ export default async function handler(req, res) {
 
   const product = await Product.findById(productId)
   if (!product) {
-    return res
-      .status(404)
-      .json({ error: 'Product not found.' })
+    return res.status(404).json({ error: 'Product not found.' })
   }
 
   const uploads = Array.isArray(product.farmerUploads)
     ? product.farmerUploads
     : []
 
-  let upload =
-    typeof uploads.id === 'function' ? uploads.id(uploadId) : null
+  let upload = null
 
+  // 1) Try mongoose subdocument helper if possible
+  if (
+    typeof uploads.id === 'function' &&
+    mongoose.isValidObjectId(uploadId)
+  ) {
+    upload = uploads.id(uploadId)
+  }
+
+  // 2) Fallback: search by _id / uploadId / imageUrl
   if (!upload) {
     upload = uploads.find((u) => {
       if (!u) return false
-      return (
-        (u._id && String(u._id) === String(uploadId)) ||
-        (u.uploadId && String(u.uploadId) === String(uploadId))
-      )
+
+      const sameSubdocId =
+        uploadId && u._id && String(u._id) === String(uploadId)
+
+      const sameUploadId =
+        uploadId && u.uploadId && String(u.uploadId) === String(uploadId)
+
+      const sameImage =
+        imageUrl && u.imageUrl && u.imageUrl === imageUrl
+
+      return sameSubdocId || sameUploadId || sameImage
     })
   }
 
@@ -62,11 +75,11 @@ export default async function handler(req, res) {
     })
   }
 
-  // soft delete
+  // Soft delete: mark as removed and not approved
   upload.removed = true
   upload.approved = false
 
-  // remove from product.images if no other active upload uses it
+  // Remove from product.images if no other active upload uses this URL
   if (upload.imageUrl) {
     const url = upload.imageUrl
     const stillUsed = uploads.some(
