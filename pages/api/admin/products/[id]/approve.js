@@ -1,13 +1,11 @@
-// pages/api/admin/products/[id]/approve.js
-import dbConnect from '../../../../../lib/mongodb'
-import Product from '../../../../../models/Product'
+// pages/api/products/approve-photo.js
+import dbConnect from '../../../lib/mongodb'
+import Product from '../../../models/Product'
 import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth/next'
-import { authOptions } from '../../../auth/[...nextauth]'
+import { authOptions } from '../auth/[...nextauth]'
 
 export default async function handler(req, res) {
-  const { id } = req.query
-
   // Only POST allowed
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
@@ -16,41 +14,48 @@ export default async function handler(req, res) {
       .json({ error: `Method ${req.method} Not Allowed` })
   }
 
-  // Require a logged-in user (admin / subadmin from UI)
+  // Require logged-in user
   const session = await getServerSession(req, res, authOptions)
   if (!session) {
     return res.status(401).json({ error: 'Not authenticated' })
   }
 
-  const { productId: bodyProductId, uploadId } = req.body || {}
+  const { productId, uploadId } = req.body || {}
 
-  // Allow product id from either URL ([id]) or body.productId
-  const productId = bodyProductId || id
-
-  if (!mongoose.isValidObjectId(productId)) {
-    return res.status(400).json({ error: 'Invalid product id' })
-  }
   if (!uploadId) {
     return res.status(400).json({ error: 'uploadId is required.' })
   }
 
   await dbConnect()
 
-  const product = await Product.findById(productId)
-  if (!product) {
-    return res.status(404).json({ error: 'Product not found' })
+  let product = null
+
+  // 1) Try to find by productId (fast path)
+  if (productId && mongoose.isValidObjectId(productId)) {
+    product = await Product.findById(productId)
   }
 
-  // Ensure farmerUploads array exists
+  // 2) If not found or upload not in that product, fall back:
+  //    look for any product that has this uploadId in farmerUploads
+  if (!product) {
+    product = await Product.findOne({ 'farmerUploads._id': uploadId })
+  }
+
+  if (!product) {
+    return res
+      .status(404)
+      .json({ error: 'Product not found for this upload' })
+  }
+
   const uploads = Array.isArray(product.farmerUploads)
     ? product.farmerUploads
     : []
 
-  // Try Mongoose subdoc helper first, then manual search as fallback
-  let upload = typeof uploads.id === 'function'
-    ? uploads.id(uploadId)
-    : null
+  // Try Mongoose subdoc helper first
+  let upload =
+    typeof uploads.id === 'function' ? uploads.id(uploadId) : null
 
+  // Fallback manual search
   if (!upload) {
     upload = uploads.find(
       (u) => u && u._id && String(u._id) === String(uploadId)
@@ -61,10 +66,10 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: 'Farmer upload not found' })
   }
 
-  // 1) Mark this farmer upload as approved
+  // 1) Mark as approved
   upload.approved = true
 
-  // 2) Optionally add its image to product.images (for detail page carousel)
+  // 2) Attach image to product.images if present
   if (upload.imageUrl) {
     product.images = product.images || []
     if (!product.images.includes(upload.imageUrl)) {
@@ -72,9 +77,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // Make sure Mongoose sees the nested change
   product.markModified('farmerUploads')
-
   await product.save()
 
   return res.status(200).json({
