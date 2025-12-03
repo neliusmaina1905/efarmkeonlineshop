@@ -34,7 +34,8 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
-  let product: any = null
+  // JS version (no type annotation)
+  let product = null
 
   // 1) Try to find by productId (fast path)
   if (productId && mongoose.isValidObjectId(productId)) {
