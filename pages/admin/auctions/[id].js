@@ -8,7 +8,7 @@ import { computePerGoatSplit, computeLotSplit } from '../../../lib/revenue'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
-// ✅ Pending farmer lots component (unchanged logic except new data shape already done earlier)
+// ✅ Pending farmer lots component
 function PendingFarmerLots({ auctionId }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -121,6 +121,211 @@ function PendingFarmerLots({ auctionId }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ✅ NEW: Farmer payout summary (per farmer, uses /farmer-payouts API)
+function FarmerPayoutSummary({ auctionId }) {
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [rows, setRows] = useState([])
+  const [totals, setTotals] = useState(null)
+  const [config, setConfig] = useState(null)
+
+  useEffect(() => {
+    if (!auctionId) return
+    const run = async () => {
+      setLoading(true)
+      setError('')
+      try {
+        const res = await fetch(
+          `/api/admin/auctions/${auctionId}/farmer-payouts`
+        )
+        const data = await res.json()
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to load payout summary')
+        }
+        setRows(data.summary || [])
+        setTotals(data.grandTotals || null)
+        setConfig(data.revenueConfig || null)
+      } catch (err) {
+        console.error(err)
+        setError(err.message)
+      } finally {
+        setLoading(false)
+      }
+    }
+    run()
+  }, [auctionId])
+
+  const handleDownloadCsv = () => {
+    if (!rows.length) return
+
+    const header = [
+      'Farmer Name',
+      'Phone',
+      'Constituency',
+      'Ward',
+      'Total Goats',
+      'Gross',
+      'County',
+      'Platform',
+      'Farmer Net',
+    ]
+
+    const lines = [header.join(',')]
+
+    rows.forEach(r => {
+      lines.push(
+        [
+          `"${(r.farmerName || '').replace(/"/g, '""')}"`,
+          `"${(r.phone || '').replace(/"/g, '""')}"`,
+          `"${(r.constituency || '').replace(/"/g, '""')}"`,
+          `"${(r.ward || '').replace(/"/g, '""')}"`,
+          r.totalGoats || 0,
+          r.gross || 0,
+          r.county || 0,
+          r.platform || 0,
+          r.farmerNet || 0,
+        ].join(',')
+      )
+    })
+
+    if (totals) {
+      lines.push(
+        [
+          '"TOTALS"',
+          '',
+          '',
+          '',
+          totals.goats || 0,
+          totals.gross || 0,
+          totals.county || 0,
+          totals.platform || 0,
+          totals.farmerNet || 0,
+        ].join(',')
+      )
+    }
+
+    const blob = new Blob([lines.join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `auction-${auctionId}-farmer-payouts.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+
+  const countyLabel =
+    config?.county?.type === 'percent'
+      ? `${config.county.value || 0}%`
+      : `KSh ${config.county.value || 0} per goat`
+
+  const platformLabel =
+    config?.platform?.type === 'percent'
+      ? `${config.platform.value || 0}%`
+      : `KSh ${config.platform.value || 0} per goat`
+
+  return (
+    <section className="mt-5">
+      <div className="d-flex justify-content-between align-items-center mb-2">
+        <h4 className="mb-0">Farmer payout summary</h4>
+        {rows.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={handleDownloadCsv}
+          >
+            Download CSV
+          </button>
+        )}
+      </div>
+
+      {config && (
+        <p className="text-muted small mb-2">
+          Revenue split:&nbsp;
+          <strong>County:</strong> {countyLabel} &nbsp;|&nbsp;
+          <strong>Platform:</strong> {platformLabel} &nbsp;|&nbsp;
+          <strong>Farmer:</strong> remainder
+        </p>
+      )}
+
+      {loading && <p>Calculating payouts…</p>}
+      {error && <div className="alert alert-danger">{error}</div>}
+
+      {!loading && !error && rows.length === 0 && (
+        <div className="alert alert-info">
+          No sold goats with farmer data yet for this auction.
+        </div>
+      )}
+
+      {!loading && !error && rows.length > 0 && (
+        <div className="table-responsive">
+          <table className="table table-sm table-striped align-middle">
+            <thead>
+              <tr>
+                <th>Farmer</th>
+                <th>Phone</th>
+                <th>Constituency</th>
+                <th>Ward</th>
+                <th className="text-end">Goats</th>
+                <th className="text-end">Gross (KSh)</th>
+                <th className="text-end">County (KSh)</th>
+                <th className="text-end">Platform (KSh)</th>
+                <th className="text-end">Farmer Net (KSh)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, idx) => (
+                <tr key={idx}>
+                  <td>{r.farmerName}</td>
+                  <td>{r.phone}</td>
+                  <td>{r.constituency}</td>
+                  <td>{r.ward}</td>
+                  <td className="text-end">{r.totalGoats}</td>
+                  <td className="text-end">
+                    {r.gross.toLocaleString('en-KE')}
+                  </td>
+                  <td className="text-end">
+                    {r.county.toLocaleString('en-KE')}
+                  </td>
+                  <td className="text-end">
+                    {r.platform.toLocaleString('en-KE')}
+                  </td>
+                  <td className="text-end">
+                    {r.farmerNet.toLocaleString('en-KE')}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {totals && (
+              <tfoot>
+                <tr>
+                  <th colSpan={4}>Totals</th>
+                  <th className="text-end">{totals.goats}</th>
+                  <th className="text-end">
+                    {totals.gross.toLocaleString('en-KE')}
+                  </th>
+                  <th className="text-end">
+                    {totals.county.toLocaleString('en-KE')}
+                  </th>
+                  <th className="text-end">
+                    {totals.platform.toLocaleString('en-KE')}
+                  </th>
+                  <th className="text-end">
+                    {totals.farmerNet.toLocaleString('en-KE')}
+                  </th>
+                </tr>
+              </tfoot>
+            )}
+          </table>
         </div>
       )}
     </section>
@@ -562,6 +767,9 @@ export default function AdminAuctionDetail({ auction, products }) {
             <li className="list-group-item">None yet.</li>
           )}
         </ul>
+
+        {/* ✅ Farmer payout summary (sold goats) */}
+        <FarmerPayoutSummary auctionId={auction._id} />
 
         {/* ✅ Pending farmer photos below main list */}
         <PendingFarmerLots auctionId={auction._id} />
