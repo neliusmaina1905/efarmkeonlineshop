@@ -1,6 +1,7 @@
 // pages/api/products/approve-photo.js
 import dbConnect from '../../../lib/mongodb'
 import Product from '../../../models/Product'
+import mongoose from 'mongoose'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '../auth/[...nextauth]'
 
@@ -19,7 +20,7 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Not authenticated' })
   }
 
-  const { productId, uploadId, phone, imageUrl } = req.body || {}
+  const { productId, uploadId, phone, imageUrl, uploadedAt } = req.body || {}
 
   if (!uploadId) {
     return res.status(400).json({ error: 'uploadId is required.' })
@@ -29,30 +30,16 @@ export default async function handler(req, res) {
 
   let product = null
 
-  // 1) Fast path: if we have productId, try that first
+  // 1) Fast path: if we have productId, just load that product
   if (productId) {
     try {
       product = await Product.findById(productId)
     } catch {
       product = null
     }
-
-    if (
-      product &&
-      Array.isArray(product.farmerUploads) &&
-      !product.farmerUploads.some(
-        (u) =>
-          u &&
-          ((u._id && String(u._id) === String(uploadId)) ||
-            (u.uploadId && String(u.uploadId) === String(uploadId)))
-      )
-    ) {
-      // product found, but it doesn't have this upload – force fallback search
-      product = null
-    }
   }
 
-  // 2) Fallback: find product by uploadId anywhere
+  // 2) Fallback: no productId (or not found) → try to locate by existing farmerUploads
   if (!product) {
     product = await Product.findOne({
       $or: [
@@ -72,11 +59,11 @@ export default async function handler(req, res) {
     ? product.farmerUploads
     : []
 
-  // Try standard subdocument lookup first
+  // Try Mongoose subdocument helper first
   let upload =
     typeof uploads.id === 'function' ? uploads.id(uploadId) : null
 
-  // Fallback: manual search by _id / uploadId / phone / imageUrl
+  // Manual search by id / uploadId / phone / imageUrl
   if (!upload) {
     upload = uploads.find((u) => {
       if (!u) return false
@@ -90,14 +77,30 @@ export default async function handler(req, res) {
     })
   }
 
+  // If still not found, create a new farmer upload entry
   if (!upload) {
-    return res.status(404).json({ error: 'Farmer upload not found' })
+    const newUploadId = mongoose.isValidObjectId(uploadId)
+      ? uploadId
+      : new mongoose.Types.ObjectId()
+
+    const newUpload = {
+      _id: newUploadId,
+      uploadId,
+      phone: phone || null,
+      imageUrl: imageUrl || null,
+      uploadedAt: uploadedAt ? new Date(uploadedAt) : new Date(),
+      approved: true,
+    }
+
+    uploads.push(newUpload)
+    product.farmerUploads = uploads
+    upload = newUpload
+  } else {
+    // Already existed → just mark approved
+    upload.approved = true
   }
 
-  // Mark this upload as approved
-  upload.approved = true
-
-  // Ensure the product main images include this photo
+  // Ensure product.images includes this image
   if (upload.imageUrl) {
     if (!Array.isArray(product.images)) {
       product.images = []
