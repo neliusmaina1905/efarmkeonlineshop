@@ -6,7 +6,19 @@ import Auction from '../../models/Auction'
 import Product from '../../models/Product'
 import mongoose from 'mongoose'
 
-export default function AuctionDetail({ auction, products, photos }) {
+export default function AuctionDetail({ auction, products, photos, error }) {
+  // If SSR hit an error, show a friendly message instead of a 500
+  if (error) {
+    return (
+      <main className="container py-5">
+        <h2 className="mb-3">Oops!</h2>
+        <p className="text-danger">
+          There was a problem loading this auction: {error}
+        </p>
+      </main>
+    )
+  }
+
   if (!auction) {
     return (
       <main className="container py-5">
@@ -132,80 +144,93 @@ export default function AuctionDetail({ auction, products, photos }) {
 
 // Always fetch fresh data
 export async function getServerSideProps({ params }) {
-  await dbConnect()
+  try {
+    await dbConnect()
 
-  const auctionDoc = await Auction.findById(params.id)
-  if (!auctionDoc) return { notFound: true }
+    const auctionDoc = await Auction.findById(params.id)
+    if (!auctionDoc) return { notFound: true }
 
-  // 1) Load products from this auction's items array
-  const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
-  const objectIds = ids
-    .map((x) => {
-      try {
-        return new mongoose.Types.ObjectId(x)
-      } catch {
-        return null
-      }
-    })
-    .filter(Boolean)
+    // 1) Load products from this auction's items array
+    const ids = Array.isArray(auctionDoc.items) ? auctionDoc.items : []
+    const objectIds = ids
+      .map((x) => {
+        try {
+          return new mongoose.Types.ObjectId(x)
+        } catch {
+          return null
+        }
+      })
+      .filter(Boolean)
 
-  const pDocs = objectIds.length
-    ? await Product.find({
-        _id: { $in: objectIds },
-        sold: { $ne: true },
-      }).lean()
-    : []
+    const pDocs = objectIds.length
+      ? await Product.find({
+          _id: { $in: objectIds },
+          sold: { $ne: true },
+        }).lean()
+      : []
 
-  // 2) Total = sum of quantities of these products
-  const totalAvailable = pDocs.reduce((sum, p) => {
-    const q =
-      typeof p.quantity === 'number' && Number.isFinite(p.quantity)
-        ? p.quantity
-        : 1
-    return sum + q
-  }, 0)
+    // 2) Total = sum of quantities of these products
+    const totalAvailable = pDocs.reduce((sum, p) => {
+      const q =
+        typeof p.quantity === 'number' && Number.isFinite(p.quantity)
+          ? p.quantity
+          : 1
+      return sum + q
+    }, 0)
 
-  const products = (pDocs || []).map((p) => ({
-    _id: p._id.toString(),
-    name: p.name || p.title || 'Goat lot',
-    price: p.price ?? 0,
-    quantity: p.quantity ?? p.stock ?? p.available ?? null,
-    images: p.images || p.photos || [],
-    shortDescription: p.description
-      ? String(p.description).slice(0, 120)
-      : '',
-  }))
+    const products = (pDocs || []).map((p) => ({
+      _id: p._id.toString(),
+      name: p.name || p.title || 'Goat lot',
+      price: p.price ?? 0,
+      quantity: p.quantity ?? p.stock ?? p.available ?? null,
+      images: p.images || p.photos || [],
+      shortDescription: p.description
+        ? String(p.description).slice(0, 120)
+        : '',
+    }))
 
-  // 3) Farmer photos from approved farmerUploads on these products
-  const photos = []
-  for (const p of pDocs) {
-    if (Array.isArray(p.farmerUploads)) {
-      for (const fu of p.farmerUploads) {
-        if (fu && fu.approved && fu.imageUrl) {
-          photos.push({
-            _id: fu._id.toString(),
-            image: fu.imageUrl,
-          })
+    // 3) Farmer photos from approved farmerUploads on these products
+    const photos = []
+    for (const p of pDocs) {
+      if (Array.isArray(p.farmerUploads)) {
+        for (const fu of p.farmerUploads) {
+          if (fu && fu.approved && fu.imageUrl) {
+            photos.push({
+              _id: fu._id.toString(),
+              image: fu.imageUrl,
+            })
+          }
         }
       }
     }
-  }
 
-  const a = auctionDoc
+    const a = auctionDoc
 
-  return {
-    props: {
-      auction: {
-        _id: a._id.toString(),
-        title: a.title ?? '',
-        description: a.description || '',
-        location: a.location || '',
-        startTime: a.startTime?.toISOString?.() ?? null,
-        endTime: a.endTime?.toISOString?.() ?? null,
-        totalAvailable,
+    return {
+      props: {
+        error: null,
+        auction: {
+          _id: a._id.toString(),
+          title: a.title ?? '',
+          description: a.description || '',
+          location: a.location || '',
+          startTime: a.startTime?.toISOString?.() ?? null,
+          endTime: a.endTime?.toISOString?.() ?? null,
+          totalAvailable,
+        },
+        products,
+        photos,
       },
-      products,
-      photos,
-    },
+    }
+  } catch (err) {
+    console.error('Error loading auction detail page', err)
+    return {
+      props: {
+        error: err.message || 'Failed to load auction.',
+        auction: null,
+        products: [],
+        photos: [],
+      },
+    }
   }
 }
