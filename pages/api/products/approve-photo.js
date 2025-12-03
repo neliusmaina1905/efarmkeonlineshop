@@ -34,7 +34,6 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
-  // JS version (no type annotation)
   let product = null
 
   // 1) Try to find by productId (fast path)
@@ -102,7 +101,7 @@ export default async function handler(req, res) {
     upload.approved = true
   }
 
-  // 2) Ensure product.images includes this image
+  // Ensure product.images includes this image
   if (upload.imageUrl) {
     product.images = product.images || []
     if (!product.images.includes(upload.imageUrl)) {
