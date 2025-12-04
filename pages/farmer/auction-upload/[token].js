@@ -33,6 +33,7 @@ export default function FarmerAuctionUploadPage() {
   const [submitBusy, setSubmitBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
+  const [finished, setFinished] = useState(false) // NEW – finished flag
 
   // Load token / auction info
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function FarmerAuctionUploadPage() {
     e.preventDefault()
     setVerifyError('')
     setSubmitSuccess('')
+    setFinished(false) // NEW – if they re-verify, allow more uploads
     const clean = normalizePhone(phone)
     if (!clean) {
       setVerifyError('Please enter your phone number.')
@@ -188,6 +190,22 @@ export default function FarmerAuctionUploadPage() {
       setUploadedCount((prev) =>
         typeof prev === 'number' ? prev + 1 : prev
       )
+
+      // NEW: ask if they want to upload another goat
+      if (typeof window !== 'undefined') {
+        const another = window.confirm(
+          'Photo uploaded successfully! Do you want to upload another goat photo?'
+        )
+        if (!another) {
+          // user is done – hide the form
+          setFinished(true)
+        } else {
+          // keep them in upload mode, but make it clear they can continue
+          setSubmitSuccess(
+            'Photo uploaded. You can now upload another goat photo using the form below.'
+          )
+        }
+      }
     } catch (err) {
       console.error(err)
       setSubmitError(err.message)
@@ -366,54 +384,68 @@ export default function FarmerAuctionUploadPage() {
                 </p>
               )}
 
-              <form onSubmit={handleCreatePhoto}>
-                <div className="mb-3">
-                  <label className="form-label">Photo (ONE goat only)</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="form-control"
-                    onChange={handleFileChange}
-                    disabled={!phoneVerified || submitBusy}
-                  />
-                  {preview && (
-                    <div className="mt-2">
-                      <img
-                        src={preview}
-                        alt="Preview"
-                        style={{
-                          maxWidth: '100%',
-                          maxHeight: 240,
-                          objectFit: 'cover',
-                        }}
-                      />
-                    </div>
-                  )}
-                  <div className="form-text text-danger">
-                    Please ensure this photo shows a single goat only.
-                  </div>
+              {finished ? (
+                // NEW – final "thank you" state
+                <div className="alert alert-success mt-3">
+                  Thank you. Your goat photo(s) have been submitted for this
+                  auction. You can now close this page or return to the auction
+                  venue.
                 </div>
+              ) : (
+                <>
+                  <form onSubmit={handleCreatePhoto}>
+                    <div className="mb-3">
+                      <label className="form-label">
+                        Photo (ONE goat only)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="form-control"
+                        onChange={handleFileChange}
+                        disabled={!phoneVerified || submitBusy}
+                      />
+                      {preview && (
+                        <div className="mt-2">
+                          <img
+                            src={preview}
+                            alt="Preview"
+                            style={{
+                              maxWidth: '100%',
+                              maxHeight: 240,
+                              objectFit: 'cover',
+                            }}
+                          />
+                        </div>
+                      )}
+                      <div className="form-text text-danger">
+                        Please ensure this photo shows a single goat only.
+                      </div>
+                    </div>
 
-                {submitError && (
-                  <div className="alert alert-danger">
-                    {submitError}
-                  </div>
-                )}
+                    {submitError && (
+                      <div className="alert alert-danger">
+                        {submitError}
+                      </div>
+                    )}
 
-                <button
-                  type="submit"
-                  className="btn btn-success"
-                  disabled={!phoneVerified || submitBusy}
-                >
-                  {submitBusy ? 'Uploading…' : 'Submit Photo'}
-                </button>
-              </form>
+                    <button
+                      type="submit"
+                      className="btn btn-success"
+                      disabled={!phoneVerified || submitBusy}
+                    >
+                      {submitBusy ? 'Uploading…' : 'Submit Photo'}
+                    </button>
+                  </form>
 
-              <p className="mt-3 small text-muted">
-                After review by the market admin, photos will be attached to the
-                online auction listing so buyers can see them on the View &amp;
-                Buy page. The total number of goats is managed separately.
-              </p>
+                  <p className="mt-3 small text-muted">
+                    After review by the market admin, photos will be attached to
+                    the online auction listing so buyers can see them on the
+                    View &amp; Buy page. The total number of goats is managed
+                    separately.
+                  </p>
+                </>
+              )}
             </section>
           </>
         )}
