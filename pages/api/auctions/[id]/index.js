@@ -3,7 +3,7 @@ import dbConnect from '../../../../lib/dbConnect'
 import Auction from '../../../../models/Auction'
 
 export const config = {
-  api: { bodyParser: { sizeLimit: '2mb' } }
+  api: { bodyParser: { sizeLimit: '2mb' } },
 }
 
 export default async function handler(req, res) {
