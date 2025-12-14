@@ -468,8 +468,12 @@ export default function ProductDetail({ product }) {
   )
 }
 
-// ✅ SSR reads Mongo directly (no internal /api fetch)
-export async function getServerSideProps({ params }) {
+// ✅ SSG + ISR (replaces getServerSideProps)
+export async function getStaticPaths() {
+  return { paths: [], fallback: 'blocking' } // don’t build all IDs at deploy
+}
+
+export async function getStaticProps({ params }) {
   const dbConnect = (await import('../../lib/mongodb')).default
   const Product = (await import('../../models/Product')).default
   const mongoose = (await import('mongoose')).default
@@ -477,11 +481,11 @@ export async function getServerSideProps({ params }) {
   await dbConnect()
 
   if (!mongoose.Types.ObjectId.isValid(params.id)) {
-    return { notFound: true }
+    return { notFound: true, revalidate: 30 }
   }
 
   const doc = await Product.findById(params.id).lean()
-  if (!doc) return { notFound: true }
+  if (!doc) return { notFound: true, revalidate: 30 }
 
   const product = {
     _id: doc._id.toString(),
@@ -494,10 +498,11 @@ export async function getServerSideProps({ params }) {
     gender: doc.gender || '',
     ageRange: doc.ageRange || '',
     source: doc.source || 'catalog',
-    reservedUntil: doc.reservedUntil
-      ? new Date(doc.reservedUntil).toISOString()
-      : null,
+    reservedUntil: doc.reservedUntil ? new Date(doc.reservedUntil).toISOString() : null,
   }
 
-  return { props: { product } }
+  return {
+    props: { product },
+    revalidate: 30, // adjust (30–120s is typical)
+  }
 }
