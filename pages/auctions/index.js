@@ -37,7 +37,10 @@ export default function AuctionList({ auctions }) {
                   </p>
 
                   <div className="mt-auto">
-                    <Link href={`/auctions/${a._id}`} className="btn btn-primary w-100">
+                    <Link
+                      href={`/auctions/${a._id}`}
+                      className="btn btn-primary w-100"
+                    >
                       View
                     </Link>
                   </div>
@@ -51,7 +54,7 @@ export default function AuctionList({ auctions }) {
   )
 }
 
-// ✅ ISR: cached + fast, refreshes in background
+// ✅ ISR + fast totals (one MongoDB aggregation)
 export async function getStaticProps() {
   const dbConnect = (await import('../../lib/mongodb')).default
   const Auction = (await import('../../models/Auction')).default
@@ -59,18 +62,18 @@ export async function getStaticProps() {
   await dbConnect()
   const now = new Date()
 
-  // NOTE: 'products' must match your MongoDB collection name.
-  // For Mongoose model Product, it is usually "products".
   const rows = await Auction.aggregate([
     {
       $match: {
-        isPublished: { $ne: false },
+        // ✅ your schema uses isActive (not isPublished)
+        isActive: { $ne: false },
         $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
       },
     },
     { $sort: { startTime: 1 } },
     { $project: { title: 1, location: 1, startTime: 1, items: 1 } },
 
+    // ✅ Join products in one go
     {
       $lookup: {
         from: 'products',
@@ -84,6 +87,7 @@ export async function getStaticProps() {
       },
     },
 
+    // ✅ Sum quantities
     {
       $addFields: {
         totalAvailableGoats: {
@@ -111,6 +115,6 @@ export async function getStaticProps() {
 
   return {
     props: { auctions },
-    revalidate: 300, // ✅ recommended 5 minutes
+    revalidate: 300, // ✅ 5 minutes
   }
 }
