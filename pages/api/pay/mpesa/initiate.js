@@ -10,7 +10,6 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' })
   }
 
-  // NOTE: do NOT log secrets in production
   console.log('⚙️ M-Pesa env present:', {
     hasKey: Boolean(process.env.MPESA_CONSUMER_KEY),
     hasSecret: Boolean(process.env.MPESA_CONSUMER_SECRET),
@@ -23,10 +22,8 @@ export default async function handler(req, res) {
     phone,
     amount,
 
-    // OPTIONAL but recommended (lets you link to an already-created order)
     orderId,
 
-    // OPTIONAL order details (if you want initiate.js to create the order fully)
     customerName,
     county,
     constituency,
@@ -44,7 +41,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing phone or amount' })
   }
 
-  // 1️⃣ Normalize MSISDN to 2547XXXXXXXX
+  // Normalize MSISDN to 2547XXXXXXXX
   let msisdn = String(phone).trim()
   if (msisdn.startsWith('+')) msisdn = msisdn.slice(1)
   msisdn = msisdn.replace(/\D/g, '')
@@ -55,7 +52,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 2️⃣ Get OAuth token (Production endpoint)
     const key = process.env.MPESA_CONSUMER_KEY
     const secret = process.env.MPESA_CONSUMER_SECRET
     if (!key || !secret) throw new Error('M-Pesa credentials not configured')
@@ -71,7 +67,6 @@ export default async function handler(req, res) {
     }
     const { access_token } = await tokenRes.json()
 
-    // 3️⃣ Build STK Push payload
     const shortcode = process.env.MPESA_SHORTCODE
     const passkey = process.env.MPESA_PASSKEY
     const callbackUrl = process.env.MPESA_CALLBACK_URL
@@ -79,7 +74,7 @@ export default async function handler(req, res) {
     if (!shortcode || !passkey) throw new Error('Missing shortcode or passkey in env')
     if (!callbackUrl) throw new Error('Missing MPESA_CALLBACK_URL in env')
 
-    const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14) // YYYYMMDDHHmmss
+    const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
     const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64')
 
     const stkPayload = {
@@ -96,7 +91,6 @@ export default async function handler(req, res) {
       TransactionDesc: 'Goat Purchase',
     }
 
-    // 4️⃣ Send STK Push
     const stkRes = await fetch('https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest', {
       method: 'POST',
       headers: {
@@ -113,30 +107,26 @@ export default async function handler(req, res) {
 
     const data = await stkRes.json()
 
-    // ✅ CRITICAL FIX:
-    // ensure an Order exists with tracking = CheckoutRequestID
     const checkoutId = data?.CheckoutRequestID
     if (checkoutId) {
       await dbConnect()
 
-      // If frontend already created an order, attach the tracking to it
+      // Case A: attach tracking to an existing order
       if (orderId && mongoose.Types.ObjectId.isValid(orderId)) {
-        await Order.findByIdAndUpdate(
-          orderId,
-          {
-            $set: {
-              tracking: checkoutId,
-              phone: msisdn,
-              status: 'pending',
-              paymentMethod: paymentMethod || 'mpesa',
-              source: source || undefined,
-              transportMeta: transportMeta || undefined,
-            },
-          },
-          { new: true }
-        )
+        const $set = {
+          tracking: checkoutId,
+          phone: msisdn,
+          status: 'pending',
+          paymentMethod: paymentMethod || 'mpesa',
+        }
+
+        // only set these if actually provided (avoid undefined writes)
+        if (source) $set.source = source
+        if (transportMeta) $set.transportMeta = transportMeta
+
+        await Order.findByIdAndUpdate(orderId, { $set }, { new: true })
       } else {
-        // Otherwise create/update a minimal pending order so polling works
+        // Case B: create minimal order so polling works
         const safeTotal = Number.isFinite(Number(total)) ? Number(total) : Number(amount)
         const safeCart = Array.isArray(cart) ? cart : []
 
@@ -149,9 +139,9 @@ export default async function handler(req, res) {
         await Order.findOneAndUpdate(
           { tracking: checkoutId },
           {
+            // NOTE: do NOT duplicate fields between $setOnInsert and $set
             $setOnInsert: {
               customerName: customerName || '',
-              phone: msisdn,
               address: normalizedAddress || '',
               county: county || '',
               constituency: (constituency || '').trim(),
@@ -163,15 +153,14 @@ export default async function handler(req, res) {
               balance: safeTotal,
               status: 'pending',
               placedAt: new Date(),
-              paymentMethod: paymentMethod || 'mpesa',
               source: source || 'catalog',
               transportMeta: transportMeta || undefined,
               inventoryDeducted: false,
             },
             $set: {
-              // keep these up to date if retried
               phone: msisdn,
               paymentMethod: paymentMethod || 'mpesa',
+              status: 'pending',
             },
           },
           { upsert: true, new: true }
@@ -179,7 +168,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // Return Safaricom response (includes CheckoutRequestID)
     return res.status(200).json(data)
   } catch (err) {
     console.error('M-Pesa initiation error:', err)
