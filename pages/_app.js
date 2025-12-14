@@ -10,11 +10,28 @@ import { useRouter } from 'next/router'
 import { Elements } from '@stripe/react-stripe-js'
 
 function MyApp({ Component, pageProps }) {
+  const router = useRouter()
   const [stripePromise, setStripePromise] = useState(null) // Promise | null
 
-  // Lazy + guarded Stripe init (only once, only if key exists)
+  // ✅ Do NOT load/wrap Stripe for admin routes (prevents the crash)
+  const isAdminRoute = router.pathname.startsWith('/admin')
+
+  // OPTIONAL: If you want Stripe ONLY on checkout pages, use this instead:
+  // const stripeEnabled = !isAdminRoute && ['/checkout', '/pay', '/cart'].includes(router.pathname)
+  const stripeEnabled = !isAdminRoute
+
+  // Lazy + guarded Stripe init (only once, only if key exists AND route needs Stripe)
   useEffect(() => {
     let mounted = true
+
+    if (!stripeEnabled) {
+      // Ensure Stripe is not initialized on disabled routes
+      setStripePromise(null)
+      return () => {
+        mounted = false
+      }
+    }
+
     ;(async () => {
       try {
         const { default: getStripe } = await import('@/lib/getStripe')
@@ -25,10 +42,11 @@ function MyApp({ Component, pageProps }) {
         if (mounted) setStripePromise(null)
       }
     })()
+
     return () => {
       mounted = false
     }
-  }, [])
+  }, [stripeEnabled])
 
   const appTree = (
     <AuthProvider>
@@ -38,8 +56,10 @@ function MyApp({ Component, pageProps }) {
     </AuthProvider>
   )
 
-  // Only wrap with <Elements> when we actually have a Stripe promise
-  return stripePromise ? (
+  // Only wrap with <Elements> when:
+  // 1) Stripe is enabled for this route, AND
+  // 2) we actually have a Stripe promise
+  return stripeEnabled && stripePromise ? (
     <Elements stripe={stripePromise}>{appTree}</Elements>
   ) : (
     appTree
@@ -68,6 +88,7 @@ function Layout({ children }) {
 
   const updateCartCount = () => {
     if (typeof window === 'undefined') return
+
     let cart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     const now = Date.now()
     const valid = []
@@ -129,17 +150,21 @@ function Layout({ children }) {
             {user ? (
               <>
                 <span className="navbar-text text-white me-3">
-                  Hello, {user.name}
+                  Hello, {user?.name || 'User'}
                 </span>
+
                 <Link href="/profile" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Profile</a>
                 </Link>
+
                 <Link href="/cart" legacyBehavior>
                   <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
                 </Link>
+
                 <Link href="/orders" legacyBehavior>
                   <a className="btn btn-outline-light me-2">My Orders</a>
                 </Link>
+
                 <button className="btn btn-outline-danger" onClick={signOut}>
                   Sign Out
                 </button>
