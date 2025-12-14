@@ -25,6 +25,7 @@ function MyApp({ Component, pageProps }) {
     let mounted = true
 
     if (!stripeEnabled) {
+      // Ensure Stripe is not initialized on disabled routes
       setStripePromise(null)
       return () => {
         mounted = false
@@ -33,11 +34,10 @@ function MyApp({ Component, pageProps }) {
 
     ;(async () => {
       try {
-        // ✅ FIX: use relative import (no @ alias needed)
-        const { default: getStripe } = await import('../lib/getStripe')
+        const { default: getStripe } = await import('@/lib/getStripe')
         const p = getStripe() // returns Promise or null
         if (mounted) setStripePromise(p || null)
-      } catch (err) {
+      } catch {
         // If lib not available or any issue, run without Stripe
         if (mounted) setStripePromise(null)
       }
@@ -56,6 +56,9 @@ function MyApp({ Component, pageProps }) {
     </AuthProvider>
   )
 
+  // Only wrap with <Elements> when:
+  // 1) Stripe is enabled for this route, AND
+  // 2) we actually have a Stripe promise
   return stripeEnabled && stripePromise ? (
     <Elements stripe={stripePromise}>{appTree}</Elements>
   ) : (
@@ -107,10 +110,7 @@ function Layout({ children }) {
       cart = valid
     }
 
-    const total = Array.isArray(cart)
-      ? cart.reduce((s, i) => s + (i.quantity || 0), 0)
-      : 0
-
+    const total = Array.isArray(cart) ? cart.reduce((s, i) => s + (i.quantity || 0), 0) : 0
     setCartCount(total)
   }
 
@@ -124,10 +124,7 @@ function Layout({ children }) {
 
   return (
     <>
-      <nav
-        className="navbar navbar-expand-lg"
-        style={{ backgroundColor: '#001f3f' }}
-      >
+      <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
         <div className="container-fluid">
           {!isAdminRoute && (
             <Link href="/" legacyBehavior>
@@ -158,9 +155,7 @@ function Layout({ children }) {
                 </Link>
 
                 <Link href="/cart" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">
-                    Cart ({cartCount})
-                  </a>
+                  <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
                 </Link>
 
                 <Link href="/orders" legacyBehavior>
@@ -177,6 +172,7 @@ function Layout({ children }) {
                   <Link href="/signin" legacyBehavior>
                     <a className="nav-link text-info me-2">Sign In</a>
                   </Link>
+
                   <Link href="/signup" legacyBehavior>
                     <a className="btn btn-success me-2">Sign Up</a>
                   </Link>
@@ -184,6 +180,7 @@ function Layout({ children }) {
               )
             )}
 
+            {/* Baringo County logo on far right, same line as Sign In / Sign Up */}
             {!isAdminRoute && (
               <div className="ms-3 d-none d-sm-flex align-items-center">
                 <Image
