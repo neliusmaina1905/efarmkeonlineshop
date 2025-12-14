@@ -6,22 +6,29 @@ import path from 'path'
 
 const spacesEndpoint = process.env.DO_SPACE_ENDPOINT
 const spacesBucket = process.env.DO_SPACE_BUCKET
-const region = new URL(spacesEndpoint).hostname.split('.')[0]
+
+if (!spacesEndpoint || !spacesBucket) {
+  console.warn('⚠️ Missing DO_SPACE_ENDPOINT or DO_SPACE_BUCKET in env')
+}
+
+const region = spacesEndpoint
+  ? new URL(spacesEndpoint).hostname.split('.')[0]
+  : 'us-east-1'
 
 const s3 = new S3Client({
   region,
   endpoint: spacesEndpoint,
   forcePathStyle: true,
   credentials: {
-    accessKeyId: process.env.DO_SPACE_KEY,
-    secretAccessKey: process.env.DO_SPACE_SECRET
+    accessKeyId: process.env.DO_SPACE_KEY || '',
+    secretAccessKey: process.env.DO_SPACE_SECRET || ''
   }
 })
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024 // 15MB
 const ALLOWED_MIME = new Set([
-  'image/jpeg','image/png','image/webp','image/gif',
-  'video/mp4','video/webm','video/quicktime'
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'video/mp4', 'video/webm', 'video/quicktime'
 ])
 
 function safeExt(filename = '') {
@@ -59,10 +66,10 @@ export default async function handler(req, res) {
       ACL: 'public-read'
     })
 
-    // URL valid for 60 seconds
     const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 60 })
 
-    const base = String(spacesEndpoint).replace(/\/+$/, '')
+    const base = String(spacesEndpoint || '').replace(/\/+$/, '')
+    // ✅ Works when DO_SPACE_ENDPOINT is like https://nyc3.digitaloceanspaces.com
     const publicUrl = `${base}/${spacesBucket}/${key}`
 
     return res.status(200).json({ uploadUrl, publicUrl, key })
