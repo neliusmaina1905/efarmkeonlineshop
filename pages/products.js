@@ -31,7 +31,6 @@ function normalizeProductsResponse(data) {
 }
 
 export default function Products({ initialProducts }) {
-  // ✅ always keep products as an array
   const [products, setProducts] = useState(Array.isArray(initialProducts) ? initialProducts : [])
   const { user } = useContext(AuthContext)
   const router = useRouter()
@@ -79,11 +78,7 @@ export default function Products({ initialProducts }) {
     setHops(info.hops)
     setMinGoats(info.minGoats)
 
-    const baseFee =
-      info.hops > 3
-        ? info.cost
-        : 300 * info.minGoats
-
+    const baseFee = info.hops > 3 ? info.cost : 300 * info.minGoats
     setTransportCost(baseFee)
 
     if (typeof window !== 'undefined') {
@@ -92,23 +87,35 @@ export default function Products({ initialProducts }) {
     }
   }, [county])
 
-  // ✅ refresh products every 10s (and normalize API response shape)
+  // ✅ MUCH lighter refresh strategy:
+  // 1) fetch once on mount to update ISR content
+  // 2) fetch again when tab becomes visible (user comes back)
   useEffect(() => {
+    let alive = true
+
     const refresh = async () => {
       try {
-        const res = await fetch('/api/products')
+        const res = await fetch('/api/products', { cache: 'no-store' })
         if (!res.ok) return
         const data = await res.json()
         const items = normalizeProductsResponse(data)
-        setProducts(items)
+        if (alive) setProducts(items)
       } catch (err) {
         console.error('Failed to refresh products:', err)
       }
     }
 
     refresh()
-    const iv = setInterval(refresh, 10000)
-    return () => clearInterval(iv)
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', onVis)
+
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [])
 
   // initialize quantities when products or minGoats change
@@ -198,17 +205,17 @@ export default function Products({ initialProducts }) {
     showAlert(`Added ${qty} goat(s) to cart! Transport fee: KSh ${fee.toLocaleString()}`)
   }
 
-  const now = Date.now()
-
-  // ✅ safe available list
+  // ✅ compute available list without the "now" dependency that forces re-renders
   const available = useMemo(() => {
     const list = Array.isArray(products) ? products : []
+    const nowMs = Date.now()
+
     return list.filter((p) => {
       const reservedMs = p?.reservedUntil ? new Date(p.reservedUntil).getTime() : 0
-      const isReserved = reservedMs && reservedMs > now
+      const isReserved = reservedMs && reservedMs > nowMs
       return !p?.sold && !isReserved
     })
-  }, [products, now])
+  }, [products])
 
   return (
     <>
@@ -255,21 +262,39 @@ export default function Products({ initialProducts }) {
         <div className="row">
           {available.map((prod) => {
             const isAuction = prod.source === 'auction'
+            const qtyVal = quantities[prod._id] ?? minGoats
+
             return (
               <div key={prod._id} className="col-md-4 mb-4">
                 <div className="card h-100 shadow-sm">
-                  <img
-                    src={prod.images?.[0] || ''}
-                    alt={prod.name}
-                    loading="lazy"
-                    className="card-img-top"
-                    style={{ objectFit: 'cover', height: '220px' }}
-                  />
+                  {prod.images?.[0] ? (
+                    <img
+                      src={prod.images[0]}
+                      alt={prod.name}
+                      loading="lazy"
+                      decoding="async"
+                      className="card-img-top"
+                      style={{ objectFit: 'cover', height: '220px' }}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{ height: 220 }}
+                      className="d-flex align-items-center justify-content-center bg-light text-muted"
+                    >
+                      No image
+                    </div>
+                  )}
+
                   <div className="card-body d-flex flex-column">
                     <h5 className="card-title">{prod.name}</h5>
+
                     <p className="card-text fw-bold text-success">
                       KSH {Number(prod.price || 0).toLocaleString()}
                     </p>
+
                     <p><strong>Gender:</strong> {prod.gender || '—'}</p>
                     <p className="mb-2"><strong>Age:</strong> {prod.ageRange || '—'}</p>
 
@@ -290,25 +315,27 @@ export default function Products({ initialProducts }) {
                         style={{ maxWidth: '100px' }}
                         min={minGoats}
                         max={prod.quantity}
-                        value={quantities[prod._id] ?? minGoats}
+                        value={qtyVal}
                         onChange={(e) =>
                           setQuantities((qs) => ({
                             ...qs,
-                            [prod._id]: Number(e.target.value)
+                            [prod._id]: Number(e.target.value),
                           }))
                         }
                       />
                     </div>
 
                     <div className="mt-auto">
-                      <Link href={`/products/${prod._id}`} legacyBehavior>
+                      {/* ✅ disable prefetch to avoid background heavy loads */}
+                      <Link href={`/products/${prod._id}`} prefetch={false} legacyBehavior>
                         <a className="btn text-white w-100 mb-2" style={{ backgroundColor: '#001f3f' }}>
                           View Details
                         </a>
                       </Link>
+
                       <button
                         className="btn btn-primary w-100"
-                        onClick={() => handleAddToCart(prod, quantities[prod._id] ?? minGoats)}
+                        onClick={() => handleAddToCart(prod, qtyVal)}
                       >
                         {isAuction ? 'Auction not yet open' : 'Add to Cart'}
                       </button>
@@ -338,18 +365,18 @@ export async function getStaticProps() {
     _id: p._id.toString(),
     name: p.name,
     description: p.description,
-    price: p.price,
+    price: Number(p.price || 0),
     quantity: p.quantity ?? 0,
     gender: p.gender || null,
     ageRange: p.ageRange || null,
-    images: p.images || [],
-    reservedUntil: p.reservedUntil?.toISOString() || null,
+    images: Array.isArray(p.images) ? p.images : [],
+    reservedUntil: p.reservedUntil?.toISOString?.() || null,
     sold: Boolean(p.sold),
-    source: p.source || null
+    source: p.source || null,
   }))
 
   return {
     props: { initialProducts },
-    revalidate: 60
+    revalidate: 60,
   }
 }
