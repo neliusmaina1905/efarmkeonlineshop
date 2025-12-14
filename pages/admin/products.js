@@ -29,7 +29,7 @@ export default function AdminProducts() {
     []
   )
 
-  // ---- helpers to prevent crashes from bad data types ----
+  // ---------- helpers to prevent crashes ----------
   const safeNumber = (v, fallback = 0) => {
     const n = Number(v)
     return Number.isFinite(n) ? n : fallback
@@ -46,7 +46,6 @@ export default function AdminProducts() {
     try {
       const res = await fetch('/api/products')
       if (!res.ok) throw new Error(res.statusText)
-
       const data = await res.json()
       setProducts(Array.isArray(data) ? data : [])
       setSelected([])
@@ -410,4 +409,73 @@ export default function AdminProducts() {
                   <th>Name</th>
                   <th>Price</th>
                   <th>Qty</th>
-                  <th>Gender</t
+                  <th>Gender</th>
+                  <th>Age</th>
+                  <th>Created</th>
+                  <th></th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {products.map((p) => {
+                  const priceNum = safeNumber(p.price, 0)
+                  const qtyNum = safeNumber(p.quantity, 0)
+
+                  return (
+                    <tr key={p._id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(p._id)}
+                          onChange={() => toggleSelect(p._id)}
+                        />
+                      </td>
+
+                      <td>
+                        {p.images?.[0] && (
+                          <img
+                            src={p.images[0]}
+                            width={60}
+                            height={60}
+                            alt={p.name || 'Product image'}
+                            style={{ objectFit: 'cover', borderRadius: 4 }}
+                          />
+                        )}
+                      </td>
+
+                      <td>{p.name}</td>
+                      <td>KSH {priceNum.toLocaleString()}</td>
+                      <td>{qtyNum}</td>
+                      <td>{p.gender}</td>
+                      <td>{p.ageRange}</td>
+                      <td>{safeDate(p.createdAt)}</td>
+
+                      <td>
+                        <button
+                          className="btn btn-sm btn-outline-primary me-1"
+                          onClick={() => handleEdit(p)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => handleDelete(p._id)}
+                        >
+                          Del
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+
+      <footer className="text-center py-3" style={{ backgroundColor: '#001f3f' }}>
+        <p className="mb-0 text-white">© 2025 EfarmerKE</p>
+      </footer>
+    </>
+  )
+}
