@@ -56,8 +56,6 @@ export default async function handler(req, res) {
     // --------------------------------------------------
     case 'GET': {
       try {
-        // If this is used publicly, you can allow short CDN caching:
-        // res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=30')
         // Admin-sensitive: keep no-store.
         res.setHeader('Cache-Control', 'no-store')
 
@@ -107,10 +105,6 @@ export default async function handler(req, res) {
             return res.status(400).json({ error: 'Invalid quantity' })
           }
           update.quantity = qtyNum
-          // If admin sets quantity > 0, allow un-sold
-          if (qtyNum > 0 && sold === undefined) {
-            // do nothing, keep sold as-is unless provided
-          }
         }
 
         if (gender !== undefined) update.gender = gender
@@ -161,36 +155,34 @@ export default async function handler(req, res) {
             return res.status(400).json({ error: 'Invalid decrementBy' })
           }
 
-          // Atomic update:
-          // - Only decrement if enough stock exists
-          // - Mark sold if quantity hits 0
-          // NOTE: This prevents overselling during concurrent checkouts.
+          // ✅ Fix #1: Correct sold calculation (no double-subtract)
+          // ✅ Fix #2: Prevent decrementing already-sold items
           const updated = await Product.findOneAndUpdate(
-            { _id: id, quantity: { $gte: dec } },
+            { _id: id, sold: { $ne: true }, quantity: { $gte: dec } },
             [
+              { $set: { quantity: { $subtract: ['$quantity', dec] } } },
               {
                 $set: {
-                  quantity: { $subtract: ['$quantity', dec] }
-                }
-              },
-              {
-                $set: {
-                  sold: { $cond: [{ $lte: [{ $subtract: ['$quantity', dec] }, 0] }, true, '$sold'] }
+                  // quantity is already updated in prior stage, so just check it
+                  sold: { $cond: [{ $lte: ['$quantity', 0] }, true, '$sold'] }
                 }
               }
             ],
             { new: true }
           )
 
-          // If not updated, it means insufficient stock OR not found
+          // If not updated, it means insufficient stock OR not found OR already sold
           if (!updated) {
             const exists = await Product.exists({ _id: id })
             if (!exists) return res.status(404).json({ error: 'Product not found' })
+
+            const isSold = await Product.exists({ _id: id, sold: true })
+            if (isSold) return res.status(409).json({ error: 'Product already sold' })
+
             return res.status(409).json({ error: 'Insufficient stock' })
           }
 
-          // Apply any extra partial updates (no stock movement beyond the atomic operation)
-          // Keep this minimal: only apply allowed fields
+          // Apply any extra partial updates (no stock movement beyond atomic operation)
           const allowed = {}
           if (rest.name !== undefined) allowed.name = rest.name
           if (rest.description !== undefined) allowed.description = rest.description
@@ -208,8 +200,7 @@ export default async function handler(req, res) {
             })
           }
 
-          // Update auction totals in one operation (no loops)
-          // Decrease totalGoatsSupplied by `dec` for auctions containing this product
+          // Update auction totals
           await Auction.updateMany(
             { items: finalDoc._id },
             { $inc: { totalGoatsSupplied: -dec } }
@@ -238,7 +229,9 @@ export default async function handler(req, res) {
 
         if (rest.quantity !== undefined) {
           const qtyNum = toNumber(rest.quantity, NaN)
-          if (!Number.isFinite(qtyNum) || qtyNum < 0) return res.status(400).json({ error: 'Invalid quantity' })
+          if (!Number.isFinite(qtyNum) || qtyNum < 0) {
+            return res.status(400).json({ error: 'Invalid quantity' })
+          }
           update.quantity = qtyNum
           if (qtyNum === 0) update.sold = true
         }
