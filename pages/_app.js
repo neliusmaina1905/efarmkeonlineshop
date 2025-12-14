@@ -25,7 +25,6 @@ function MyApp({ Component, pageProps }) {
     let mounted = true
 
     if (!stripeEnabled) {
-      // Ensure Stripe is not initialized on disabled routes
       setStripePromise(null)
       return () => {
         mounted = false
@@ -34,10 +33,11 @@ function MyApp({ Component, pageProps }) {
 
     ;(async () => {
       try {
-        const { default: getStripe } = await import('@/lib/getStripe')
+        // ✅ FIX: use relative import (no @ alias needed)
+        const { default: getStripe } = await import('../lib/getStripe')
         const p = getStripe() // returns Promise or null
         if (mounted) setStripePromise(p || null)
-      } catch {
+      } catch (err) {
         // If lib not available or any issue, run without Stripe
         if (mounted) setStripePromise(null)
       }
@@ -56,9 +56,6 @@ function MyApp({ Component, pageProps }) {
     </AuthProvider>
   )
 
-  // Only wrap with <Elements> when:
-  // 1) Stripe is enabled for this route, AND
-  // 2) we actually have a Stripe promise
   return stripeEnabled && stripePromise ? (
     <Elements stripe={stripePromise}>{appTree}</Elements>
   ) : (
@@ -76,7 +73,7 @@ function Layout({ children }) {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      import('bootstrap/dist/js/bootstrap.bundle.min').catch(err =>
+      import('bootstrap/dist/js/bootstrap.bundle.min').catch((err) =>
         console.error('Bootstrap JS load failed', err)
       )
     }
@@ -93,14 +90,14 @@ function Layout({ children }) {
     const now = Date.now()
     const valid = []
 
-    cart.forEach(item => {
+    cart.forEach((item) => {
       if (!item.reservedUntil || new Date(item.reservedUntil).getTime() > now) {
         valid.push(item)
       } else {
         fetch('/api/products/release', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: item.id })
+          body: JSON.stringify({ id: item.id }),
         }).catch(console.error)
       }
     })
@@ -127,7 +124,10 @@ function Layout({ children }) {
 
   return (
     <>
-      <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
+      <nav
+        className="navbar navbar-expand-lg"
+        style={{ backgroundColor: '#001f3f' }}
+      >
         <div className="container-fluid">
           {!isAdminRoute && (
             <Link href="/" legacyBehavior>
@@ -158,7 +158,9 @@ function Layout({ children }) {
                 </Link>
 
                 <Link href="/cart" legacyBehavior>
-                  <a className="btn btn-outline-light me-2">Cart ({cartCount})</a>
+                  <a className="btn btn-outline-light me-2">
+                    Cart ({cartCount})
+                  </a>
                 </Link>
 
                 <Link href="/orders" legacyBehavior>
@@ -182,7 +184,6 @@ function Layout({ children }) {
               )
             )}
 
-            {/* Baringo County logo on far right, same line as Sign In / Sign Up */}
             {!isAdminRoute && (
               <div className="ms-3 d-none d-sm-flex align-items-center">
                 <Image
