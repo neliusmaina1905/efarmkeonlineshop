@@ -12,9 +12,11 @@ export default async function handler(req, res) {
 
   try {
     const cb = req.body?.Body?.stkCallback
+
+    // Always ACK to prevent Daraja retry storms
     if (!cb) {
       console.warn('No stkCallback in payload:', req.body)
-      return res.status(400).end('Bad Request')
+      return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
     const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
@@ -32,28 +34,32 @@ export default async function handler(req, res) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // If payment failed
+    /* ---------------- PAYMENT FAILED ---------------- */
     if (ResultCode !== 0) {
       // release reservations if any
       if (Array.isArray(order.cart) && order.cart.length) {
         const ids = order.cart.map(i => i?.id).filter(mongoose.isValidObjectId)
         if (ids.length) {
-          await Product.updateMany({ _id: { $in: ids } }, { $set: { reservedUntil: null } })
+          await Product.updateMany(
+            { _id: { $in: ids } },
+            { $set: { reservedUntil: null } }
+          )
         }
       }
 
       order.status = 'failed'
       order.failedReason = ResultDesc || 'STK failed'
       await order.save()
+
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // Success path
+    /* ---------------- PAYMENT SUCCESS ---------------- */
     const amount = Number(meta.Amount || 0)
     const receipt = meta.MpesaReceiptNumber
 
-    // Idempotency guard: if we already processed this receipt OR already deducted inventory
-    if ((order.receipt && order.receipt === receipt) || order.inventoryDeducted === true) {
+    // Idempotency: if we already processed this receipt, do nothing
+    if (order.receipt && order.receipt === receipt) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
@@ -64,16 +70,20 @@ export default async function handler(req, res) {
     order.paidAt = new Date()
     order.receipt = receipt
 
-    // Only mark paid when fully paid (your logic)
+    // Mark paid when fully paid
     if (order.paid >= total) {
       order.status = 'paid'
     }
 
     await order.save()
 
-    // If fully paid, decrement inventory atomically (server-side)
-    if (order.status === 'paid' && Array.isArray(order.cart) && order.cart.length) {
-      for (const item of order.cart) {
+    /* ---------------- INVENTORY DEDUCTION (BEST-EFFORT) ----------------
+       IMPORTANT: Never downgrade a paid order due to inventory issues.
+    */
+    if (order.status === 'paid' && order.inventoryDeducted !== true) {
+      let hadInventoryIssue = false
+
+      for (const item of order.cart || []) {
         const productId = item?.id
         const qty = Number(item?.quantity || 0)
 
@@ -81,35 +91,51 @@ export default async function handler(req, res) {
           continue
         }
 
-        // Decrement only if enough stock still exists.
-        // If this fails, we do NOT silently “sold=true”; we stop.
-        const updated = await Product.findOneAndUpdate(
-          { _id: productId, quantity: { $gte: qty } },
-          [
-            { $set: { quantity: { $subtract: ['$quantity', qty] } } },
-            { $set: { sold: { $cond: [{ $lte: [{ $subtract: ['$quantity', qty] }, 0] }, true, '$sold'] } } },
-            { $set: { reservedUntil: null } },
-          ],
-          { new: true }
-        )
+        try {
+          // Try to decrement inventory safely (only if enough stock)
+          const updated = await Product.findOneAndUpdate(
+            { _id: productId, quantity: { $gte: qty } },
+            {
+              $inc: { quantity: -qty },
+              $set: { reservedUntil: null },
+            },
+            { new: true }
+          )
 
-        if (!updated) {
-          // This is serious: paid order but stock missing. Flag it.
-          order.status = 'needs_review'
-          order.failedReason = 'Inventory could not be deducted after payment'
-          await order.save()
-          return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
+          // If we couldn't decrement, flag but DO NOT downgrade payment
+          if (!updated) {
+            hadInventoryIssue = true
+            continue
+          }
+
+          // If quantity now <= 0, mark sold
+          if (Number(updated.quantity) <= 0) {
+            await Product.updateOne(
+              { _id: productId },
+              { $set: { sold: true } }
+            )
+          }
+        } catch (invErr) {
+          console.error('Inventory deduction error:', invErr)
+          hadInventoryIssue = true
         }
       }
 
-      // Mark inventory deducted so retries never double-decrement
       order.inventoryDeducted = true
+
+      if (hadInventoryIssue) {
+        // Keep order paid, but flag for admin review
+        order.needsReview = true
+        order.failedReason = order.failedReason || 'Inventory issue after payment (manual review required)'
+      }
+
       await order.save()
     }
 
     return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   } catch (err) {
     console.error('Callback handler error:', err)
+    // Always ACK so Daraja does not retry forever
     return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   }
 }
