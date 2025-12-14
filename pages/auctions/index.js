@@ -37,10 +37,7 @@ export default function AuctionList({ auctions }) {
                   </p>
 
                   <div className="mt-auto">
-                    <Link
-                      href={`/auctions/${a._id}`}
-                      className="btn btn-primary w-100"
-                    >
+                    <Link href={`/auctions/${a._id}`} className="btn btn-primary w-100">
                       View
                     </Link>
                   </div>
@@ -65,8 +62,10 @@ export async function getStaticProps() {
   const rows = await Auction.aggregate([
     {
       $match: {
-        // ✅ your schema uses isActive (not isPublished)
-        isActive: { $ne: false },
+        // ✅ visibility: show if either isActive OR isPublished is not explicitly false
+        $or: [{ isActive: { $ne: false } }, { isPublished: { $ne: false } }],
+
+        // ✅ time: upcoming OR running (safe even if some docs miss endTime)
         $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
       },
     },
