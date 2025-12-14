@@ -55,74 +55,62 @@ export default function AuctionList({ auctions }) {
 export async function getStaticProps() {
   const dbConnect = (await import('../../lib/mongodb')).default
   const Auction = (await import('../../models/Auction')).default
-  const Product = (await import('../../models/Product')).default
 
   await dbConnect()
   const now = new Date()
 
-  // 1) upcoming/running auctions
-  const docs = await Auction.find({
-    isPublished: { $ne: false },
-    $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
-  })
-    .select('title location startTime items')
-    .sort({ startTime: 1 })
-    .lean()
+  // NOTE: 'products' must match your MongoDB collection name.
+  // For Mongoose model Product, it is usually "products".
+  const rows = await Auction.aggregate([
+    {
+      $match: {
+        isPublished: { $ne: false },
+        $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
+      },
+    },
+    { $sort: { startTime: 1 } },
+    { $project: { title: 1, location: 1, startTime: 1, items: 1 } },
 
-  if (!docs.length) {
-    return { props: { auctions: [] }, revalidate: 30 }
-  }
+    {
+      $lookup: {
+        from: 'products',
+        let: { itemIds: '$items' },
+        pipeline: [
+          { $match: { $expr: { $in: ['$_id', '$$itemIds'] } } },
+          { $match: { sold: { $ne: true }, source: 'auction' } },
+          { $project: { quantity: 1 } },
+        ],
+        as: 'prods',
+      },
+    },
 
-  // 2) map productId -> auctionId and collect unique ids
-  const productIdToAuctionId = new Map()
-  const productIdsSet = new Set()
+    {
+      $addFields: {
+        totalAvailableGoats: {
+          $sum: {
+            $map: {
+              input: '$prods',
+              as: 'p',
+              in: { $ifNull: ['$$p.quantity', 1] },
+            },
+          },
+        },
+      },
+    },
 
-  for (const a of docs) {
-    const aIdStr = a._id.toString()
-    const itemIds = Array.isArray(a.items) ? a.items : []
-    for (const pid of itemIds) {
-      const pidStr = pid.toString()
-      productIdsSet.add(pidStr)
-      productIdToAuctionId.set(pidStr, aIdStr)
-    }
-  }
+    { $project: { prods: 0 } },
+  ])
 
-  const productIds = Array.from(productIdsSet)
-
-  // 3) sum quantities per auction
-  const totalsMap = new Map()
-  if (productIds.length) {
-    const products = await Product.find({
-      _id: { $in: productIds },
-      sold: { $ne: true },
-      source: 'auction',
-    })
-      .select('_id quantity')
-      .lean()
-
-    for (const p of products) {
-      const pidStr = p._id.toString()
-      const auctionId = productIdToAuctionId.get(pidStr)
-      if (!auctionId) continue
-
-      const q = Number.isFinite(p.quantity) ? p.quantity : 1
-      totalsMap.set(auctionId, (totalsMap.get(auctionId) || 0) + q)
-    }
-  }
-
-  const auctions = docs.map((a) => {
-    const aIdStr = a._id.toString()
-    return {
-      _id: aIdStr,
-      title: a.title ?? '',
-      location: a.location ?? '',
-      startTime: a.startTime?.toISOString?.() ?? null,
-      totalAvailableGoats: totalsMap.get(aIdStr) || 0,
-    }
-  })
+  const auctions = rows.map((a) => ({
+    _id: a._id.toString(),
+    title: a.title ?? '',
+    location: a.location ?? '',
+    startTime: a.startTime ? new Date(a.startTime).toISOString() : null,
+    totalAvailableGoats: a.totalAvailableGoats || 0,
+  }))
 
   return {
     props: { auctions },
-    revalidate: 30, // refresh every 30s in the background
+    revalidate: 300, // ✅ recommended 5 minutes
   }
 }
