@@ -139,7 +139,14 @@ export async function getStaticProps({ params }) {
 
     const auctionId = params.id
     const rows = await Auction.aggregate([
-      { $match: { _id: new (require('mongoose')).Types.ObjectId(auctionId) } },
+      // ✅ visibility + time filter (matches isActive OR isPublished, and hides fully ended auctions)
+      {
+        $match: {
+          _id: new (require('mongoose')).Types.ObjectId(auctionId),
+          $or: [{ isActive: { $ne: false } }, { isPublished: { $ne: false } }],
+          $or: [{ startTime: { $gte: new Date() } }, { endTime: { $gte: new Date() } }],
+        },
+      },
 
       {
         $lookup: {
@@ -212,7 +219,7 @@ export async function getStaticProps({ params }) {
       uploads.forEach((fu, idx) => {
         if (fu?.approved === true && fu?.removed !== true && fu?.imageUrl) {
           photos.push({
-            _id: (fu._id?.toString?.() || fu.uploadId || `${p._id.toString()}-${idx}`),
+            _id: fu._id?.toString?.() || fu.uploadId || `${p._id.toString()}-${idx}`,
             image: fu.imageUrl,
           })
         }
