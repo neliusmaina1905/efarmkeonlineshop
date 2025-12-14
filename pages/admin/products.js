@@ -2,7 +2,9 @@
 import { useState, useEffect, useMemo } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
-import { uploadToSpacesDirect } from '@/lib/directUpload'
+
+// ✅ Option 1 fix: relative import (no @ alias needed)
+import { uploadToSpacesDirect } from '../../lib/directUpload'
 
 export default function AdminProducts() {
   const [products, setProducts] = useState([])
@@ -52,7 +54,12 @@ export default function AdminProducts() {
       const data = await res.json()
 
       // New API returns {items: [...]}
-      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+      const items = Array.isArray(data?.items)
+        ? data.items
+        : Array.isArray(data)
+          ? data
+          : []
+
       setProducts(items)
       setSelected([])
     } catch (err) {
@@ -140,7 +147,9 @@ export default function AdminProducts() {
     setImageFiles(Array.from(e.target.files || []))
 
   const handleVideoSelect = (e) =>
-    setVideoFile((e.target.files && e.target.files[0]) ? e.target.files[0] : null)
+    setVideoFile(
+      e.target.files && e.target.files[0] ? e.target.files[0] : null
+    )
 
   // submit add/edit
   const handleSubmit = async (e) => {
@@ -199,7 +208,9 @@ export default function AdminProducts() {
 
   // selection toggles
   const toggleSelect = (id) =>
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+    setSelected((s) =>
+      s.includes(id) ? s.filter((x) => x !== id) : [...s, id]
+    )
 
   const toggleSelectAll = () => {
     if (!products.length) return
@@ -217,7 +228,10 @@ export default function AdminProducts() {
         />
       </Head>
 
-      <nav className="navbar navbar-expand-lg" style={{ backgroundColor: '#001f3f' }}>
+      <nav
+        className="navbar navbar-expand-lg"
+        style={{ backgroundColor: '#001f3f' }}
+      >
         <div className="container-fluid">
           <Link href="/admin" legacyBehavior>
             <a className="navbar-brand text-white">EfarmerKE Admin</a>
@@ -386,7 +400,13 @@ export default function AdminProducts() {
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? (editingId ? 'Updating…' : 'Saving…') : (editingId ? 'Update' : 'Save')}
+              {saving
+                ? editingId
+                  ? 'Updating…'
+                  : 'Saving…'
+                : editingId
+                  ? 'Update'
+                  : 'Save'}
             </button>
           </form>
         )}
@@ -402,7 +422,10 @@ export default function AdminProducts() {
                   <th>
                     <input
                       type="checkbox"
-                      checked={products.length > 0 && selected.length === products.length}
+                      checked={
+                        products.length > 0 &&
+                        selected.length === products.length
+                      }
                       onChange={toggleSelectAll}
                     />
                   </th>
@@ -474,7 +497,10 @@ export default function AdminProducts() {
         )}
       </main>
 
-      <footer className="text-center py-3" style={{ backgroundColor: '#001f3f' }}>
+      <footer
+        className="text-center py-3"
+        style={{ backgroundColor: '#001f3f' }}
+      >
         <p className="mb-0 text-white">© 2025 EfarmerKE</p>
       </footer>
     </>
