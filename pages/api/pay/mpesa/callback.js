@@ -1,7 +1,8 @@
 // pages/api/pay/mpesa/callback.js
 import dbConnect from '../../../../lib/mongodb'
-import Order     from '../../../../models/Order'
-import Product   from '../../../../models/Product'
+import Order from '../../../../models/Order'
+import Product from '../../../../models/Product'
+import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -18,7 +19,6 @@ export default async function handler(req, res) {
 
     const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
 
-    // Flatten metadata -> { Amount, MpesaReceiptNumber, PhoneNumber, ... }
     const meta = (CallbackMetadata?.Item || []).reduce((acc, it) => {
       acc[it.Name] = it.Value
       return acc
@@ -26,65 +26,90 @@ export default async function handler(req, res) {
 
     await dbConnect()
 
-    // Find order by tracking (we saved CheckoutRequestID as `tracking`)
-    let order = await Order.findOne({ tracking: CheckoutRequestID })
+    const order = await Order.findOne({ tracking: CheckoutRequestID })
     if (!order) {
       console.warn('Order not found for tracking:', CheckoutRequestID)
-      // ACK anyway so Daraja doesn’t retry forever
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
+    // If payment failed
     if (ResultCode !== 0) {
-      // Payment failed
+      // release reservations if any
+      if (Array.isArray(order.cart) && order.cart.length) {
+        const ids = order.cart.map(i => i?.id).filter(mongoose.isValidObjectId)
+        if (ids.length) {
+          await Product.updateMany({ _id: { $in: ids } }, { $set: { reservedUntil: null } })
+        }
+      }
+
       order.status = 'failed'
       order.failedReason = ResultDesc || 'STK failed'
       await order.save()
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // ---- Success path ----
+    // Success path
     const amount = Number(meta.Amount || 0)
     const receipt = meta.MpesaReceiptNumber
 
-    // Idempotency: if receipt already applied, do nothing
-    // (Optional: keep a receipts array on the order; here we use a simple guard)
-    if (order.receipt && order.receipt === receipt) {
+    // Idempotency guard: if we already processed this receipt OR already deducted inventory
+    if ((order.receipt && order.receipt === receipt) || order.inventoryDeducted === true) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // Add payment and recompute balance
+    // Apply payment
     order.paid = Number(order.paid || 0) + amount
     const total = Number(order.total || 0)
     order.balance = Math.max(0, total - order.paid)
-
-    // Mark timestamps / receipt
     order.paidAt = new Date()
     order.receipt = receipt
 
-    // If fully paid (or overpaid), set status=paid
+    // Only mark paid when fully paid (your logic)
     if (order.paid >= total) {
       order.status = 'paid'
     }
 
     await order.save()
 
-    // If fully paid, mark products as sold and release holds
+    // If fully paid, decrement inventory atomically (server-side)
     if (order.status === 'paid' && Array.isArray(order.cart) && order.cart.length) {
-      await Promise.all(
-        order.cart.map((item) =>
-          Product.findByIdAndUpdate(item.id, {
-            sold: true,
-            reservedUntil: null,
-          })
+      for (const item of order.cart) {
+        const productId = item?.id
+        const qty = Number(item?.quantity || 0)
+
+        if (!mongoose.isValidObjectId(productId) || !Number.isFinite(qty) || qty <= 0) {
+          continue
+        }
+
+        // Decrement only if enough stock still exists.
+        // If this fails, we do NOT silently “sold=true”; we stop.
+        const updated = await Product.findOneAndUpdate(
+          { _id: productId, quantity: { $gte: qty } },
+          [
+            { $set: { quantity: { $subtract: ['$quantity', qty] } } },
+            { $set: { sold: { $cond: [{ $lte: [{ $subtract: ['$quantity', qty] }, 0] }, true, '$sold'] } } },
+            { $set: { reservedUntil: null } },
+          ],
+          { new: true }
         )
-      )
+
+        if (!updated) {
+          // This is serious: paid order but stock missing. Flag it.
+          order.status = 'needs_review'
+          order.failedReason = 'Inventory could not be deducted after payment'
+          await order.save()
+          return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
+        }
+      }
+
+      // Mark inventory deducted so retries never double-decrement
+      order.inventoryDeducted = true
+      await order.save()
     }
 
-    // Always ACK Safaricom with HTTP 200
     return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   } catch (err) {
     console.error('Callback handler error:', err)
-    // Still ACK; Daraja treats 200 as received and won’t spam retries
     return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
   }
 }
