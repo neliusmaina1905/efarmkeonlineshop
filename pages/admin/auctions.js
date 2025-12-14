@@ -40,19 +40,27 @@ export default function AdminAuctions() {
     fetchAuctions()
   }, [])
 
-  // ✅ FIX A: cache-bust + safe parsing
+  // ✅ FIX A (correct): cache-bust + parse "auctions" from API response
   async function fetchAuctions() {
     setLoading(true)
     try {
       const res = await fetch(`/api/auctions?ts=${Date.now()}`)
-      const data = await res.json()
 
-      const items =
-        Array.isArray(data?.items) ? data.items :
+      // handle non-JSON or errors gracefully
+      const data = await res.json().catch(() => null)
+
+      if (!res.ok) {
+        const msg = (data && (data.error || data.message)) || res.statusText
+        throw new Error(msg)
+      }
+
+      // ✅ your API returns { auctions: [...] } (NOT items)
+      const list =
+        Array.isArray(data?.auctions) ? data.auctions :
         Array.isArray(data) ? data :
         []
 
-      setAuctions(items)
+      setAuctions(list)
     } catch (err) {
       console.error(err)
       setAuctions([])
@@ -292,7 +300,7 @@ export default function AdminAuctions() {
           </div>
         </section>
 
-        {/* NEW: Farmer upload link generator */}
+        {/* Farmer upload link generator */}
         <section className="mb-4">
           <div className="card">
             <div className="card-body">
@@ -362,9 +370,7 @@ export default function AdminAuctions() {
                   </form>
 
                   {farmerLinkError && (
-                    <div className="alert alert-danger mt-3">
-                      {farmerLinkError}
-                    </div>
+                    <div className="alert alert-danger mt-3">{farmerLinkError}</div>
                   )}
 
                   {farmerUploadLink && (
@@ -453,9 +459,7 @@ export default function AdminAuctions() {
 
             <div className="col-12">
               <button type="submit" className="btn btn-primary me-2" disabled={saving}>
-                {saving
-                  ? (editingId ? 'Updating…' : 'Creating…')
-                  : (editingId ? 'Update Auction' : 'Create Auction')}
+                {saving ? (editingId ? 'Updating…' : 'Creating…') : (editingId ? 'Update Auction' : 'Create Auction')}
               </button>
 
               {editingId && !saving && (
@@ -479,7 +483,7 @@ export default function AdminAuctions() {
           </div>
         </form>
 
-        {/* Auctions table with Edit, Manage, Farmer Link & Delete */}
+        {/* Auctions table */}
         <div className="table-responsive">
           <table className="table table-striped align-middle">
             <thead className="table-dark">
@@ -495,40 +499,23 @@ export default function AdminAuctions() {
                   <td>{a.title}</td>
                   <td>{new Date(a.startTime).toLocaleString()}</td>
                   <td>
-                    <button
-                      className="btn btn-sm btn-outline-primary me-2"
-                      onClick={() => startEdit(a)}
-                    >
+                    <button className="btn btn-sm btn-outline-primary me-2" onClick={() => startEdit(a)}>
                       Edit
                     </button>
-
-                    <button
-                      className="btn btn-sm btn-outline-secondary me-2"
-                      onClick={() => manageAuction(a)}
-                    >
+                    <button className="btn btn-sm btn-outline-secondary me-2" onClick={() => manageAuction(a)}>
                       Manage
                     </button>
-
-                    <button
-                      className="btn btn-sm btn-outline-success me-2"
-                      onClick={() => openFarmerLink(a)}
-                    >
+                    <button className="btn btn-sm btn-outline-success me-2" onClick={() => openFarmerLink(a)}>
                       Farmer Link
                     </button>
-
-                    <button
-                      className="btn btn-sm btn-outline-danger"
-                      onClick={() => handleDelete(a._id)}
-                    >
+                    <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(a._id)}>
                       Delete
                     </button>
                   </td>
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan={3} className="text-center">
-                    No auctions found.
-                  </td>
+                  <td colSpan={3} className="text-center">No auctions found.</td>
                 </tr>
               )}
             </tbody>
