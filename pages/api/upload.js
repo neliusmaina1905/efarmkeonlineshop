@@ -1,30 +1,78 @@
 // pages/api/upload.js
-
 import formidable from 'formidable-serverless'
 import fs from 'fs'
+import path from 'path'
+import crypto from 'crypto'
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 
 export const config = {
   api: {
-    bodyParser: false,  // Let formidable parse multipart/form-data
-  },
+    bodyParser: false // Let formidable parse multipart/form-data
+  }
 }
 
-// Read endpoint and bucket from env
-const spacesEndpoint = process.env.DO_SPACE_ENDPOINT  // e.g. https://nyc3.digitaloceanspaces.com
-const spacesBucket   = process.env.DO_SPACE_BUCKET    // e.g. sokomoja360
+// Env
+const spacesEndpoint = process.env.DO_SPACE_ENDPOINT // e.g. https://nyc3.digitaloceanspaces.com
+const spacesBucket = process.env.DO_SPACE_BUCKET    // e.g. sokomoja360
+
+if (!spacesEndpoint || !spacesBucket) {
+  // fail early in production rather than random crashes
+  console.warn('⚠️ Missing DO_SPACE_ENDPOINT or DO_SPACE_BUCKET')
+}
 
 // Derive region from endpoint hostname (e.g. "nyc3")
-const region = new URL(spacesEndpoint).hostname.split('.')[0]
+const region = spacesEndpoint ? new URL(spacesEndpoint).hostname.split('.')[0] : 'us-east-1'
 
+// S3 client (Spaces)
 const s3 = new S3Client({
   region,
   endpoint: spacesEndpoint,
+  forcePathStyle: true, // helps with S3-compatible endpoints in some setups
   credentials: {
-    accessKeyId: process.env.DO_SPACE_KEY,
-    secretAccessKey: process.env.DO_SPACE_SECRET,
-  },
+    accessKeyId: process.env.DO_SPACE_KEY || '',
+    secretAccessKey: process.env.DO_SPACE_SECRET || ''
+  }
 })
+
+// Limits + allowlist
+const MAX_FILE_BYTES = 15 * 1024 * 1024 // 15MB (tune this)
+const ALLOWED_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime'
+])
+
+function safeExt(originalFilename = '', mimetype = '') {
+  const extFromName = path.extname(originalFilename).toLowerCase()
+  if (extFromName && extFromName.length <= 10) return extFromName
+
+  // fallback if no extension
+  if (mimetype === 'image/jpeg') return '.jpg'
+  if (mimetype === 'image/png') return '.png'
+  if (mimetype === 'image/webp') return '.webp'
+  if (mimetype === 'image/gif') return '.gif'
+  if (mimetype === 'video/mp4') return '.mp4'
+  if (mimetype === 'video/webm') return '.webm'
+  if (mimetype === 'video/quicktime') return '.mov'
+  return ''
+}
+
+function makeKey(originalFilename, mimetype) {
+  const ext = safeExt(originalFilename, mimetype)
+  const id = crypto.randomBytes(12).toString('hex')
+  const ts = Date.now()
+  return `products/${ts}-${id}${ext}`
+}
+
+function publicUrlForKey(key) {
+  // Ensure no double slashes
+  const base = String(spacesEndpoint || '').replace(/\/+$/, '')
+  return `${base}/${spacesBucket}/${key}`
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -32,10 +80,16 @@ export default async function handler(req, res) {
     return res.status(405).end('Method Not Allowed')
   }
 
-  const form = new formidable.IncomingForm()
+  // Configure formidable with limits
+  const form = new formidable.IncomingForm({
+    multiples: false,
+    maxFileSize: MAX_FILE_BYTES,
+    keepExtensions: true
+  })
+
+  let tempPath = null
 
   try {
-    // Parse the request to get the uploaded file
     const { files } = await new Promise((resolve, reject) => {
       form.parse(req, (err, _fields, files) => {
         if (err) reject(err)
@@ -43,33 +97,68 @@ export default async function handler(req, res) {
       })
     })
 
-    const file = files.file
+    const file = files?.file
+    if (!file) {
+      return res.status(400).json({ error: 'No file uploaded (field name must be "file")' })
+    }
+
     const filepath = file.filepath || file.path
+    tempPath = filepath || null
+
     if (!filepath) {
       return res.status(400).json({ error: 'No file path returned by formidable' })
     }
 
-    // Read file into a Buffer
-    const fileBuffer = fs.readFileSync(filepath)
-    const filename   = `${Date.now()}-${file.originalFilename}`
-    const key        = `products/${filename}`
+    const mimetype = file.mimetype || 'application/octet-stream'
+    if (!ALLOWED_MIME.has(mimetype)) {
+      safeUnlink(filepath)
+      return res.status(400).json({ error: `Unsupported file type: ${mimetype}` })
+    }
 
-    // Upload to Spaces
+    // Enforce size (formidable also enforces, but this is extra safety)
+    const size = Number(file.size || 0)
+    if (size > MAX_FILE_BYTES) {
+      safeUnlink(filepath)
+      return res.status(413).json({ error: `File too large. Max is ${MAX_FILE_BYTES} bytes.` })
+    }
+
+    const key = makeKey(file.originalFilename, mimetype)
+
+    // Stream upload (NO buffering full file in memory)
+    const stream = fs.createReadStream(filepath)
+
     const command = new PutObjectCommand({
       Bucket: spacesBucket,
       Key: key,
-      Body: fileBuffer,
+      Body: stream,
       ACL: 'public-read',
-      ContentType: file.mimetype,
+      ContentType: mimetype
     })
+
     await s3.send(command)
 
-    // Construct public URL
-    const publicUrl = `${spacesEndpoint}/${spacesBucket}/${key}`
-    return res.status(200).json({ url: publicUrl })
+    // Cleanup temp file
+    safeUnlink(filepath)
 
+    return res.status(200).json({ url: publicUrlForKey(key) })
   } catch (err) {
+    // Handle formidable "maxFileSize exceeded" nicely
+    const msg = String(err?.message || err)
+    if (msg.toLowerCase().includes('maxfilesize') || msg.toLowerCase().includes('max file size')) {
+      if (tempPath) safeUnlink(tempPath)
+      return res.status(413).json({ error: 'File too large' })
+    }
+
     console.error('Upload error:', err)
-    return res.status(500).json({ error: err.message })
+    if (tempPath) safeUnlink(tempPath)
+    return res.status(500).json({ error: 'Upload failed' })
+  }
+}
+
+function safeUnlink(p) {
+  try {
+    fs.unlinkSync(p)
+  } catch {
+    // ignore
   }
 }
