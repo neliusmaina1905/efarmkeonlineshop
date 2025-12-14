@@ -1,7 +1,7 @@
 // pages/products.js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useState, useEffect, useContext } from 'react'
+import { useState, useEffect, useContext, useMemo } from 'react'
 import { useRouter } from 'next/router'
 import { AuthContext } from '../context/AuthContext'
 import getNearestHub from '../lib/getNearestHub'
@@ -23,8 +23,16 @@ const HUB_OVERRIDES = {
   Narok: { hops: 5, minGoats: 1, cost: 40000 }
 }
 
+// ✅ normalize API responses to always return an array
+function normalizeProductsResponse(data) {
+  if (Array.isArray(data)) return data
+  if (Array.isArray(data?.items)) return data.items
+  return []
+}
+
 export default function Products({ initialProducts }) {
-  const [products, setProducts] = useState(initialProducts)
+  // ✅ always keep products as an array
+  const [products, setProducts] = useState(Array.isArray(initialProducts) ? initialProducts : [])
   const { user } = useContext(AuthContext)
   const router = useRouter()
 
@@ -73,7 +81,7 @@ export default function Products({ initialProducts }) {
 
     const baseFee =
       info.hops > 3
-        ? info.cost // flat rate for 5+ hops
+        ? info.cost
         : 300 * info.minGoats
 
     setTransportCost(baseFee)
@@ -84,16 +92,20 @@ export default function Products({ initialProducts }) {
     }
   }, [county])
 
-  // refresh products every 10s
+  // ✅ refresh products every 10s (and normalize API response shape)
   useEffect(() => {
     const refresh = async () => {
       try {
         const res = await fetch('/api/products')
-        if (res.ok) setProducts(await res.json())
+        if (!res.ok) return
+        const data = await res.json()
+        const items = normalizeProductsResponse(data)
+        setProducts(items)
       } catch (err) {
         console.error('Failed to refresh products:', err)
       }
     }
+
     refresh()
     const iv = setInterval(refresh, 10000)
     return () => clearInterval(iv)
@@ -102,21 +114,18 @@ export default function Products({ initialProducts }) {
   // initialize quantities when products or minGoats change
   useEffect(() => {
     const init = {}
-    products.forEach(p => {
+    ;(Array.isArray(products) ? products : []).forEach((p) => {
       init[p._id] = minGoats
     })
     setQuantities(init)
   }, [products, minGoats])
 
-  const showAlert = msg => {
-    if (typeof window !== 'undefined') {
-      // can be swapped to a real toast implementation later
-      alert(msg)
-    }
+  const showAlert = (msg) => {
+    if (typeof window !== 'undefined') alert(msg)
   }
 
   const handleAddToCart = (prod, qty) => {
-    // 🔒 Block auction goats – show toast-style alert instead
+    // 🔒 Block auction goats
     if (prod.source === 'auction') {
       showAlert(
         'This goat is part of an upcoming auction. Online ordering is not yet open. Please check back in about 7 days.'
@@ -136,18 +145,17 @@ export default function Products({ initialProducts }) {
       showAlert(`For ${county}, minimum purchase is ${minGoats} goats.`)
       return
     }
-    if (qty > prod.quantity) {
+    if (qty > (Number(prod.quantity) || 0)) {
       showAlert(`Only ${prod.quantity} goats available in stock.`)
       return
     }
 
     const CART_KEY = 'efarmerke_cart'
     const cart = JSON.parse(
-      (typeof window !== 'undefined'
-        ? localStorage.getItem(CART_KEY)
-        : '[]') || '[]'
+      (typeof window !== 'undefined' ? localStorage.getItem(CART_KEY) : '[]') || '[]'
     )
-    const idx = cart.findIndex(i => i.id === prod._id)
+
+    const idx = cart.findIndex((i) => i.id === prod._id)
 
     const item = {
       id: prod._id,
@@ -159,11 +167,8 @@ export default function Products({ initialProducts }) {
       quantity: qty
     }
 
-    if (idx > -1) {
-      cart[idx] = item
-    } else {
-      cart.push(item)
-    }
+    if (idx > -1) cart[idx] = item
+    else cart.push(item)
 
     if (typeof window !== 'undefined') {
       localStorage.setItem(CART_KEY, JSON.stringify(cart))
@@ -190,17 +195,20 @@ export default function Products({ initialProducts }) {
       body: JSON.stringify({ productId: prod._id, quantity: qty })
     }).catch(console.error)
 
-    showAlert(
-      `Added ${qty} goat(s) to cart! Transport fee: KSh ${fee.toLocaleString()}`
-    )
+    showAlert(`Added ${qty} goat(s) to cart! Transport fee: KSh ${fee.toLocaleString()}`)
   }
 
   const now = Date.now()
-  const available = products.filter(
-    p =>
-      !p.sold &&
-      (!p.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
-  )
+
+  // ✅ safe available list
+  const available = useMemo(() => {
+    const list = Array.isArray(products) ? products : []
+    return list.filter((p) => {
+      const reservedMs = p?.reservedUntil ? new Date(p.reservedUntil).getTime() : 0
+      const isReserved = reservedMs && reservedMs > now
+      return !p?.sold && !isReserved
+    })
+  }, [products, now])
 
   return (
     <>
@@ -215,7 +223,6 @@ export default function Products({ initialProducts }) {
             <a className="btn btn-success">← Home</a>
           </Link>
 
-          {/* Go to Auctions button, aligned with homepage behaviour */}
           <Link href="/auctions" legacyBehavior prefetch={false}>
             <a className="btn btn-warning">🐐 Go to Auctions</a>
           </Link>
@@ -223,36 +230,30 @@ export default function Products({ initialProducts }) {
 
         <h2 className="text-center text-primary mb-4">Available Goats</h2>
 
-        {/* County selector */}
         <div className="mb-4">
-          <label htmlFor="county" className="form-label">
-            Your County:
-          </label>
+          <label htmlFor="county" className="form-label">Your County:</label>
           <select
             id="county"
             className="form-select"
             value={county}
-            onChange={e => setCounty(e.target.value)}
+            onChange={(e) => setCounty(e.target.value)}
           >
             <option value="">-- Select County --</option>
-            {COUNTIES.map(cn => (
-              <option key={cn} value={cn}>
-                {cn}
-              </option>
+            {COUNTIES.map((cn) => (
+              <option key={cn} value={cn}>{cn}</option>
             ))}
           </select>
         </div>
 
         {county && (
           <p className="text-center text-muted mb-4">
-            Hops: <strong>{hops}</strong> | Min goats:{' '}
-            <strong>{minGoats}</strong> | Transport:{' '}
+            Hops: <strong>{hops}</strong> | Min goats: <strong>{minGoats}</strong> | Transport:{' '}
             <strong>KSh {transportCost.toLocaleString()}</strong>
           </p>
         )}
 
         <div className="row">
-          {available.map(prod => {
+          {available.map((prod) => {
             const isAuction = prod.source === 'auction'
             return (
               <div key={prod._id} className="col-md-4 mb-4">
@@ -267,14 +268,10 @@ export default function Products({ initialProducts }) {
                   <div className="card-body d-flex flex-column">
                     <h5 className="card-title">{prod.name}</h5>
                     <p className="card-text fw-bold text-success">
-                      KSH {prod.price.toLocaleString()}
+                      KSH {Number(prod.price || 0).toLocaleString()}
                     </p>
-                    <p>
-                      <strong>Gender:</strong> {prod.gender || '—'}
-                    </p>
-                    <p className="mb-2">
-                      <strong>Age:</strong> {prod.ageRange || '—'}
-                    </p>
+                    <p><strong>Gender:</strong> {prod.gender || '—'}</p>
+                    <p className="mb-2"><strong>Age:</strong> {prod.ageRange || '—'}</p>
 
                     {isAuction && (
                       <span className="badge bg-warning text-dark mb-2">
@@ -283,10 +280,7 @@ export default function Products({ initialProducts }) {
                     )}
 
                     <div className="mb-3">
-                      <label
-                        htmlFor={`qty-${prod._id}`}
-                        className="form-label small"
-                      >
+                      <label htmlFor={`qty-${prod._id}`} className="form-label small">
                         Quantity
                       </label>
                       <input
@@ -297,8 +291,8 @@ export default function Products({ initialProducts }) {
                         min={minGoats}
                         max={prod.quantity}
                         value={quantities[prod._id] ?? minGoats}
-                        onChange={e =>
-                          setQuantities(qs => ({
+                        onChange={(e) =>
+                          setQuantities((qs) => ({
                             ...qs,
                             [prod._id]: Number(e.target.value)
                           }))
@@ -308,21 +302,13 @@ export default function Products({ initialProducts }) {
 
                     <div className="mt-auto">
                       <Link href={`/products/${prod._id}`} legacyBehavior>
-                        <a
-                          className="btn text-white w-100 mb-2"
-                          style={{ backgroundColor: '#001f3f' }}
-                        >
+                        <a className="btn text-white w-100 mb-2" style={{ backgroundColor: '#001f3f' }}>
                           View Details
                         </a>
                       </Link>
                       <button
                         className="btn btn-primary w-100"
-                        onClick={() =>
-                          handleAddToCart(
-                            prod,
-                            quantities[prod._id] ?? minGoats
-                          )
-                        }
+                        onClick={() => handleAddToCart(prod, quantities[prod._id] ?? minGoats)}
                       >
                         {isAuction ? 'Auction not yet open' : 'Add to Cart'}
                       </button>
@@ -345,8 +331,10 @@ export default function Products({ initialProducts }) {
 // Static generation with ISR
 export async function getStaticProps() {
   await dbConnect()
+
   const raw = await Product.find({}).lean()
-  const initialProducts = raw.map(p => ({
+
+  const initialProducts = raw.map((p) => ({
     _id: p._id.toString(),
     name: p.name,
     description: p.description,
@@ -357,7 +345,6 @@ export async function getStaticProps() {
     images: p.images || [],
     reservedUntil: p.reservedUntil?.toISOString() || null,
     sold: Boolean(p.sold),
-    // expose source so we can detect auction goats on the frontend
     source: p.source || null
   }))
 
