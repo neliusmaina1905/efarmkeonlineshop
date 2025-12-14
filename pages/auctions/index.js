@@ -1,9 +1,6 @@
 // pages/auctions/index.js
 import Head from 'next/head'
 import Link from 'next/link'
-import dbConnect from '../../lib/mongodb'
-import Auction from '../../models/Auction'
-import Product from '../../models/Product'
 
 export default function AuctionList({ auctions }) {
   return (
@@ -11,6 +8,7 @@ export default function AuctionList({ auctions }) {
       <Head>
         <title>Auctions • EfarmerKE</title>
       </Head>
+
       <main className="container py-4">
         <div className="d-flex justify-content-between mb-3">
           <Link href="/products" className="btn btn-success">
@@ -19,6 +17,7 @@ export default function AuctionList({ auctions }) {
         </div>
 
         <h2>Upcoming Auctions</h2>
+
         <div className="row">
           {auctions.length === 0 && <p>No upcoming auctions.</p>}
 
@@ -26,27 +25,19 @@ export default function AuctionList({ auctions }) {
             <div key={a._id} className="col-md-4 mb-4">
               <div className="card h-100">
                 <div className="card-body d-flex flex-column">
-                  <h5 className="card-title">
-                    {a.title || 'Untitled Auction'}
-                  </h5>
+                  <h5 className="card-title">{a.title || 'Untitled Auction'}</h5>
 
                   <p>
                     <strong>Location:</strong> {a.location || 'TBA'}
                     <br />
                     <strong>Starts:</strong>{' '}
-                    {a.startTime
-                      ? new Date(a.startTime).toLocaleString()
-                      : 'TBA'}
+                    {a.startTime ? new Date(a.startTime).toLocaleString() : 'TBA'}
                     <br />
-                    <strong>Available goats:</strong>{' '}
-                    {a.totalAvailableGoats}
+                    <strong>Available goats:</strong> {a.totalAvailableGoats}
                   </p>
 
                   <div className="mt-auto">
-                    <Link
-                      href={`/auctions/${a._id}`}
-                      className="btn btn-primary w-100"
-                    >
+                    <Link href={`/auctions/${a._id}`} className="btn btn-primary w-100">
                       View
                     </Link>
                   </div>
@@ -60,12 +51,16 @@ export default function AuctionList({ auctions }) {
   )
 }
 
-// ✅ Server-side every request (no stale cache)
-export async function getServerSideProps() {
+// ✅ ISR: cached + fast, refreshes in background
+export async function getStaticProps() {
+  const dbConnect = (await import('../../lib/mongodb')).default
+  const Auction = (await import('../../models/Auction')).default
+  const Product = (await import('../../models/Product')).default
+
   await dbConnect()
   const now = new Date()
 
-  // 1) Get all published + upcoming / running auctions (including items)
+  // 1) upcoming/running auctions
   const docs = await Auction.find({
     isPublished: { $ne: false },
     $or: [{ startTime: { $gte: now } }, { endTime: { $gte: now } }],
@@ -75,32 +70,34 @@ export async function getServerSideProps() {
     .lean()
 
   if (!docs.length) {
-    return { props: { auctions: [] } }
+    return { props: { auctions: [] }, revalidate: 30 }
   }
 
-  // 2) Build a mapping productId -> auctionId from auction.items
+  // 2) map productId -> auctionId and collect unique ids
   const productIdToAuctionId = new Map()
-  const productIds = []
+  const productIdsSet = new Set()
 
   for (const a of docs) {
     const aIdStr = a._id.toString()
     const itemIds = Array.isArray(a.items) ? a.items : []
     for (const pid of itemIds) {
       const pidStr = pid.toString()
-      productIds.push(pidStr)
+      productIdsSet.add(pidStr)
       productIdToAuctionId.set(pidStr, aIdStr)
     }
   }
 
-  // 3) Load those products and sum quantities per auction
-  const totalsMap = new Map()
+  const productIds = Array.from(productIdsSet)
 
+  // 3) sum quantities per auction
+  const totalsMap = new Map()
   if (productIds.length) {
     const products = await Product.find({
       _id: { $in: productIds },
       sold: { $ne: true },
+      source: 'auction',
     })
-      .select('quantity')
+      .select('_id quantity')
       .lean()
 
     for (const p of products) {
@@ -108,29 +105,24 @@ export async function getServerSideProps() {
       const auctionId = productIdToAuctionId.get(pidStr)
       if (!auctionId) continue
 
-      const q =
-        typeof p.quantity === 'number' && Number.isFinite(p.quantity)
-          ? p.quantity
-          : 1
-
-      const prev = totalsMap.get(auctionId) || 0
-      totalsMap.set(auctionId, prev + q)
+      const q = Number.isFinite(p.quantity) ? p.quantity : 1
+      totalsMap.set(auctionId, (totalsMap.get(auctionId) || 0) + q)
     }
   }
 
-  // 4) Build props array
   const auctions = docs.map((a) => {
     const aIdStr = a._id.toString()
-    const totalAvailableGoats = totalsMap.get(aIdStr) || 0
-
     return {
       _id: aIdStr,
       title: a.title ?? '',
       location: a.location ?? '',
       startTime: a.startTime?.toISOString?.() ?? null,
-      totalAvailableGoats,
+      totalAvailableGoats: totalsMap.get(aIdStr) || 0,
     }
   })
 
-  return { props: { auctions } }
+  return {
+    props: { auctions },
+    revalidate: 30, // refresh every 30s in the background
+  }
 }
