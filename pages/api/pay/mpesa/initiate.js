@@ -4,6 +4,19 @@ import dbConnect from '../../../../lib/mongodb'
 import Order from '../../../../models/Order'
 import mongoose from 'mongoose'
 
+function normalizeMsisdn(phone) {
+  let msisdn = String(phone || '').trim()
+  if (msisdn.startsWith('+')) msisdn = msisdn.slice(1)
+  msisdn = msisdn.replace(/\D/g, '')
+
+  if (msisdn.startsWith('0')) {
+    msisdn = '254' + msisdn.slice(1)
+  } else if (/^[17]\d{8}$/.test(msisdn)) {
+    msisdn = '254' + msisdn
+  }
+  return msisdn
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
@@ -22,8 +35,10 @@ export default async function handler(req, res) {
     phone,
     amount,
 
+    // optional link to existing order
     orderId,
 
+    // optional order details (if you want initiate.js to create/upsert the order)
     customerName,
     county,
     constituency,
@@ -37,21 +52,18 @@ export default async function handler(req, res) {
     transportMeta,
   } = req.body || {}
 
-  if (!phone || !amount) {
+  if (!phone || amount === undefined || amount === null) {
     return res.status(400).json({ error: 'Missing phone or amount' })
   }
 
-  // Normalize MSISDN to 2547XXXXXXXX
-  let msisdn = String(phone).trim()
-  if (msisdn.startsWith('+')) msisdn = msisdn.slice(1)
-  msisdn = msisdn.replace(/\D/g, '')
-  if (msisdn.startsWith('0')) {
-    msisdn = '254' + msisdn.slice(1)
-  } else if (/^[17]\d{8}$/.test(msisdn)) {
-    msisdn = '254' + msisdn
+  const msisdn = normalizeMsisdn(phone)
+  const amt = Number(amount)
+  if (!msisdn || !Number.isFinite(amt) || amt <= 0) {
+    return res.status(400).json({ error: 'Invalid phone or amount' })
   }
 
   try {
+    // 1) OAuth token
     const key = process.env.MPESA_CONSUMER_KEY
     const secret = process.env.MPESA_CONSUMER_SECRET
     if (!key || !secret) throw new Error('M-Pesa credentials not configured')
@@ -61,12 +73,15 @@ export default async function handler(req, res) {
       'https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
       { headers: { Authorization: `Basic ${authHeader}` } }
     )
+
     if (!tokenRes.ok) {
       const text = await tokenRes.text().catch(() => '')
       throw new Error(`OAuth error: ${tokenRes.status} ${text}`)
     }
+
     const { access_token } = await tokenRes.json()
 
+    // 2) STK payload
     const shortcode = process.env.MPESA_SHORTCODE
     const passkey = process.env.MPESA_PASSKEY
     const callbackUrl = process.env.MPESA_CALLBACK_URL
@@ -82,7 +97,7 @@ export default async function handler(req, res) {
       Password: password,
       Timestamp: timestamp,
       TransactionType: 'CustomerPayBillOnline',
-      Amount: Number(amount),
+      Amount: amt,
       PartyA: msisdn,
       PartyB: shortcode,
       PhoneNumber: msisdn,
@@ -91,6 +106,7 @@ export default async function handler(req, res) {
       TransactionDesc: 'Goat Purchase',
     }
 
+    // 3) STK request
     const stkRes = await fetch('https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest', {
       method: 'POST',
       headers: {
@@ -106,63 +122,70 @@ export default async function handler(req, res) {
     }
 
     const data = await stkRes.json()
-
     const checkoutId = data?.CheckoutRequestID
+
+    // 4) Ensure order exists / is linked to CheckoutRequestID (so polling works)
     if (checkoutId) {
       await dbConnect()
 
+      const pm = paymentMethod || 'mpesa'
+
       // Case A: attach tracking to an existing order
       if (orderId && mongoose.Types.ObjectId.isValid(orderId)) {
-        const $set = {
+        const setObj = {
           tracking: checkoutId,
           phone: msisdn,
           status: 'pending',
-          paymentMethod: paymentMethod || 'mpesa',
+          paymentMethod: pm,
         }
+        if (source) setObj.source = source
+        if (transportMeta) setObj.transportMeta = transportMeta
 
-        // only set these if actually provided (avoid undefined writes)
-        if (source) $set.source = source
-        if (transportMeta) $set.transportMeta = transportMeta
-
-        await Order.findByIdAndUpdate(orderId, { $set }, { new: true })
+        await Order.findByIdAndUpdate(orderId, { $set: setObj }, { new: true })
       } else {
-        // Case B: create minimal order so polling works
-        const safeTotal = Number.isFinite(Number(total)) ? Number(total) : Number(amount)
+        // Case B: upsert a minimal order by tracking id
+        const safeTotal = Number.isFinite(Number(total)) && Number(total) > 0 ? Number(total) : amt
         const safeCart = Array.isArray(cart) ? cart : []
 
         const normalizedAddress =
-          address ||
-          [String(town || '').trim(), String(ward || '').trim(), String(constituency || '').trim(), String(county || '').trim()]
+          (address && String(address).trim()) ||
+          [town, ward, constituency, county]
+            .map((x) => String(x || '').trim())
             .filter(Boolean)
             .join(', ')
 
+        // IMPORTANT:
+        // - Put "insert-only" fields in $setOnInsert
+        // - Put "always update" fields in $set
+        // - NEVER duplicate same field in both
+        const setOnInsert = {
+          customerName: customerName || '',
+          address: normalizedAddress || '',
+          county: String(county || '').trim(),
+          constituency: String(constituency || '').trim(),
+          ward: String(ward || '').trim(),
+          town: String(town || '').trim(),
+          cart: safeCart,
+          total: safeTotal,
+          paid: 0,
+          balance: safeTotal,
+          placedAt: new Date(),
+          inventoryDeducted: false,
+        }
+        if (source) setOnInsert.source = source
+        else setOnInsert.source = 'catalog'
+
+        if (transportMeta) setOnInsert.transportMeta = transportMeta
+
+        const setObj = {
+          phone: msisdn,
+          paymentMethod: pm,
+          status: 'pending', // ✅ only here (NOT in $setOnInsert)
+        }
+
         await Order.findOneAndUpdate(
           { tracking: checkoutId },
-          {
-            // NOTE: do NOT duplicate fields between $setOnInsert and $set
-            $setOnInsert: {
-              customerName: customerName || '',
-              address: normalizedAddress || '',
-              county: county || '',
-              constituency: (constituency || '').trim(),
-              ward: (ward || '').trim(),
-              town: (town || '').trim(),
-              cart: safeCart,
-              total: safeTotal,
-              paid: 0,
-              balance: safeTotal,
-              status: 'pending',
-              placedAt: new Date(),
-              source: source || 'catalog',
-              transportMeta: transportMeta || undefined,
-              inventoryDeducted: false,
-            },
-            $set: {
-              phone: msisdn,
-              paymentMethod: paymentMethod || 'mpesa',
-              status: 'pending',
-            },
-          },
+          { $setOnInsert: setOnInsert, $set: setObj },
           { upsert: true, new: true }
         )
       }
