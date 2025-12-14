@@ -4,18 +4,14 @@ import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
 
 export default async function handler(req, res) {
+  // ✅ FIX B: Force no-store (admin list should not be cached)
+  res.setHeader('Cache-Control', 'no-store, max-age=0')
+
   await dbConnect()
   const { method, query } = req
 
   if (method === 'GET') {
     try {
-      // ✅ caching (tune as you like)
-      // auctions + items can be cached briefly because they don’t change every second
-      res.setHeader(
-        'Cache-Control',
-        'public, s-maxage=10, stale-while-revalidate=30'
-      )
-
       const filter = {}
       const nowDate = new Date()
 
