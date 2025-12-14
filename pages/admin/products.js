@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
+import { uploadToSpacesDirect } from '@/lib/directUpload'
 
 export default function AdminProducts() {
   const [products, setProducts] = useState([])
@@ -40,14 +41,19 @@ export default function AdminProducts() {
     return isNaN(d.getTime()) ? '' : d.toLocaleDateString()
   }
 
-  // load products
+  // load products (supports new API response: { items, total, page, limit, ... })
   const fetchProducts = async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/products')
+      // Admin view: you likely want everything including non-catalog and sold
+      // If you prefer catalog-only, remove all=true
+      const res = await fetch('/api/products?all=true&page=1&limit=50')
       if (!res.ok) throw new Error(res.statusText)
       const data = await res.json()
-      setProducts(Array.isArray(data) ? data : [])
+
+      // New API returns {items: [...]}
+      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+      setProducts(items)
       setSelected([])
     } catch (err) {
       console.error(err)
@@ -121,15 +127,9 @@ export default function AdminProducts() {
     setMessage('')
   }
 
-  // upload helper
+  // ✅ Direct upload helper (server only signs; browser uploads to Spaces)
   const uploadFile = async (file) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    const res = await fetch('/api/upload', { method: 'POST', body: fd })
-    if (!res.ok) throw new Error('Upload failed')
-    const json = await res.json()
-    if (!json?.url) throw new Error('Upload failed: missing url')
-    return json.url
+    return uploadToSpacesDirect(file)
   }
 
   // form handlers
@@ -149,6 +149,7 @@ export default function AdminProducts() {
     setMessage('')
 
     try {
+      // Upload media first (direct to Spaces)
       const images = await Promise.all(imageFiles.map(uploadFile))
       const video = videoFile ? await uploadFile(videoFile) : undefined
 
