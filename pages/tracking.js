@@ -1,5 +1,4 @@
 // pages/tracking.js
-
 import { useRouter } from 'next/router'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -9,48 +8,60 @@ export default function Tracking() {
   const router = useRouter()
   const { code } = router.query
 
-  const [order, setOrder]           = useState(null)
-  const [loading, setLoading]       = useState(false)
-  const [error, setError]           = useState('')
+  const [order, setOrder] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [payProcessing, setPayProcessing] = useState(false)
-  const [toast, setToast]           = useState('')
+  const [toast, setToast] = useState('')
 
   const STATUS_STEPS = [
-    { key: 'pending',          label: 'Payment initiated' },
-    { key: 'paid',             label: 'Deposit paid'      },
-    { key: 'packed',           label: 'Order packed'      },
-    { key: 'out_for_delivery', label: 'Out for delivery'  },
-    { key: 'delivered',        label: 'Delivered'         },
+    { key: 'pending', label: 'Payment initiated' },
+    { key: 'paid', label: 'Deposit paid' },
+    { key: 'packed', label: 'Order packed' },
+    { key: 'out_for_delivery', label: 'Out for delivery' },
+    { key: 'delivered', label: 'Delivered' },
   ]
 
   useEffect(() => {
     if (!code) return
     setLoading(true)
     setError('')
+
     fetch(`/api/orders/${code}`, { cache: 'no-store' })
-      .then(res => {
+      .then((res) => {
         if (!res.ok) {
           if (res.status === 404) throw new Error('Order not found')
           throw new Error('Lookup failed')
         }
         return res.json()
       })
-      .then(data => setOrder({ tracking: code, ...data }))
-      .catch(err => setError(err.message))
+      .then((data) => {
+        // IMPORTANT:
+        // - "code" can be either orderId or tracking (your API supports both).
+        // - Keep a stable identifier for PATCH (use orderId when possible).
+        setOrder({
+          ...data,
+          orderId: data._id || (data.id ?? null), // if your API ever returns it
+          lookupCode: code,                       // whatever user used to open this page
+          paymentTracking: data.tracking || null,  // current checkout id if any
+        })
+      })
+      .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
   }, [code])
 
-  const showToast = msg => {
+  const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  async function initiateMpesaPayment(phone, amount) {
+  async function initiateMpesaPayment({ phone, amount, orderId }) {
     const res = await fetch('/api/pay/mpesa/initiate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, amount })
+      body: JSON.stringify({ phone, amount, orderId }), // ✅ FIX: include orderId
     })
+
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }))
       throw new Error(err.error || res.statusText)
@@ -59,7 +70,7 @@ export default function Tracking() {
   }
 
   function pollForPayment(checkoutId) {
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       const start = Date.now()
       const iv = setInterval(async () => {
         if (Date.now() - start > 30_000) {
@@ -87,49 +98,68 @@ export default function Tracking() {
 
   async function handlePayBalance() {
     if (!order) return
+    if (!order.orderId && !mongooseLike(code)) {
+      // Not blocking, but safety note (won’t show unless this weird case happens)
+      showToast('Cannot identify order to attach payment. Open tracking using orderId.')
+      return
+    }
+
     setPayProcessing(true)
     showToast('Initiating payment for remaining balance…')
 
     try {
-      // 1) kick off STK Push for balance
-      const { CheckoutRequestID, ResponseCode } = await initiateMpesaPayment(order.phone, order.balance)
-      if (ResponseCode !== '0') {
-        throw new Error('Payment initiation failed')
+      // 1) STK Push for balance (must include orderId)
+      const { CheckoutRequestID, ResponseCode, errorMessage } =
+        await initiateMpesaPayment({
+          phone: order.phone,
+          amount: order.balance,
+          orderId: order.orderId || code, // ✅ FIX: pass orderId (fallback to code)
+        })
+
+      if (ResponseCode !== '0' || !CheckoutRequestID) {
+        throw new Error(errorMessage || 'Payment initiation failed')
       }
+
       showToast('Approve payment on your phone…')
 
-      // 2) persist the new tracking ID
-      await fetch(`/api/orders/${order.tracking}`, {
+      // 2) persist the new tracking ID ON THE ORDER DOCUMENT
+      // Use orderId to patch (best), fallback to the original code (it can be id)
+      const patchTarget = order.orderId || code
+
+      await fetch(`/api/orders/${patchTarget}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newTracking: CheckoutRequestID })
+        body: JSON.stringify({ newTracking: CheckoutRequestID, status: 'pending' }),
       })
 
-      // 3) switch polling over to the new ID
-      setOrder(o => ({ ...o, tracking: CheckoutRequestID }))
-      setLoading(false)       // just in case
-      setPayProcessing(false)
-      setToast('Waiting for your payment confirmation…')
-      setPayProcessing(true)
+      // 3) poll using the NEW checkout id (do NOT overwrite order identity)
+      setOrder((o) => ({ ...o, paymentTracking: CheckoutRequestID }))
+      showToast('Waiting for your payment confirmation…')
+
       const paid = await pollForPayment(CheckoutRequestID)
       if (!paid) throw new Error('Payment failed or timed out')
 
-      // 4) finally mark delivered
+      // 4) after payment: update status (your business logic)
       const patch = await fetch(`/api/orders/${CheckoutRequestID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'delivered' })
+        body: JSON.stringify({ status: 'delivered' }),
       })
       if (!patch.ok) throw new Error('Could not update order status')
 
       showToast('Payment received and order delivered!')
-      setOrder(o => ({ ...o, status: 'delivered' }))
+      setOrder((o) => ({ ...o, status: 'delivered' }))
     } catch (err) {
       console.error(err)
-      showToast('Error: ' + err.message)
+      showToast('Error: ' + (err.message || 'Unknown error'))
     } finally {
       setPayProcessing(false)
     }
+  }
+
+  // tiny helper: detect if string looks like a Mongo ObjectId (no mongoose import in frontend)
+  function mongooseLike(v) {
+    return typeof v === 'string' && /^[a-fA-F0-9]{24}$/.test(v)
   }
 
   return (
@@ -144,18 +174,25 @@ export default function Tracking() {
         <h2 className="mb-4">Track Your Order</h2>
         {!code && <p>Invalid link. No tracking code provided.</p>}
         {code && loading && <p>Loading…</p>}
-        {code && error   && <div className="alert alert-danger">{error}</div>}
+        {code && error && <div className="alert alert-danger">{error}</div>}
 
         {order && (
           <>
-            <h5>Tracking Code: <strong>{order.tracking}</strong></h5>
+            <h5>
+              Tracking Code:{' '}
+              <strong>{order.paymentTracking || order.tracking || order.lookupCode}</strong>
+            </h5>
+
             <ul className="list-group mb-3">
               {STATUS_STEPS.map((step, idx) => {
-                const active = idx <= STATUS_STEPS.findIndex(s => s.key === order.status)
+                const currentIdx = STATUS_STEPS.findIndex((s) => s.key === order.status)
+                const active = currentIdx >= 0 ? idx <= currentIdx : idx === 0
                 return (
                   <li
                     key={step.key}
-                    className={`list-group-item d-flex justify-content-between align-items-center ${active ? 'active' : ''}`}
+                    className={`list-group-item d-flex justify-content-between align-items-center ${
+                      active ? 'active' : ''
+                    }`}
                   >
                     {step.label}
                     {active && <span className="badge bg-light text-dark">✓</span>}
@@ -168,13 +205,13 @@ export default function Tracking() {
               <button
                 className="btn btn-primary"
                 onClick={handlePayBalance}
-                disabled={payProcessing || order.balance == null}
+                disabled={payProcessing || order.balance == null || Number(order.balance) <= 0}
               >
                 {payProcessing
                   ? 'Processing…'
-                  : `Pay Remaining KSH ${order.balance != null
-                      ? order.balance.toLocaleString()
-                      : '0'}`}
+                  : `Pay Remaining KSH ${
+                      order.balance != null ? Number(order.balance).toLocaleString() : '0'
+                    }`}
               </button>
             )}
 
@@ -189,7 +226,7 @@ export default function Tracking() {
         )}
 
         {toast && (
-          <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex:2000 }}>
+          <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 2000 }}>
             <div className="toast show">{toast}</div>
           </div>
         )}
