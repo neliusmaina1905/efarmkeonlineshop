@@ -4,8 +4,6 @@ import Order from '../../../models/Order'
 import Product from '../../../models/Product'
 import mongoose from 'mongoose'
 
-const RESERVE_SECONDS = 10 * 60 // 10 minutes
-
 export default async function handler(req, res) {
   await dbConnect()
   const { method, body } = req
@@ -22,8 +20,6 @@ export default async function handler(req, res) {
     }
 
     case 'POST': {
-      const reservedIds = []
-
       try {
         const {
           user,
@@ -82,68 +78,47 @@ export default async function handler(req, res) {
         const tw = String(town || '').trim()
         const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
-        const now = new Date()
-        const reservedUntil = new Date(Date.now() + RESERVE_SECONDS * 1000)
-
-        // ✅ FIX 1: self-heal expired reservations globally
-        // prevents "stuck reserved" items from blocking new checkouts
-        await Product.updateMany(
-          { reservedUntil: { $lt: now } },
-          { $set: { reservedUntil: null } }
-        )
-
-        // ---- reserve inventory atomically (per item) ----
+        // ✅ NO RESERVATIONS:
+        // just validate each cart item exists and has enough stock right now
         for (const item of cart) {
           const productId = item?.id
           const qty = Number(item?.quantity || 0)
 
           if (!mongoose.isValidObjectId(productId) || !Number.isFinite(qty) || qty <= 0) {
-            // release anything already reserved
-            if (reservedIds.length) {
-              await Product.updateMany(
-                { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } }
-              )
-            }
-            return res.status(400).json({ error: 'Invalid cart item' })
+            return res.status(400).json({
+              error: 'Invalid cart item',
+              failedItem: { id: String(productId || ''), qty },
+            })
           }
 
-          // Reserve only if:
-          // - not sold
-          // - has enough quantity
-          // - not reserved OR reservation expired
-          const updated = await Product.findOneAndUpdate(
-            {
-              _id: productId,
-              sold: { $ne: true },
-              quantity: { $gte: qty },
-              $or: [{ reservedUntil: null }, { reservedUntil: { $lt: now } }],
-            },
-            { $set: { reservedUntil } },
-            { new: true }
-          ).lean()
+          const product = await Product.findById(productId)
+            .select('quantity sold approved')
+            .lean()
 
-          if (!updated) {
-            // release previously reserved items
-            if (reservedIds.length) {
-              await Product.updateMany(
-                { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } }
-              )
-            }
-
-            // ✅ Better debug: tell which product failed (safe to expose id + qty)
+          if (!product) {
             return res.status(409).json({
-              error: 'One or more items are out of stock or reserved',
+              error: 'One or more items are out of stock',
               failedItem: { id: String(productId), qty },
             })
           }
 
-          reservedIds.push(updated._id)
+          if (product.sold === true || product.approved === false) {
+            return res.status(409).json({
+              error: 'One or more items are out of stock',
+              failedItem: { id: String(productId), qty },
+            })
+          }
+
+          if (Number(product.quantity || 0) < qty) {
+            return res.status(409).json({
+              error: 'One or more items are out of stock',
+              failedItem: { id: String(productId), qty },
+            })
+          }
         }
 
-        // ---- create order AFTER reservation ----
-        // ✅ FIX 2: never store "INIT"; also omit field before STK (undefined / missing field)
+        // ✅ Tracking rule:
+        // never store "INIT"; omit tracking field until STK gives CheckoutRequestID
         const cleanedTracking =
           tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
             ? String(tracking).trim()
@@ -172,7 +147,6 @@ export default async function handler(req, res) {
           ...(user ? { user } : {}),
           ...(transportMeta ? { transportMeta } : {}),
 
-          reservedUntil, // order-level hold timeout
           inventoryDeducted: false,
         }
 
@@ -180,19 +154,6 @@ export default async function handler(req, res) {
         return res.status(201).json(order)
       } catch (err) {
         console.error(err)
-
-        // release anything reserved if order creation failed
-        try {
-          if (reservedIds.length) {
-            await Product.updateMany(
-              { _id: { $in: reservedIds } },
-              { $set: { reservedUntil: null } }
-            )
-          }
-        } catch (releaseErr) {
-          console.error('Failed to release reserved items after error:', releaseErr)
-        }
-
         return res.status(400).json({ error: err.message || 'Bad request' })
       }
     }
