@@ -9,7 +9,7 @@ export default function PayByToken() {
 
   const [order, setOrder] = useState(null)
   const [phone, setPhone] = useState('')
-  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
+  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed' | 'partial'
   const [fail, setFail] = useState('')
   const [toast, setToast] = useState('')
   const [tracking, setTracking] = useState(null)
@@ -54,7 +54,6 @@ export default function PayByToken() {
       setFail('')
       showToast('Initiating M-Pesa payment…')
 
-      // 1) Initiate STK using orderId (correct)
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -74,10 +73,7 @@ export default function PayByToken() {
         throw new Error(errorMessage || 'STK Push failed')
       }
 
-      // ✅ No need to PATCH order here:
-      // initiate.js already writes tracking/status/paymentMethod to the order.
-
-      setTracking(CheckoutRequestID) // used only for UI/poll start
+      setTracking(CheckoutRequestID)
       showToast('Approve payment on your phone.')
     } catch (e2) {
       setStatus('failed')
@@ -85,7 +81,7 @@ export default function PayByToken() {
     }
   }
 
-  // Poll by stable identifier (order._id), not by changing tracking
+  // Poll by stable identifier (order._id)
   useEffect(() => {
     if (!tracking || !order?._id) return
 
@@ -96,12 +92,14 @@ export default function PayByToken() {
 
         const { status: s, failedReason } = await res.json()
 
-        if (s === 'paid' || s === 'failed') {
+        // ✅ FIX 2: stop polling on partial too
+        if (s === 'paid' || s === 'partial' || s === 'failed') {
           clearInterval(iv)
           setStatus(s)
 
-          if (s === 'paid') {
-            showToast('Payment successful!')
+          // ✅ FIX 2: treat partial as success (deposit)
+          if (s === 'paid' || s === 'partial') {
+            showToast(s === 'paid' ? 'Payment successful!' : 'Deposit received!')
           } else {
             setFail(failedReason || 'Payment failed')
           }
@@ -130,6 +128,17 @@ export default function PayByToken() {
         <Head><title>Thank You • EfarmerKE</title></Head>
         <h2>Thank you, {order.customerName}!</h2>
         <p className="text-success">Payment received.</p>
+      </div>
+    )
+  }
+
+  // Optional: if you want a special UI for deposit success
+  if (status === 'partial') {
+    return (
+      <div className="container py-4">
+        <Head><title>Deposit Received • EfarmerKE</title></Head>
+        <h2>Thank you, {order.customerName}!</h2>
+        <p className="text-success">Deposit received successfully.</p>
       </div>
     )
   }
