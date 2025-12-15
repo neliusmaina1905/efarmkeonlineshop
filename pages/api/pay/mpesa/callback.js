@@ -22,14 +22,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    const {
-      CheckoutRequestID,
-      ResultCode,
-      ResultDesc,
-      CallbackMetadata,
-    } = cb
-
-    // Normalize ResultCode (Safaricom may send "0" as string)
+    const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
     const rc = Number(ResultCode)
 
     const meta = (CallbackMetadata?.Item || []).reduce((acc, it) => {
@@ -39,6 +32,7 @@ export default async function handler(req, res) {
 
     await dbConnect()
 
+    // Your system uses tracking === CheckoutRequestID after initiation
     const order = await Order.findOne({ tracking: CheckoutRequestID })
     if (!order) {
       console.warn('Order not found for tracking:', CheckoutRequestID)
@@ -47,17 +41,6 @@ export default async function handler(req, res) {
 
     /* ---------------- PAYMENT FAILED ---------------- */
     if (rc !== 0) {
-      // release reservations if any
-      if (Array.isArray(order.cart) && order.cart.length) {
-        const ids = order.cart.map(i => i?.id).filter(mongoose.isValidObjectId)
-        if (ids.length) {
-          await Product.updateMany(
-            { _id: { $in: ids } },
-            { $set: { reservedUntil: null } }
-          )
-        }
-      }
-
       order.status = 'failed'
       order.failedReason = ResultDesc || 'STK failed'
       await order.save()
@@ -67,39 +50,34 @@ export default async function handler(req, res) {
 
     /* ---------------- PAYMENT SUCCESS ---------------- */
     const amount = Number(meta.Amount || 0)
-    const receipt = meta.MpesaReceiptNumber
+    const receipt = meta.MpesaReceiptNumber || null
 
-    // If receipt is missing, still ACK but log it
-    if (!receipt) {
-      console.warn('Payment success but missing receipt:', meta)
-    }
-
-    // Idempotency: if we already processed this receipt, do nothing
+    // Idempotency:
+    // If we already stored this receipt, do nothing.
     if (receipt && order.receipt && order.receipt === receipt) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    // Apply payment
-    order.paid = Number(order.paid || 0) + amount
-    const total = Number(order.total || 0)
-    order.balance = Math.max(0, total - order.paid)
-    order.paidAt = new Date()
+    // Apply payment (if amount is present)
+    if (Number.isFinite(amount) && amount > 0) {
+      order.paid = Number(order.paid || 0) + amount
+    }
 
+    const total = Number(order.total || 0)
+    order.balance = Math.max(0, total - Number(order.paid || 0))
+    order.paidAt = new Date()
     if (receipt) order.receipt = receipt
 
-    // ✅ Set correct status for deposit vs full pay
-    if (order.paid >= total) {
-      order.status = 'paid'
-    } else if (order.paid > 0) {
-      order.status = 'partial'
-    } else {
-      order.status = 'pending'
-    }
+    // Deposit vs full pay
+    if (order.paid >= total) order.status = 'paid'
+    else if (order.paid > 0) order.status = 'partial'
+    else order.status = 'pending'
 
     await order.save()
 
     /* ---------------- INVENTORY DEDUCTION (ONLY WHEN FULLY PAID) ----------------
-       IMPORTANT: Never downgrade a paid order due to inventory issues.
+       No reservation logic anymore. Deduct stock when fully paid.
+       Never downgrade payment status if stock deduction fails.
     */
     if (order.status === 'paid' && order.inventoryDeducted !== true) {
       let hadInventoryIssue = false
@@ -109,16 +87,14 @@ export default async function handler(req, res) {
         const qty = Number(item?.quantity || 0)
 
         if (!mongoose.isValidObjectId(productId) || !Number.isFinite(qty) || qty <= 0) {
+          hadInventoryIssue = true
           continue
         }
 
         try {
           const updated = await Product.findOneAndUpdate(
-            { _id: productId, quantity: { $gte: qty } },
-            {
-              $inc: { quantity: -qty },
-              $set: { reservedUntil: null },
-            },
+            { _id: productId, sold: { $ne: true }, quantity: { $gte: qty } },
+            { $inc: { quantity: -qty } },
             { new: true }
           )
 
@@ -128,10 +104,7 @@ export default async function handler(req, res) {
           }
 
           if (Number(updated.quantity) <= 0) {
-            await Product.updateOne(
-              { _id: productId },
-              { $set: { sold: true } }
-            )
+            await Product.updateOne({ _id: productId }, { $set: { sold: true } })
           }
         } catch (invErr) {
           console.error('Inventory deduction error:', invErr)
@@ -142,7 +115,7 @@ export default async function handler(req, res) {
       order.inventoryDeducted = true
 
       if (hadInventoryIssue) {
-        // ✅ Align with your schema enum
+        // keep it paid but flag for review
         order.status = 'needs_review'
         order.failedReason =
           order.failedReason || 'Inventory issue after payment (manual review required)'
