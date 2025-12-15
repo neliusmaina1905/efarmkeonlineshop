@@ -1,7 +1,7 @@
 // pages/api/pay/mpesa/initiate.js
 import { Buffer } from 'buffer'
-import dbConnect from '../../../../lib/mongodb'
-import Order from '../../../../models/Order'
+import dbConnect from '../../../lib/mongodb'
+import Order from '../../../models/Order'
 import mongoose from 'mongoose'
 
 const OAUTH_URL =
@@ -17,7 +17,7 @@ function pickOrderIdentifier(body) {
     body?.order?._id ||
     body?.order?._id?.toString?.() ||
     body?.order || // sometimes order is a string id
-    body?.tracking ||
+    body?.tracking || // fallback ONLY if you really send a tracking/id string
     null
   )
 }
