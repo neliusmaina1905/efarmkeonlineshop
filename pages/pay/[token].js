@@ -17,7 +17,6 @@ export default function PayByToken() {
   const depositAmount = useMemo(() => {
     if (!order) return 0
     const total = Number(order.total || 0)
-    // Auction => 100% ; Regular => 50%
     return order.source === 'auction' ? total : Math.round(total * 0.5)
   }, [order])
 
@@ -52,21 +51,22 @@ export default function PayByToken() {
 
     try {
       setStatus('pending')
+      setFail('')
       showToast('Initiating M-Pesa payment…')
 
-      // 1) Initiate STK using orderId (THIS IS THE FIX)
+      // 1) Initiate STK using orderId (correct)
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone,
           amount: depositAmount,
-          orderId: order._id, // ✅ IMPORTANT
+          orderId: order._id,
         }),
       })
 
-      if (!resp.ok) throw new Error('M-Pesa initiation failed')
-      const data = await resp.json()
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) throw new Error(data?.error || 'M-Pesa initiation failed')
 
       const { CheckoutRequestID, ResponseCode, errorMessage } = data
 
@@ -74,38 +74,24 @@ export default function PayByToken() {
         throw new Error(errorMessage || 'STK Push failed')
       }
 
-      // 2) Update the order to store tracking using your existing PATCH route
-      // /api/orders/[tracking].js supports "id OR tracking" in the URL
-      const patchRes = await fetch(`/api/orders/${order._id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'pending',
-          newTracking: CheckoutRequestID,
-          // paid is managed by callback, so we don’t force it here
-        }),
-      })
+      // ✅ No need to PATCH order here:
+      // initiate.js already writes tracking/status/paymentMethod to the order.
 
-      if (!patchRes.ok) {
-        // Not fatal to STK itself, but you want to know
-        console.warn('Order PATCH failed:', await patchRes.text())
-      }
-
-      setTracking(CheckoutRequestID)
+      setTracking(CheckoutRequestID) // used only for UI/poll start
       showToast('Approve payment on your phone.')
-    } catch (e) {
+    } catch (e2) {
       setStatus('failed')
-      setFail(e.message || 'Payment initiation failed')
+      setFail(e2.message || 'Payment initiation failed')
     }
   }
 
-  // Poll order by tracking (CheckoutRequestID)
+  // Poll by stable identifier (order._id), not by changing tracking
   useEffect(() => {
-    if (!tracking) return
+    if (!tracking || !order?._id) return
 
     const iv = setInterval(async () => {
       try {
-        const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
+        const res = await fetch(`/api/orders/${order._id}`, { cache: 'no-store' })
         if (!res.ok) return
 
         const { status: s, failedReason } = await res.json()
@@ -120,13 +106,13 @@ export default function PayByToken() {
             setFail(failedReason || 'Payment failed')
           }
         }
-      } catch (e) {
-        console.error('Polling error:', e)
+      } catch (e3) {
+        console.error('Polling error:', e3)
       }
     }, 2000)
 
     return () => clearInterval(iv)
-  }, [tracking])
+  }, [tracking, order?._id])
 
   // UI
   if (!order) {
