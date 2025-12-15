@@ -1,59 +1,12 @@
 // pages/pay/[token].js
 import Head from 'next/head'
 import { useRouter } from 'next/router'
-import { useEffect, useMemo, useState, useContext } from 'react'
-import { loadStripe } from '@stripe/stripe-js'
-import {
-  Elements,
-  CardElement,
-  useStripe,
-  useElements
-} from '@stripe/react-stripe-js'
-
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PK)
-
-function CardPay({ amount, label, onSuccess, onError }) {
-  const stripe = useStripe()
-  const elements = useElements()
-  const [busy, setBusy] = useState(false)
-
-  const handle = async (e) => {
-    e.preventDefault()
-    if (!stripe || !elements) return
-    setBusy(true)
-    try {
-      const { clientSecret } = await fetch('/api/pay/stripe/create-payment-intent', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ amount })
-      }).then(r=>r.json())
-      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-        payment_method: { card: elements.getElement(CardElement) }
-      })
-      if (error) onError(error.message)
-      else if (paymentIntent.status === 'succeeded') onSuccess(paymentIntent.id)
-    } catch (e) {
-      onError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={handle}>
-      <div className="mb-3">
-        <CardElement options={{ style:{ base:{ fontSize:'16px' } } }} />
-      </div>
-      <button className="btn btn-primary" disabled={!stripe || busy}>
-        {busy ? 'Processing…' : label}
-      </button>
-    </form>
-  )
-}
+import { useEffect, useMemo, useState } from 'react'
 
 export default function PayByToken() {
   const router = useRouter()
   const { token } = router.query
+
   const [order, setOrder] = useState(null)
   const [phone, setPhone] = useState('')
   const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
@@ -70,104 +23,112 @@ export default function PayByToken() {
 
   const showToast = (m) => {
     setToast(m)
-    setTimeout(()=>setToast(''), 3000)
+    setTimeout(() => setToast(''), 3000)
   }
 
+  // Load order from token
   useEffect(() => {
     if (!token) return
     ;(async () => {
-      const res = await fetch(`/api/payment-links/${token}`, { cache:'no-store' })
-      if (!res.ok) {
-        showToast('Invalid or expired link.')
-        return
+      try {
+        const res = await fetch(`/api/payment-links/${token}`, { cache: 'no-store' })
+        if (!res.ok) {
+          showToast('Invalid or expired link.')
+          return
+        }
+        const data = await res.json()
+        setOrder(data)
+        setPhone(data.phone || '')
+      } catch (e) {
+        showToast(e.message || 'Failed to load payment link.')
       }
-      const data = await res.json()
-      setOrder(data)
-      setPhone(data.phone || '')
     })()
   }, [token])
 
-  // M-Pesa flow: initiate then poll like checkout using tracking id
+  // M-Pesa flow: initiate then poll
   const payMpesa = async (e) => {
     e.preventDefault()
-    if (!order) return
+    if (!order?._id) return
+
     try {
       setStatus('pending')
-      const resp = await fetch('/api/pay/mpesa/initiate', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ phone, amount: depositAmount })
-      })
-      if (!resp.ok) throw new Error('M-Pesa initiation failed')
-      const { CheckoutRequestID, ResponseCode } = await resp.json()
-      if (ResponseCode !== '0') throw new Error('STK Push failed')
-      setTracking(CheckoutRequestID)
+      showToast('Initiating M-Pesa payment…')
 
-      // Attach tracking to order & set pending
-      await fetch('/api/orders', {
-        method:'PATCH',
-        headers:{'Content-Type':'application/json'},
+      // 1) Initiate STK using orderId (THIS IS THE FIX)
+      const resp = await fetch('/api/pay/mpesa/initiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          token, // tell server which order (by token) to update
-          patch: { status:'pending', tracking: CheckoutRequestID, paymentMethod:'mpesa' }
-        })
+          phone,
+          amount: depositAmount,
+          orderId: order._id, // ✅ IMPORTANT
+        }),
       })
+
+      if (!resp.ok) throw new Error('M-Pesa initiation failed')
+      const data = await resp.json()
+
+      const { CheckoutRequestID, ResponseCode, errorMessage } = data
+
+      if (ResponseCode !== '0' || !CheckoutRequestID) {
+        throw new Error(errorMessage || 'STK Push failed')
+      }
+
+      // 2) Update the order to store tracking using your existing PATCH route
+      // /api/orders/[tracking].js supports "id OR tracking" in the URL
+      const patchRes = await fetch(`/api/orders/${order._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'pending',
+          newTracking: CheckoutRequestID,
+          // paid is managed by callback, so we don’t force it here
+        }),
+      })
+
+      if (!patchRes.ok) {
+        // Not fatal to STK itself, but you want to know
+        console.warn('Order PATCH failed:', await patchRes.text())
+      }
+
+      setTracking(CheckoutRequestID)
       showToast('Approve payment on your phone.')
     } catch (e) {
       setStatus('failed')
-      setFail(e.message)
+      setFail(e.message || 'Payment initiation failed')
     }
   }
 
-  // Poll order by tracking (your existing /api/orders/[tracking] behavior)
+  // Poll order by tracking (CheckoutRequestID)
   useEffect(() => {
     if (!tracking) return
+
     const iv = setInterval(async () => {
-      const res = await fetch(`/api/orders/${tracking}`, { cache:'no-store' })
-      if (!res.ok) return
-      const { status: s, failedReason } = await res.json()
-      if (s === 'paid' || s === 'failed') {
-        clearInterval(iv)
-        setStatus(s)
-        if (s === 'paid') {
-          // Mark paid via token (so we can decrement inventory server-side)
-          await fetch('/api/orders', {
-            method:'PATCH',
-            headers:{'Content-Type':'application/json'},
-            body: JSON.stringify({
-              token,
-              patch: { status:'paid' }
-            })
-          })
-          setToast('Payment successful!')
-        } else {
-          setFail(failedReason || 'Payment failed')
+      try {
+        const res = await fetch(`/api/orders/${tracking}`, { cache: 'no-store' })
+        if (!res.ok) return
+
+        const { status: s, failedReason } = await res.json()
+
+        if (s === 'paid' || s === 'failed') {
+          clearInterval(iv)
+          setStatus(s)
+
+          if (s === 'paid') {
+            showToast('Payment successful!')
+          } else {
+            setFail(failedReason || 'Payment failed')
+          }
         }
+      } catch (e) {
+        console.error('Polling error:', e)
       }
     }, 2000)
+
     return () => clearInterval(iv)
-  }, [tracking, token])
+  }, [tracking])
 
-  const onCardSuccess = async (piId) => {
-    try {
-      // mark paid & let server decrement inventory
-      const res = await fetch('/api/orders', {
-        method:'PATCH',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({
-          token,
-          patch: { status:'paid', tracking: piId, paymentMethod:'card' }
-        })
-      })
-      if (!res.ok) throw new Error('Could not update order')
-      setStatus('paid')
-      showToast('Card payment successful!')
-    } catch (e) {
-      setStatus('failed')
-      setFail(e.message)
-    }
-  }
-
+  // UI
   if (!order) {
     return (
       <div className="container py-4">
@@ -200,61 +161,55 @@ export default function PayByToken() {
   return (
     <>
       <Head><title>Pay • EfarmerKE</title></Head>
+
       <div className="container py-4">
         <h2 className="mb-3">Complete Your Payment</h2>
-        <div className="row g-4">
-          <div className="col-md-7">
-            <div className="card">
-              <div className="card-body">
-                <h5 className="mb-3">Order Summary</h5>
-                <table className="table table-sm">
-                  <thead>
-                    <tr><th>Item</th><th>Qty</th><th>Subtotal</th></tr>
-                  </thead>
-                  <tbody>
-                    {order.cart.map((i, idx) => (
-                      <tr key={idx}>
-                        <td>{i.name}</td>
-                        <td>{i.quantity}</td>
-                        <td>KSH {(Number(i.price||0) * Number(i.quantity||0)).toLocaleString()}</td>
-                      </tr>
-                    ))}
-                    <tr>
-                      <td colSpan={2} className="text-end fw-bold">Total</td>
-                      <td className="fw-bold">KSH {Number(order.total||0).toLocaleString()}</td>
-                    </tr>
-                    <tr>
-                      <td colSpan={2} className="text-end">Amount to pay now</td>
-                      <td><strong>KSH {depositAmount.toLocaleString()}</strong> {order.source==='auction' ? '(full)' : '(50% deposit)'}</td>
-                    </tr>
-                  </tbody>
-                </table>
 
-                <div className="mb-3">
-                  <label className="form-label">M-Pesa Phone</label>
-                  <input className="form-control" value={phone} onChange={e=>setPhone(e.target.value)} />
-                </div>
-                <button className="btn btn-success me-2" onClick={payMpesa}>
-                  Pay with M-Pesa (STK)
-                </button>
-              </div>
-            </div>
-          </div>
+        <div className="card">
+          <div className="card-body">
+            <h5 className="mb-3">Order Summary</h5>
 
-          <div className="col-md-5">
-            <div className="card">
-              <div className="card-body">
-                <h5 className="mb-3">Or pay by Card</h5>
-                <Elements stripe={stripePromise}>
-                  <CardPay
-                    amount={depositAmount * 100}
-                    label={`Pay KSH ${depositAmount.toLocaleString()} by Card`}
-                    onSuccess={onCardSuccess}
-                    onError={(m)=>{ setStatus('failed'); setFail(m) }}
-                  />
-                </Elements>
-              </div>
+            <table className="table table-sm">
+              <thead>
+                <tr><th>Item</th><th>Qty</th><th>Subtotal</th></tr>
+              </thead>
+              <tbody>
+                {(order.cart || []).map((i, idx) => (
+                  <tr key={idx}>
+                    <td>{i.name}</td>
+                    <td>{i.quantity}</td>
+                    <td>
+                      KSH {(Number(i.price || 0) * Number(i.quantity || 0)).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={2} className="text-end fw-bold">Total</td>
+                  <td className="fw-bold">KSH {Number(order.total || 0).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td colSpan={2} className="text-end">Amount to pay now</td>
+                  <td>
+                    <strong>KSH {depositAmount.toLocaleString()}</strong>{' '}
+                    {order.source === 'auction' ? '(full)' : '(50% deposit)'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div className="mb-3">
+              <label className="form-label">M-Pesa Phone</label>
+              <input
+                className="form-control"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="07xxxxxxxx or 2547xxxxxxxx"
+              />
             </div>
+
+            <button className="btn btn-success" onClick={payMpesa}>
+              Pay with M-Pesa (STK)
+            </button>
           </div>
         </div>
       </div>
