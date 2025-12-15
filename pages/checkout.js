@@ -5,12 +5,7 @@ import { useState, useEffect, useContext, useMemo } from 'react'
 import { useRouter } from 'next/router'
 import { AuthContext } from '../context/AuthContext'
 import { loadStripe } from '@stripe/stripe-js'
-import {
-  Elements,
-  CardElement,
-  useStripe,
-  useElements,
-} from '@stripe/react-stripe-js'
+import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js'
 import locations from '../data/locations.json'
 
 // Only load Stripe when a key is present
@@ -45,12 +40,9 @@ function StripeCardForm({ amount, label, onSuccess, onError }) {
       if (serverError) throw new Error(serverError)
 
       // 2) Confirm with Stripe
-      const { error, paymentIntent } = await stripe.confirmCardPayment(
-        clientSecret,
-        {
-          payment_method: { card: elements.getElement(CardElement) },
-        },
-      )
+      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
+        payment_method: { card: elements.getElement(CardElement) },
+      })
 
       if (error) {
         onError(error.message || 'Card payment failed')
@@ -113,10 +105,7 @@ export default function Checkout() {
   const [toast, setToast] = useState('')
 
   // Detect auction cart (any item from auctions)
-  const isAuctionCart = useMemo(
-    () => cart.some((i) => i.source === 'auction'),
-    [cart],
-  )
+  const isAuctionCart = useMemo(() => cart.some((i) => i.source === 'auction'), [cart])
 
   // Card is allowed only for regular carts AND when Stripe key exists
   const hasStripe = !!STRIPE_PK && !!stripePromise
@@ -147,9 +136,7 @@ export default function Checkout() {
     const initialCart = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
     setCart(initialCart)
 
-    const storedTotal = Number(
-      localStorage.getItem(GRAND_TOTAL_KEY) || '0',
-    )
+    const storedTotal = Number(localStorage.getItem(GRAND_TOTAL_KEY) || '0')
     setTotal(Number.isFinite(storedTotal) ? storedTotal : 0)
 
     const allCounties = Object.keys(locations)
@@ -222,7 +209,7 @@ export default function Checkout() {
     localStorage.removeItem(GRAND_TOTAL_KEY)
   }
 
-  // M-Pesa: initiate & create order
+  // M-Pesa: create order FIRST, then initiate STK using orderId (FIX 1)
   async function handleMpesa(e) {
     e.preventDefault()
 
@@ -239,24 +226,8 @@ export default function Checkout() {
     showToast('Initiating M-Pesa payment…')
 
     try {
-      const resp = await fetch('/api/pay/mpesa/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: form.phone,
-          amount: depositAmount,
-        }),
-      })
-
-      if (!resp.ok) throw new Error('Initiation failed')
-      const { CheckoutRequestID, ResponseCode, errorMessage } = await resp.json()
-
-      if (ResponseCode !== '0') {
-        throw new Error(errorMessage || 'STK Push failed')
-      }
-
-      // Create order immediately with amount paid now
-      await fetch('/api/orders', {
+      // 1️⃣ Create order FIRST (tracking must be null at this point)
+      const orderRes = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -269,15 +240,40 @@ export default function Checkout() {
           town: form.town,
           cart,
           total: numericTotal,
-          paid: depositAmount,
-          balance: numericTotal - depositAmount, // auction => 0, regular => 50% balance
-          tracking: CheckoutRequestID,
+          paid: 0,
+          balance: numericTotal,
+          tracking: null, // ✅ IMPORTANT
           status: 'pending',
           placedAt: new Date().toISOString(),
           source: isAuctionCart ? 'auction' : 'catalog',
           paymentMethod: 'mpesa',
         }),
       })
+
+      if (!orderRes.ok) {
+        throw new Error('Failed to create order')
+      }
+
+      const order = await orderRes.json()
+
+      // 2️⃣ Initiate M-Pesa using orderId
+      const resp = await fetch('/api/pay/mpesa/initiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: form.phone,
+          amount: depositAmount,
+          orderId: order._id, // ✅ THIS WAS MISSING
+        }),
+      })
+
+      if (!resp.ok) throw new Error('Initiation failed')
+
+      const { CheckoutRequestID, ResponseCode, errorMessage } = await resp.json()
+
+      if (ResponseCode !== '0') {
+        throw new Error(errorMessage || 'STK Push failed')
+      }
 
       showToast('Approve the prompt on your phone…')
       setTracking(CheckoutRequestID)
@@ -338,15 +334,7 @@ export default function Checkout() {
       cancelled = true
       clearInterval(iv)
     }
-  }, [
-    tracking,
-    method,
-    cart,
-    depositAmount,
-    numericTotal,
-    form.customerName,
-    isAuctionCart,
-  ])
+  }, [tracking, method, cart, depositAmount, numericTotal, form.customerName, isAuctionCart])
 
   // CARD: single-step create & clear (regular orders only)
   const onCardSuccess = async (paymentIntent) => {
@@ -436,20 +424,16 @@ export default function Checkout() {
         ) : (
           <>
             <p>
-              Your 50% deposit of KSH{' '}
-              {completedOrder.paid.toLocaleString()} was successful.
+              Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.
             </p>
             <p className="text-success">
-              Remaining KSH {completedOrder.balance.toLocaleString()} due on
-              delivery.
+              Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
             </p>
           </>
         )}
         <button
           className="btn btn-success"
-          onClick={() =>
-            router.push(completedOrder.isAuction ? '/auctions' : '/products')
-          }
+          onClick={() => router.push(completedOrder.isAuction ? '/auctions' : '/products')}
         >
           Back to {completedOrder.isAuction ? 'Auctions' : 'Goats'}
         </button>
@@ -491,13 +475,11 @@ export default function Checkout() {
             <div className="mb-2">
               {isAuctionCart ? (
                 <div className="alert alert-info">
-                  <strong>Auction order:</strong> Full payment required at
-                  checkout.
+                  <strong>Auction order:</strong> Full payment required at checkout.
                 </div>
               ) : (
                 <div className="alert alert-secondary">
-                  <strong>Regular order:</strong> 50% deposit now, balance on
-                  delivery.
+                  <strong>Regular order:</strong> 50% deposit now, balance on delivery.
                 </div>
               )}
             </div>
@@ -524,21 +506,12 @@ export default function Checkout() {
                 </label>
               )}
               {!hasStripe && !isAuctionCart && (
-                <div className="small text-muted mt-1">
-                  Card payments are currently unavailable.
-                </div>
+                <div className="small text-muted mt-1">Card payments are currently unavailable.</div>
               )}
             </div>
 
             {/* Address + Mpesa submit */}
-            <form
-              className="mb-4"
-              onSubmit={
-                method === 'mpesa'
-                  ? handleMpesa
-                  : (e) => e.preventDefault()
-              }
-            >
+            <form className="mb-4" onSubmit={method === 'mpesa' ? handleMpesa : (e) => e.preventDefault()}>
               <div className="row g-3">
                 <div className="col-md-6">
                   <label className="form-label">Full Name</label>
@@ -565,16 +538,11 @@ export default function Checkout() {
               </div>
 
               <fieldset className="border p-3 my-3">
-                <legend className="float-none w-auto px-2">
-                  Delivery Address
-                </legend>
+                <legend className="float-none w-auto px-2">Delivery Address</legend>
                 <div className="row g-3">
                   <div className="col-md-3">
                     <label className="form-label">
-                      County{' '}
-                      {lockedCounty && (
-                        <span className="text-muted">(locked)</span>
-                      )}
+                      County {lockedCounty && <span className="text-muted">(locked)</span>}
                     </label>
                     <select
                       name="county"
@@ -670,10 +638,7 @@ export default function Checkout() {
       </div>
 
       {toast && (
-        <div
-          className="position-fixed bottom-0 end-0 p-3"
-          style={{ zIndex: 2000 }}
-        >
+        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 2000 }}>
           <div className="toast show">{toast}</div>
         </div>
       )}
