@@ -46,15 +46,23 @@ export default async function handler(req, res) {
         } = body || {}
 
         // ---- validations ----
+        if (!customerName) {
+          return res.status(400).json({ error: 'Missing customerName' })
+        }
         if (!phone || typeof paid !== 'number') {
           return res.status(400).json({ error: 'Missing phone or paid amount' })
         }
         if (typeof total !== 'number' || typeof balance !== 'number') {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
-        if (!county || !town) {
-          return res.status(400).json({ error: 'County and town are required' })
+
+        // Schema requires these
+        if (!county || !constituency || !ward || !town) {
+          return res.status(400).json({
+            error: 'County, constituency, ward, and town are required',
+          })
         }
+
         if (!Array.isArray(cart) || cart.length === 0) {
           return res
             .status(400)
@@ -62,9 +70,9 @@ export default async function handler(req, res) {
         }
 
         // ---- normalize address ----
-        const cs = (constituency || '').trim()
-        const wd = (ward || '').trim()
-        const tw = (town || '').trim()
+        const cs = String(constituency || '').trim()
+        const wd = String(ward || '').trim()
+        const tw = String(town || '').trim()
         const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
         // ---- reserve inventory atomically (per item) ----
@@ -84,7 +92,7 @@ export default async function handler(req, res) {
             if (reservedIds.length) {
               await Product.updateMany(
                 { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } },
+                { $set: { reservedUntil: null } }
               )
             }
             return res.status(400).json({ error: 'Invalid cart item' })
@@ -102,7 +110,7 @@ export default async function handler(req, res) {
               $or: [{ reservedUntil: null }, { reservedUntil: { $lt: now } }],
             },
             { $set: { reservedUntil } },
-            { new: true },
+            { new: true }
           ).lean()
 
           if (!updated) {
@@ -110,7 +118,7 @@ export default async function handler(req, res) {
             if (reservedIds.length) {
               await Product.updateMany(
                 { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } },
+                { $set: { reservedUntil: null } }
               )
             }
             return res
@@ -122,6 +130,11 @@ export default async function handler(req, res) {
         }
 
         // ---- create order AFTER reservation ----
+        const cleanedTracking =
+          tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
+            ? String(tracking).trim()
+            : undefined // ✅ IMPORTANT: undefined (missing field), not null
+
         const orderData = {
           customerName,
           phone,
@@ -132,11 +145,8 @@ export default async function handler(req, res) {
           town: tw,
           cart,
 
-          // ✅ FIX: tracking must be NULL before STK (never "INIT")
-          tracking:
-            tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
-              ? String(tracking).trim()
-              : null,
+          // ✅ FIX: tracking must be undefined before STK
+          ...(cleanedTracking ? { tracking: cleanedTracking } : {}),
 
           status: status || 'pending',
           placedAt: placedAt ? new Date(placedAt) : new Date(),
@@ -152,8 +162,17 @@ export default async function handler(req, res) {
         if (user) orderData.user = user
         if (source) orderData.source = source
 
-        // IMPORTANT: your schema enum is ['mpesa','link','cash'] (no card)
-        if (paymentMethod) orderData.paymentMethod = paymentMethod
+        // IMPORTANT: schema enum is ['mpesa','link','cash'] (no card)
+        if (paymentMethod) {
+          const pm = String(paymentMethod).toLowerCase()
+          if (['mpesa', 'link', 'cash'].includes(pm)) {
+            orderData.paymentMethod = pm
+          } else {
+            return res.status(400).json({ error: 'Invalid paymentMethod' })
+          }
+        } else {
+          return res.status(400).json({ error: 'paymentMethod is required' })
+        }
 
         if (transportMeta) orderData.transportMeta = transportMeta
 
@@ -167,13 +186,13 @@ export default async function handler(req, res) {
           if (reservedIds.length) {
             await Product.updateMany(
               { _id: { $in: reservedIds } },
-              { $set: { reservedUntil: null } },
+              { $set: { reservedUntil: null } }
             )
           }
         } catch (releaseErr) {
           console.error(
             'Failed to release reserved items after error:',
-            releaseErr,
+            releaseErr
           )
         }
 
