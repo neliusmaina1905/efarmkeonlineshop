@@ -99,7 +99,11 @@ export default function Checkout() {
   // payment state
   const [method, setMethod] = useState('mpesa') // 'mpesa' | 'card'
   const [tracking, setTracking] = useState(null)
-  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'failed'
+
+  // ✅ NEW: store created order id (stable for polling)
+  const [orderId, setOrderId] = useState(null)
+
+  const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'partial' | 'failed'
   const [failReason, setFail] = useState('')
   const [completedOrder, setDone] = useState(null)
   const [toast, setToast] = useState('')
@@ -188,14 +192,14 @@ export default function Checkout() {
     setForm((f) => ({ ...f, [name]: value }))
   }
 
-  // Helper: decrement inventory for all cart items
+  // Helper: decrement inventory for all cart items (kept for card flow)
   async function decrementInventory(currentCart) {
     const tasks = currentCart.map((item) =>
       fetch(`/api/products/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          decrementBy: Number(item.quantity || 0), // <-- numeric + per item
+          decrementBy: Number(item.quantity || 0),
         }),
       }),
     )
@@ -209,7 +213,7 @@ export default function Checkout() {
     localStorage.removeItem(GRAND_TOTAL_KEY)
   }
 
-  // M-Pesa: create order FIRST, then initiate STK using orderId (FIX 1)
+  // M-Pesa: create order FIRST, then initiate STK using orderId
   async function handleMpesa(e) {
     e.preventDefault()
 
@@ -223,10 +227,15 @@ export default function Checkout() {
     }
 
     setStatus('pending')
+    setFail('')
+    setDone(null)
+    setTracking(null)
+    setOrderId(null)
+
     showToast('Initiating M-Pesa payment…')
 
     try {
-      // 1️⃣ Create order FIRST (tracking must be null at this point)
+      // 1) Create order FIRST
       const orderRes = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -242,7 +251,7 @@ export default function Checkout() {
           total: numericTotal,
           paid: 0,
           balance: numericTotal,
-          tracking: null, // ✅ IMPORTANT
+          tracking: null,
           status: 'pending',
           placedAt: new Date().toISOString(),
           source: isAuctionCart ? 'auction' : 'catalog',
@@ -250,20 +259,20 @@ export default function Checkout() {
         }),
       })
 
-      if (!orderRes.ok) {
-        throw new Error('Failed to create order')
-      }
-
+      if (!orderRes.ok) throw new Error('Failed to create order')
       const order = await orderRes.json()
 
-      // 2️⃣ Initiate M-Pesa using orderId
+      // ✅ Save for polling by id
+      setOrderId(order._id)
+
+      // 2) Initiate STK using orderId
       const resp = await fetch('/api/pay/mpesa/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: form.phone,
           amount: depositAmount,
-          orderId: order._id, // ✅ THIS WAS MISSING
+          orderId: order._id,
         }),
       })
 
@@ -271,11 +280,13 @@ export default function Checkout() {
 
       const { CheckoutRequestID, ResponseCode, errorMessage } = await resp.json()
 
-      if (ResponseCode !== '0') {
+      if (ResponseCode !== '0' || !CheckoutRequestID) {
         throw new Error(errorMessage || 'STK Push failed')
       }
 
       showToast('Approve the prompt on your phone…')
+
+      // ✅ Tracking is only for UI state; do not poll by it
       setTracking(CheckoutRequestID)
     } catch (err) {
       showToast('Error: ' + (err.message || 'Unknown error'))
@@ -284,41 +295,35 @@ export default function Checkout() {
     }
   }
 
-  // POLL for M-Pesa result & finalize
+  // ✅ POLL for M-Pesa result by orderId & finalize (stop on partial too)
   useEffect(() => {
-    if (!tracking || method !== 'mpesa') return
+    if (!tracking || method !== 'mpesa' || !orderId) return
 
     let cancelled = false
+
     const iv = setInterval(async () => {
       try {
-        const res = await fetch(`/api/orders/${tracking}`, {
-          cache: 'no-store',
-        })
+        const res = await fetch(`/api/orders/${orderId}`, { cache: 'no-store' })
         if (!res.ok) return
-        const { status: s, failedReason } = await res.json()
-        if (s === 'paid' || s === 'failed') {
+
+        const o = await res.json()
+        const s = o?.status
+        const failedReason = o?.failedReason
+
+        if (s === 'paid' || s === 'partial' || s === 'failed') {
           clearInterval(iv)
           if (cancelled) return
 
           setStatus(s)
 
-          if (s === 'paid') {
-            // Mark order as paid
-            await fetch(`/api/orders/${tracking}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: 'paid' }),
-            })
-
-            // Decrement inventory (per item)
-            await decrementInventory(cart)
-
+          if (s === 'paid' || s === 'partial') {
+            // ✅ success for both full pay and deposit
             clearCartStorage()
 
             setDone({
               customerName: form.customerName,
-              paid: depositAmount,
-              balance: numericTotal - depositAmount,
+              paid: Number(o.paid || 0),
+              balance: Number(o.balance || 0),
               isAuction: isAuctionCart,
             })
           } else {
@@ -334,7 +339,7 @@ export default function Checkout() {
       cancelled = true
       clearInterval(iv)
     }
-  }, [tracking, method, cart, depositAmount, numericTotal, form.customerName, isAuctionCart])
+  }, [tracking, method, orderId, form.customerName, isAuctionCart])
 
   // CARD: single-step create & clear (regular orders only)
   const onCardSuccess = async (paymentIntent) => {
@@ -407,7 +412,8 @@ export default function Checkout() {
     )
   }
 
-  if (status === 'paid' && completedOrder) {
+  // ✅ success screen for paid OR partial
+  if ((status === 'paid' || status === 'partial') && completedOrder) {
     return (
       <div className="container py-4">
         <Head>
@@ -417,17 +423,17 @@ export default function Checkout() {
         {completedOrder.isAuction ? (
           <>
             <p className="text-success">
-              Full amount of KSH {completedOrder.paid.toLocaleString()} received.
+              Full amount of KSH {Number(completedOrder.paid || 0).toLocaleString()} received.
             </p>
             <p>We’ll contact you shortly with delivery details.</p>
           </>
         ) : (
           <>
             <p>
-              Your 50% deposit of KSH {completedOrder.paid.toLocaleString()} was successful.
+              Your 50% deposit of KSH {Number(completedOrder.paid || 0).toLocaleString()} was successful.
             </p>
             <p className="text-success">
-              Remaining KSH {completedOrder.balance.toLocaleString()} due on delivery.
+              Remaining KSH {Number(completedOrder.balance || 0).toLocaleString()} due on delivery.
             </p>
           </>
         )}
@@ -551,11 +557,7 @@ export default function Checkout() {
                       value={form.county}
                       onChange={handleChange}
                       disabled={lockedCounty}
-                      title={
-                        lockedCounty
-                          ? 'County is set from your cart selection'
-                          : 'Select your county'
-                      }
+                      title={lockedCounty ? 'County is set from your cart selection' : 'Select your county'}
                     >
                       <option value="">-- Select County --</option>
                       {counties.map((c) => (
