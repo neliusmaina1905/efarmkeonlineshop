@@ -56,7 +56,9 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'County and town are required' })
         }
         if (!Array.isArray(cart) || cart.length === 0) {
-          return res.status(400).json({ error: 'Cart must contain at least one item' })
+          return res
+            .status(400)
+            .json({ error: 'Cart must contain at least one item' })
         }
 
         // ---- normalize address ----
@@ -73,12 +75,16 @@ export default async function handler(req, res) {
           const productId = item?.id
           const qty = Number(item?.quantity || 0)
 
-          if (!mongoose.isValidObjectId(productId) || !Number.isFinite(qty) || qty <= 0) {
+          if (
+            !mongoose.isValidObjectId(productId) ||
+            !Number.isFinite(qty) ||
+            qty <= 0
+          ) {
             // release anything already reserved
             if (reservedIds.length) {
               await Product.updateMany(
                 { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } }
+                { $set: { reservedUntil: null } },
               )
             }
             return res.status(400).json({ error: 'Invalid cart item' })
@@ -93,13 +99,10 @@ export default async function handler(req, res) {
               _id: productId,
               sold: { $ne: true },
               quantity: { $gte: qty },
-              $or: [
-                { reservedUntil: null },
-                { reservedUntil: { $lt: now } },
-              ],
+              $or: [{ reservedUntil: null }, { reservedUntil: { $lt: now } }],
             },
             { $set: { reservedUntil } },
-            { new: true }
+            { new: true },
           ).lean()
 
           if (!updated) {
@@ -107,10 +110,12 @@ export default async function handler(req, res) {
             if (reservedIds.length) {
               await Product.updateMany(
                 { _id: { $in: reservedIds } },
-                { $set: { reservedUntil: null } }
+                { $set: { reservedUntil: null } },
               )
             }
-            return res.status(409).json({ error: 'One or more items are out of stock or reserved' })
+            return res
+              .status(409)
+              .json({ error: 'One or more items are out of stock or reserved' })
           }
 
           reservedIds.push(updated._id)
@@ -126,12 +131,19 @@ export default async function handler(req, res) {
           ward: wd,
           town: tw,
           cart,
-          tracking,
+
+          // ✅ FIX: tracking must be NULL before STK (never "INIT")
+          tracking:
+            tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
+              ? String(tracking).trim()
+              : null,
+
           status: status || 'pending',
           placedAt: placedAt ? new Date(placedAt) : new Date(),
           total,
           paid,
           balance,
+
           // helpful fields for safety + debugging
           reservedUntil, // order-level hold timeout
           inventoryDeducted: false,
@@ -139,7 +151,10 @@ export default async function handler(req, res) {
 
         if (user) orderData.user = user
         if (source) orderData.source = source
+
+        // IMPORTANT: your schema enum is ['mpesa','link','cash'] (no card)
         if (paymentMethod) orderData.paymentMethod = paymentMethod
+
         if (transportMeta) orderData.transportMeta = transportMeta
 
         const order = await Order.create(orderData)
@@ -152,11 +167,14 @@ export default async function handler(req, res) {
           if (reservedIds.length) {
             await Product.updateMany(
               { _id: { $in: reservedIds } },
-              { $set: { reservedUntil: null } }
+              { $set: { reservedUntil: null } },
             )
           }
         } catch (releaseErr) {
-          console.error('Failed to release reserved items after error:', releaseErr)
+          console.error(
+            'Failed to release reserved items after error:',
+            releaseErr,
+          )
         }
 
         return res.status(400).json({ error: err.message || 'Bad request' })
