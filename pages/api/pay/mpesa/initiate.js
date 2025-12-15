@@ -1,7 +1,7 @@
 // pages/api/pay/mpesa/initiate.js
 import { Buffer } from 'buffer'
-import dbConnect from '../../../lib/mongodb'
-import Order from '../../../models/Order'
+import dbConnect from '../../../../lib/mongodb'
+import Order from '../../../../models/Order'
 import mongoose from 'mongoose'
 
 const OAUTH_URL =
@@ -67,7 +67,9 @@ export default async function handler(req, res) {
     const callbackUrl = process.env.MPESA_CALLBACK_URL
 
     if (!key || !secret || !shortcode || !passkey || !callbackUrl) {
-      return res.status(500).json({ error: 'M-Pesa environment variables missing' })
+      return res
+        .status(500)
+        .json({ error: 'M-Pesa environment variables missing' })
     }
 
     // 1) OAuth
@@ -88,7 +90,9 @@ export default async function handler(req, res) {
 
     // 2) STK push
     const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
-    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64')
+    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString(
+      'base64',
+    )
 
     const stkPayload = {
       BusinessShortCode: String(shortcode),
@@ -143,7 +147,7 @@ export default async function handler(req, res) {
           paymentMethod: 'mpesa',
         },
       },
-      { new: true }
+      { new: true },
     ).lean()
 
     if (!updated) {
