@@ -56,7 +56,7 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
 
-        // Schema requires these
+        // schema requires these
         if (!county || !constituency || !ward || !town) {
           return res.status(400).json({
             error: 'County, constituency, ward, and town are required',
@@ -64,9 +64,16 @@ export default async function handler(req, res) {
         }
 
         if (!Array.isArray(cart) || cart.length === 0) {
-          return res
-            .status(400)
-            .json({ error: 'Cart must contain at least one item' })
+          return res.status(400).json({ error: 'Cart must contain at least one item' })
+        }
+
+        // IMPORTANT: schema enum is ['mpesa','link','cash']
+        if (!paymentMethod) {
+          return res.status(400).json({ error: 'paymentMethod is required' })
+        }
+        const pm = String(paymentMethod).toLowerCase()
+        if (!['mpesa', 'link', 'cash'].includes(pm)) {
+          return res.status(400).json({ error: 'Invalid paymentMethod' })
         }
 
         // ---- normalize address ----
@@ -75,19 +82,22 @@ export default async function handler(req, res) {
         const tw = String(town || '').trim()
         const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
-        // ---- reserve inventory atomically (per item) ----
         const now = new Date()
         const reservedUntil = new Date(Date.now() + RESERVE_SECONDS * 1000)
 
+        // ✅ FIX 1: self-heal expired reservations globally
+        // prevents "stuck reserved" items from blocking new checkouts
+        await Product.updateMany(
+          { reservedUntil: { $lt: now } },
+          { $set: { reservedUntil: null } }
+        )
+
+        // ---- reserve inventory atomically (per item) ----
         for (const item of cart) {
           const productId = item?.id
           const qty = Number(item?.quantity || 0)
 
-          if (
-            !mongoose.isValidObjectId(productId) ||
-            !Number.isFinite(qty) ||
-            qty <= 0
-          ) {
+          if (!mongoose.isValidObjectId(productId) || !Number.isFinite(qty) || qty <= 0) {
             // release anything already reserved
             if (reservedIds.length) {
               await Product.updateMany(
@@ -121,19 +131,23 @@ export default async function handler(req, res) {
                 { $set: { reservedUntil: null } }
               )
             }
-            return res
-              .status(409)
-              .json({ error: 'One or more items are out of stock or reserved' })
+
+            // ✅ Better debug: tell which product failed (safe to expose id + qty)
+            return res.status(409).json({
+              error: 'One or more items are out of stock or reserved',
+              failedItem: { id: String(productId), qty },
+            })
           }
 
           reservedIds.push(updated._id)
         }
 
         // ---- create order AFTER reservation ----
+        // ✅ FIX 2: never store "INIT"; also omit field before STK (undefined / missing field)
         const cleanedTracking =
           tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
             ? String(tracking).trim()
-            : undefined // ✅ IMPORTANT: undefined (missing field), not null
+            : undefined
 
         const orderData = {
           customerName,
@@ -145,7 +159,6 @@ export default async function handler(req, res) {
           town: tw,
           cart,
 
-          // ✅ FIX: tracking must be undefined before STK
           ...(cleanedTracking ? { tracking: cleanedTracking } : {}),
 
           status: status || 'pending',
@@ -154,27 +167,14 @@ export default async function handler(req, res) {
           paid,
           balance,
 
-          // helpful fields for safety + debugging
+          paymentMethod: pm,
+          ...(source ? { source } : {}),
+          ...(user ? { user } : {}),
+          ...(transportMeta ? { transportMeta } : {}),
+
           reservedUntil, // order-level hold timeout
           inventoryDeducted: false,
         }
-
-        if (user) orderData.user = user
-        if (source) orderData.source = source
-
-        // IMPORTANT: schema enum is ['mpesa','link','cash'] (no card)
-        if (paymentMethod) {
-          const pm = String(paymentMethod).toLowerCase()
-          if (['mpesa', 'link', 'cash'].includes(pm)) {
-            orderData.paymentMethod = pm
-          } else {
-            return res.status(400).json({ error: 'Invalid paymentMethod' })
-          }
-        } else {
-          return res.status(400).json({ error: 'paymentMethod is required' })
-        }
-
-        if (transportMeta) orderData.transportMeta = transportMeta
 
         const order = await Order.create(orderData)
         return res.status(201).json(order)
@@ -190,10 +190,7 @@ export default async function handler(req, res) {
             )
           }
         } catch (releaseErr) {
-          console.error(
-            'Failed to release reserved items after error:',
-            releaseErr
-          )
+          console.error('Failed to release reserved items after error:', releaseErr)
         }
 
         return res.status(400).json({ error: err.message || 'Bad request' })
