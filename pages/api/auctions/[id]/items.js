@@ -40,7 +40,7 @@ export default async function handler(req, res) {
           path: 'items',
           model: Product,
           select:
-            'name price quantity gender ageRange images video description reservedUntil sold source farmer createdBy',
+            'name price quantity gender ageRange images video description reservedUntil sold source farmer createdBy reserveEnabled createdFrom',
         })
         .lean()
 
@@ -49,12 +49,11 @@ export default async function handler(req, res) {
       const now = Date.now()
       const items = (auction.items || [])
         .filter(
-          p =>
+          (p) =>
             !p?.sold &&
-            (!p?.reservedUntil ||
-              new Date(p.reservedUntil).getTime() <= now)
+            (!p?.reservedUntil || new Date(p.reservedUntil).getTime() <= now)
         )
-        .map(p => ({
+        .map((p) => ({
           _id: p._id.toString(),
           name: p.name,
           price: p.price,
@@ -65,7 +64,11 @@ export default async function handler(req, res) {
           ...(p.video ? { video: p.video } : {}),
           source: p.source || 'auction',
           sold: !!p.sold,
-          // extra info now available if you need it later
+
+          // ✅ include flags (helps checkout/reserve logic + debugging)
+          reserveEnabled: !!p.reserveEnabled,
+          createdFrom: p.createdFrom || '',
+
           farmer: p.farmer || null,
           createdBy: p.createdBy ? p.createdBy.toString?.() || p.createdBy : null,
         }))
@@ -102,12 +105,21 @@ export default async function handler(req, res) {
         farmerGoatsSupplied,
       } = req.body || {}
 
+      const isAdmin = bypass ? true : role === 'admin'
+
       if (!name || typeof name !== 'string')
         return res.status(400).json({ error: 'name is required' })
       if (price == null || isNaN(Number(price)))
         return res.status(400).json({ error: 'price must be a number' })
-      if (quantity == null || isNaN(Number(quantity)))
+
+      // ✅ Step 2: Only require quantity for non-admin
+      if (
+        (!bypass && role !== 'admin') &&
+        (quantity == null || isNaN(Number(quantity)))
+      ) {
         return res.status(400).json({ error: 'quantity must be a number' })
+      }
+
       if (!['Buck', 'Doe'].includes(gender))
         return res.status(400).json({ error: 'gender must be Buck or Doe' })
       if (!ageRange)
@@ -119,12 +131,7 @@ export default async function handler(req, res) {
 
       // For sub-admins, farmer details are required
       if (!bypass && role === 'subadmin') {
-        if (
-          !farmerName ||
-          !farmerPhone ||
-          !farmerConstituency ||
-          !farmerWard
-        ) {
+        if (!farmerName || !farmerPhone || !farmerConstituency || !farmerWard) {
           return res.status(400).json({
             error:
               'farmerName, farmerPhone, farmerConstituency and farmerWard are required for auction entries',
@@ -133,25 +140,34 @@ export default async function handler(req, res) {
       }
 
       const auction = await Auction.findById(id)
-      if (!auction)
-        return res.status(404).json({ error: 'Auction not found' })
+      if (!auction) return res.status(404).json({ error: 'Auction not found' })
 
       const goatsSuppliedNumber =
         farmerGoatsSupplied != null && !isNaN(Number(farmerGoatsSupplied))
           ? Number(farmerGoatsSupplied)
-          : Number(quantity)
+          : Number(isAdmin ? 1 : quantity)
+
+      // ✅ Step 2: admin-added goats => quantity=1 + reserveEnabled=true + createdFrom
+      const finalQty = isAdmin ? 1 : Number(quantity)
 
       const product = await Product.create({
         name,
         description,
         price: Number(price),
-        quantity: Number(quantity),
+        quantity: finalQty,
         gender,
         ageRange,
         images,
         ...(video ? { video } : {}),
         source: 'auction',
-        // NEW: attach farmer + creator if provided
+
+        ...(isAdmin
+          ? {
+              reserveEnabled: true,
+              createdFrom: 'admin_auction_page',
+            }
+          : {}),
+
         ...(farmerName || farmerPhone || farmerConstituency || farmerWard
           ? {
               farmer: {
@@ -163,13 +179,11 @@ export default async function handler(req, res) {
               },
             }
           : {}),
+
         ...(userId && !bypass ? { createdBy: userId } : {}),
       })
 
-      await Auction.updateOne(
-        { _id: id },
-        { $addToSet: { items: product._id } }
-      )
+      await Auction.updateOne({ _id: id }, { $addToSet: { items: product._id } })
 
       return res.status(201).json({
         ok: true,
@@ -185,6 +199,11 @@ export default async function handler(req, res) {
           ...(product.video ? { video: product.video } : {}),
           sold: !!product.sold,
           source: 'auction',
+
+          // ✅ return flags
+          reserveEnabled: !!product.reserveEnabled,
+          createdFrom: product.createdFrom || '',
+
           farmer: product.farmer || null,
           createdBy: product.createdBy
             ? product.createdBy.toString?.() || product.createdBy
@@ -207,9 +226,7 @@ export default async function handler(req, res) {
     try {
       const { productId, hardDelete = false } = req.body || {}
       if (!productId || !isId(productId)) {
-        return res
-          .status(400)
-          .json({ error: 'Missing or invalid productId' })
+        return res.status(400).json({ error: 'Missing or invalid productId' })
       }
 
       await Auction.updateOne(
@@ -229,7 +246,5 @@ export default async function handler(req, res) {
   }
 
   res.setHeader('Allow', ['GET', 'POST', 'DELETE'])
-  return res
-    .status(405)
-    .json({ error: `Method ${req.method} Not Allowed` })
+  return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
 }
