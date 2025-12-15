@@ -31,7 +31,6 @@ const ProductSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
-      // guard against NaN/Infinity
       validate: {
         validator: (v) => Number.isFinite(v),
         message: 'Price must be a finite number',
@@ -53,14 +52,14 @@ const ProductSchema = new mongoose.Schema(
       type: String,
       enum: ['Buck', 'Doe', 'Mixed'],
       default: 'Mixed',
-      index: true, // helps filtering
+      index: true,
     },
 
     ageRange: {
       type: String,
       enum: ['1-6 months', '7-12 months', '13-24 months', '25+ months'],
       default: '13-24 months',
-      index: true, // helps filtering
+      index: true,
     },
 
     images: { type: [String], default: [] },
@@ -80,6 +79,21 @@ const ProductSchema = new mongoose.Schema(
       index: true,
     },
 
+    // ✅ NEW: only goats created from /admin/auctions/[id] should be reserve-eligible
+    reserveEnabled: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    // ✅ NEW: optional traceability for debugging/audits
+    createdFrom: {
+      type: String,
+      default: '',
+      trim: true,
+      index: true,
+    },
+
     approved: {
       type: Boolean,
       default: true,
@@ -89,7 +103,7 @@ const ProductSchema = new mongoose.Schema(
     reservedUntil: {
       type: Date,
       default: null,
-      index: true, // important for release queries (find expired)
+      index: true,
     },
 
     sold: {
@@ -116,27 +130,14 @@ const ProductSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-
-    // helps avoid accidental document overwrite in concurrent admin edits
     optimisticConcurrency: true,
   }
 )
-
-/**
- * ✅ High-impact indexes (elastic reads)
- * These match your actual API filters:
- * - Public catalog: source=catalog, sold!=true, approved=true
- * - Admin: sort by newest
- * - Auction pages: auction filter
- */
 
 // Public catalog listing: fast filter + fast sort
 ProductSchema.index({ source: 1, approved: 1, sold: 1, createdAt: -1 })
 
 // Auction listing: fast filter + fast sort
 ProductSchema.index({ auction: 1, sold: 1, createdAt: -1 })
-
-// If you often search by name/description (optional; enable only if used)
-// ProductSchema.index({ name: 'text', description: 'text' })
 
 export default mongoose.models.Product || mongoose.model('Product', ProductSchema)
