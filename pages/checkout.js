@@ -17,6 +17,9 @@ const COUNTY_KEY = 'efarmerke_auction_county'
 const CART_KEY = 'efarmerke_cart'
 const GRAND_TOTAL_KEY = 'efarmerke_grandTotal'
 
+// ✅ Persist pending order so refresh doesn’t break “Waiting…”
+const PENDING_ORDER_KEY = 'efarmerke_pending_order'
+
 function StripeCardForm({ amount, label, onSuccess, onError }) {
   const stripe = useStripe()
   const elements = useElements()
@@ -100,7 +103,7 @@ export default function Checkout() {
   const [method, setMethod] = useState('mpesa') // 'mpesa' | 'card'
   const [tracking, setTracking] = useState(null)
 
-  // ✅ NEW: store created order id (stable for polling)
+  // ✅ NEW: stable identifier for polling
   const [orderId, setOrderId] = useState(null)
 
   const [status, setStatus] = useState(null) // 'pending' | 'paid' | 'partial' | 'failed'
@@ -157,6 +160,18 @@ export default function Checkout() {
       setLockedCounty(true)
     }
   }, [])
+
+  // ✅ Restore pending order after refresh
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (orderId) return
+
+    const saved = sessionStorage.getItem(PENDING_ORDER_KEY)
+    if (saved) {
+      setOrderId(saved)
+      setStatus('pending')
+    }
+  }, [orderId])
 
   // If card becomes unavailable, force back to mpesa
   useEffect(() => {
@@ -232,6 +247,11 @@ export default function Checkout() {
     setTracking(null)
     setOrderId(null)
 
+    // ✅ clear any stale pending order
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(PENDING_ORDER_KEY)
+    }
+
     showToast('Initiating M-Pesa payment…')
 
     try {
@@ -262,8 +282,11 @@ export default function Checkout() {
       if (!orderRes.ok) throw new Error('Failed to create order')
       const order = await orderRes.json()
 
-      // ✅ Save for polling by id
+      // ✅ Save for polling by id + persist for refresh
       setOrderId(order._id)
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem(PENDING_ORDER_KEY, order._id)
+      }
 
       // 2) Initiate STK using orderId
       const resp = await fetch('/api/pay/mpesa/initiate', {
@@ -286,18 +309,23 @@ export default function Checkout() {
 
       showToast('Approve the prompt on your phone…')
 
-      // ✅ Tracking is only for UI state; do not poll by it
+      // ✅ tracking is UI only; polling uses orderId
       setTracking(CheckoutRequestID)
     } catch (err) {
       showToast('Error: ' + (err.message || 'Unknown error'))
       setStatus('failed')
       setFail(err.message || 'Payment initiation failed')
+
+      // ✅ don’t keep a broken pending order
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(PENDING_ORDER_KEY)
+      }
     }
   }
 
-  // ✅ POLL for M-Pesa result by orderId & finalize (stop on partial too)
+  // ✅ POLL for M-Pesa result by orderId (works even if tracking is lost)
   useEffect(() => {
-    if (!tracking || method !== 'mpesa' || !orderId) return
+    if (method !== 'mpesa' || !orderId) return
 
     let cancelled = false
 
@@ -310,6 +338,7 @@ export default function Checkout() {
         const s = o?.status
         const failedReason = o?.failedReason
 
+        // ✅ stop on partial too
         if (s === 'paid' || s === 'partial' || s === 'failed') {
           clearInterval(iv)
           if (cancelled) return
@@ -317,8 +346,11 @@ export default function Checkout() {
           setStatus(s)
 
           if (s === 'paid' || s === 'partial') {
-            // ✅ success for both full pay and deposit
             clearCartStorage()
+
+            if (typeof window !== 'undefined') {
+              sessionStorage.removeItem(PENDING_ORDER_KEY)
+            }
 
             setDone({
               customerName: form.customerName,
@@ -328,6 +360,10 @@ export default function Checkout() {
             })
           } else {
             setFail(failedReason || 'Payment failed')
+
+            if (typeof window !== 'undefined') {
+              sessionStorage.removeItem(PENDING_ORDER_KEY)
+            }
           }
         }
       } catch (err) {
@@ -339,7 +375,7 @@ export default function Checkout() {
       cancelled = true
       clearInterval(iv)
     }
-  }, [tracking, method, orderId, form.customerName, isAuctionCart])
+  }, [method, orderId, form.customerName, isAuctionCart])
 
   // CARD: single-step create & clear (regular orders only)
   const onCardSuccess = async (paymentIntent) => {
@@ -400,7 +436,8 @@ export default function Checkout() {
 
   // --- UI states ---------------------------------------------------
 
-  if (tracking && status === 'pending') {
+  // ✅ Waiting screen survives refresh (uses orderId)
+  if (status === 'pending' && orderId) {
     return (
       <div className="container py-4">
         <Head>
@@ -420,6 +457,7 @@ export default function Checkout() {
           <title>Thank You • EfarmerKE</title>
         </Head>
         <h2>Thank you, {completedOrder.customerName}!</h2>
+
         {completedOrder.isAuction ? (
           <>
             <p className="text-success">
@@ -430,13 +468,15 @@ export default function Checkout() {
         ) : (
           <>
             <p>
-              Your 50% deposit of KSH {Number(completedOrder.paid || 0).toLocaleString()} was successful.
+              Your 50% deposit of KSH {Number(completedOrder.paid || 0).toLocaleString()} was
+              successful.
             </p>
             <p className="text-success">
               Remaining KSH {Number(completedOrder.balance || 0).toLocaleString()} due on delivery.
             </p>
           </>
         )}
+
         <button
           className="btn btn-success"
           onClick={() => router.push(completedOrder.isAuction ? '/auctions' : '/products')}
@@ -517,7 +557,10 @@ export default function Checkout() {
             </div>
 
             {/* Address + Mpesa submit */}
-            <form className="mb-4" onSubmit={method === 'mpesa' ? handleMpesa : (e) => e.preventDefault()}>
+            <form
+              className="mb-4"
+              onSubmit={method === 'mpesa' ? handleMpesa : (e) => e.preventDefault()}
+            >
               <div className="row g-3">
                 <div className="col-md-6">
                   <label className="form-label">Full Name</label>
