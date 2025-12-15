@@ -5,6 +5,9 @@ import Product from '../../../../models/Product'
 import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
+  // Always ACK quickly; prevent any caching weirdness
+  res.setHeader('Cache-Control', 'no-store, max-age=0')
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
     return res.status(405).end('Method Not Allowed')
@@ -19,10 +22,18 @@ export default async function handler(req, res) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
-    const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
+    const {
+      CheckoutRequestID,
+      ResultCode,
+      ResultDesc,
+      CallbackMetadata,
+    } = cb
+
+    // Normalize ResultCode (Safaricom may send "0" as string)
+    const rc = Number(ResultCode)
 
     const meta = (CallbackMetadata?.Item || []).reduce((acc, it) => {
-      acc[it.Name] = it.Value
+      if (it?.Name) acc[it.Name] = it.Value
       return acc
     }, {})
 
@@ -35,7 +46,7 @@ export default async function handler(req, res) {
     }
 
     /* ---------------- PAYMENT FAILED ---------------- */
-    if (ResultCode !== 0) {
+    if (rc !== 0) {
       // release reservations if any
       if (Array.isArray(order.cart) && order.cart.length) {
         const ids = order.cart.map(i => i?.id).filter(mongoose.isValidObjectId)
@@ -58,8 +69,13 @@ export default async function handler(req, res) {
     const amount = Number(meta.Amount || 0)
     const receipt = meta.MpesaReceiptNumber
 
+    // If receipt is missing, still ACK but log it
+    if (!receipt) {
+      console.warn('Payment success but missing receipt:', meta)
+    }
+
     // Idempotency: if we already processed this receipt, do nothing
-    if (order.receipt && order.receipt === receipt) {
+    if (receipt && order.receipt && order.receipt === receipt) {
       return res.status(200).json({ ResultCode: 0, ResultDesc: 'OK' })
     }
 
@@ -68,16 +84,21 @@ export default async function handler(req, res) {
     const total = Number(order.total || 0)
     order.balance = Math.max(0, total - order.paid)
     order.paidAt = new Date()
-    order.receipt = receipt
 
-    // Mark paid when fully paid
+    if (receipt) order.receipt = receipt
+
+    // ✅ Set correct status for deposit vs full pay
     if (order.paid >= total) {
       order.status = 'paid'
+    } else if (order.paid > 0) {
+      order.status = 'partial'
+    } else {
+      order.status = 'pending'
     }
 
     await order.save()
 
-    /* ---------------- INVENTORY DEDUCTION (BEST-EFFORT) ----------------
+    /* ---------------- INVENTORY DEDUCTION (ONLY WHEN FULLY PAID) ----------------
        IMPORTANT: Never downgrade a paid order due to inventory issues.
     */
     if (order.status === 'paid' && order.inventoryDeducted !== true) {
@@ -92,7 +113,6 @@ export default async function handler(req, res) {
         }
 
         try {
-          // Try to decrement inventory safely (only if enough stock)
           const updated = await Product.findOneAndUpdate(
             { _id: productId, quantity: { $gte: qty } },
             {
@@ -102,13 +122,11 @@ export default async function handler(req, res) {
             { new: true }
           )
 
-          // If we couldn't decrement, flag but DO NOT downgrade payment
           if (!updated) {
             hadInventoryIssue = true
             continue
           }
 
-          // If quantity now <= 0, mark sold
           if (Number(updated.quantity) <= 0) {
             await Product.updateOne(
               { _id: productId },
@@ -124,9 +142,10 @@ export default async function handler(req, res) {
       order.inventoryDeducted = true
 
       if (hadInventoryIssue) {
-        // Keep order paid, but flag for admin review
-        order.needsReview = true
-        order.failedReason = order.failedReason || 'Inventory issue after payment (manual review required)'
+        // ✅ Align with your schema enum
+        order.status = 'needs_review'
+        order.failedReason =
+          order.failedReason || 'Inventory issue after payment (manual review required)'
       }
 
       await order.save()
