@@ -5,6 +5,9 @@ import Product from '../../../../models/Product'
 import mongoose from 'mongoose'
 
 export default async function handler(req, res) {
+  // Always ACK quickly
+  res.setHeader('Cache-Control', 'no-store, max-age=0')
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST'])
     return res.status(405).end('Method Not Allowed')
@@ -21,7 +24,7 @@ export default async function handler(req, res) {
 
     const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = cb
 
-    // ✅ FIX: ResultCode may be "0" (string)
+    // Safaricom may send "0" as string
     const rc = Number(ResultCode)
 
     const meta = (CallbackMetadata?.Item || []).reduce((acc, it) => {
@@ -39,17 +42,6 @@ export default async function handler(req, res) {
 
     /* ---------------- PAYMENT FAILED ---------------- */
     if (rc !== 0) {
-      // release reservations if any
-      if (Array.isArray(order.cart) && order.cart.length) {
-        const ids = order.cart.map(i => i?.id).filter(mongoose.isValidObjectId)
-        if (ids.length) {
-          await Product.updateMany(
-            { _id: { $in: ids } },
-            { $set: { reservedUntil: null } }
-          )
-        }
-      }
-
       order.status = 'failed'
       order.failedReason = ResultDesc || 'STK failed'
       await order.save()
@@ -72,18 +64,35 @@ export default async function handler(req, res) {
     order.balance = Math.max(0, total - order.paid)
     order.paidAt = new Date()
 
-    // ✅ FIX: only set receipt if present
     if (receipt) order.receipt = receipt
 
-    // Mark paid when fully paid
+    // ✅ Deposit rules:
+    // - catalog: allow partial (deposit)
+    // - auction: requires full payment (otherwise flag for manual review)
+    const src = String(order.source || 'catalog').toLowerCase()
+
     if (order.paid >= total) {
       order.status = 'paid'
+    } else if (order.paid > 0) {
+      if (src === 'auction') {
+        // Auction must be fully paid
+        order.status = 'needs_review'
+        order.failedReason =
+          order.failedReason ||
+          'Auction orders require full payment. Partial payment received; manual review required.'
+      } else {
+        // Catalog deposit is allowed
+        order.status = 'partial'
+      }
+    } else {
+      order.status = 'pending'
     }
 
     await order.save()
 
-    /* ---------------- INVENTORY DEDUCTION (BEST-EFFORT) ----------------
-       IMPORTANT: Never downgrade a paid order due to inventory issues.
+    /* ---------------- INVENTORY DEDUCTION ----------------
+       ✅ No reservation logic.
+       Only deduct when FULLY PAID.
     */
     if (order.status === 'paid' && order.inventoryDeducted !== true) {
       let hadInventoryIssue = false
@@ -97,28 +106,19 @@ export default async function handler(req, res) {
         }
 
         try {
-          // Try to decrement inventory safely (only if enough stock)
           const updated = await Product.findOneAndUpdate(
-            { _id: productId, quantity: { $gte: qty } },
-            {
-              $inc: { quantity: -qty },
-              $set: { reservedUntil: null },
-            },
+            { _id: productId, quantity: { $gte: qty }, sold: { $ne: true } },
+            { $inc: { quantity: -qty } },
             { new: true }
           )
 
-          // If we couldn't decrement, flag but DO NOT downgrade payment
           if (!updated) {
             hadInventoryIssue = true
             continue
           }
 
-          // If quantity now <= 0, mark sold
           if (Number(updated.quantity) <= 0) {
-            await Product.updateOne(
-              { _id: productId },
-              { $set: { sold: true } }
-            )
+            await Product.updateOne({ _id: productId }, { $set: { sold: true } })
           }
         } catch (invErr) {
           console.error('Inventory deduction error:', invErr)
@@ -129,8 +129,8 @@ export default async function handler(req, res) {
       order.inventoryDeducted = true
 
       if (hadInventoryIssue) {
-        // Keep order paid, but flag for admin review
-        order.needsReview = true
+        // ✅ Fix: use schema status, not needsReview boolean
+        order.status = 'needs_review'
         order.failedReason =
           order.failedReason || 'Inventory issue after payment (manual review required)'
       }
