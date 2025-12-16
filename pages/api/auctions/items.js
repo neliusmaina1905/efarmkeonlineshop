@@ -32,7 +32,8 @@ function strip(p) {
     ageRange: p.ageRange || p.age || '',
     reservedUntil: p.reservedUntil || null,
     sold: !!p.sold,
-    // explicit tag so the client knows these are auction lots
+    reserveEnabled: !!p.reserveEnabled, // ✅ exposed to frontend
+    auction: p.auction || null,
     source: 'auction',
   }
 }
@@ -40,9 +41,7 @@ function strip(p) {
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', ['GET'])
-    return res
-      .status(405)
-      .json({ error: `Method ${req.method} Not Allowed` })
+    return res.status(405).json({ error: `Method ${req.method} Not Allowed` })
   }
 
   try {
@@ -51,7 +50,7 @@ export default async function handler(req, res) {
     const { auctionId, active } = req.query
     const now = Date.now()
 
-    // 1) Pick the auction (no more totalGoatsSupplied reliance)
+    // 1️⃣ Resolve auction
     let auction = null
 
     if (auctionId) {
@@ -60,17 +59,11 @@ export default async function handler(req, res) {
       }
       auction = await Auction.findById(auctionId).lean()
     } else if (active) {
-      // "Active" fallback: first published auction by start time
-      auction = await Auction.findOne({
-        isPublished: { $ne: false },
-      })
+      auction = await Auction.findOne({ isPublished: { $ne: false } })
         .sort({ startTime: 1 })
         .lean()
     } else {
-      // Generic fallback: any published auction by start time
-      auction = await Auction.findOne({
-        isPublished: { $ne: false },
-      })
+      auction = await Auction.findOne({ isPublished: { $ne: false } })
         .sort({ startTime: 1 })
         .lean()
     }
@@ -83,7 +76,7 @@ export default async function handler(req, res) {
       })
     }
 
-    // 2) Build the base product query: always scoped to this auction
+    // 2️⃣ Build product query
     const ids = Array.isArray(auction.items)
       ? auction.items.map(toObjectId).filter(Boolean)
       : []
@@ -92,8 +85,8 @@ export default async function handler(req, res) {
       auction: auction._id,
       source: 'auction',
       sold: { $ne: true },
-      archived: { $ne: true }, // harmless even if not in schema
-      photoOnly: { $ne: true }, // ignore any legacy photo-only docs
+      archived: { $ne: true },
+      photoOnly: { $ne: true },
     }
 
     let products = []
@@ -104,25 +97,25 @@ export default async function handler(req, res) {
         _id: { $in: ids },
       })
         .select(
-          'name price quantity gender ageRange images photos reservedUntil sold source stock available'
+          'name price quantity gender ageRange images photos reservedUntil sold source stock available reserveEnabled auction'
         )
         .lean()
     } else {
-      // No explicit items array – just take all auction-linked products
       products = await Product.find(baseMatch)
         .select(
-          'name price quantity gender ageRange images photos reservedUntil sold source stock available'
+          'name price quantity gender ageRange images photos reservedUntil sold source stock available reserveEnabled auction'
         )
         .sort({ createdAt: -1 })
         .limit(200)
         .lean()
     }
 
-    // 3) Filter out reserved / sold / zero-quantity
+    // 3️⃣ Hide reserved / sold / zero-qty items
     const usable = products.filter((p) => {
       const holdUntil = p.reservedUntil
         ? new Date(p.reservedUntil).getTime()
         : 0
+
       const notHeld = !holdUntil || holdUntil <= now
 
       const qty =
