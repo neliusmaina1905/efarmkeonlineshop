@@ -120,41 +120,35 @@ export default function ProductDetail({ product }) {
     setCounty(val)
   }
 
+  // ================================
+  // ✅ UPDATED: reserve before cart write
+  // ================================
   async function addToCartCore() {
     if (typeof window === 'undefined') return
 
-    // ✅ 1) Reserve FIRST (auction + reserveEnabled only)
-    if (shouldReserveOnAdd) {
-      try {
-        const res = await fetch('/api/products/reserve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            productId: product._id,
-            expiresInSeconds: 15 * 60, // 15 minutes
-          }),
-        })
+    // ✅ Always attempt reserve for auction items (server will enforce reserveEnabled)
+    if (isAuction) {
+      console.log('[Reserve] attempting', product._id)
 
-        const data = await res.json().catch(() => ({}))
+      const res = await fetch('/api/products/reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // fixed 5 minutes
+        body: JSON.stringify({ productId: product._id, expiresIn: 300 }),
+      })
 
-        if (!res.ok) {
-          if (res.status === 409) {
-            alert('This goat is already reserved by someone else. Please refresh.')
-            return
-          }
-          alert(data.error || 'Failed to reserve this goat. Please try again.')
-          return
-        }
+      const data = await res.json().catch(() => ({}))
+      console.log('[Reserve] result', res.status, data)
 
-        if (data.reservedUntil) setReservedUntil(data.reservedUntil)
-      } catch (err) {
-        console.error('reserve failed', err)
-        alert('Network error while reserving. Please try again.')
+      if (!res.ok) {
+        alert(data.error || 'Unable to reserve this goat. Please try again.')
         return
       }
+
+      if (data.reservedUntil) setReservedUntil(data.reservedUntil)
     }
 
-    // ✅ 2) Only after successful reserve (or if not reservable), write to cart
+    // ✅ After successful reserve, write to cart
     const raw = localStorage.getItem(CART_KEY) || '[]'
     const cart = JSON.parse(raw)
     const idx = cart.findIndex(i => i.id === product._id)
@@ -178,8 +172,7 @@ export default function ProductDetail({ product }) {
         perLorry: FLAT_4PLUS,
       },
       source,
-      // ✅ store reserve eligibility to prevent guessing later
-      reserveEnabled: shouldReserveOnAdd,
+      reserveEnabled: !!product.reserveEnabled,
       auctionId: product.auction || null,
       auctionHops: activeHops,
       auctionCounty: county,
@@ -195,12 +188,22 @@ export default function ProductDetail({ product }) {
         `County: ${county || '—'} • Hub: ${HUB_NAME} • Hops: ${
           Number.isFinite(activeHops) ? activeHops : '—'
         }\n` +
-        `Transport: KSh ${transportFee.toLocaleString()}`,
+        `Transport: KSh ${transportFee.toLocaleString()}`
     )
   }
 
+  // ================================
+  // ✅ UPDATED: logs + calls addToCartCore
+  // ================================
   async function addToCart() {
     if (typeof window === 'undefined') return
+
+    console.log('[AddToCart] clicked', {
+      id: product?._id,
+      isAuction,
+      county,
+      quantity,
+    })
 
     if (!user) {
       const next = encodeURIComponent(`/products/${product._id}`)
@@ -213,15 +216,16 @@ export default function ProductDetail({ product }) {
     }
 
     if (quantity < minForCounty) {
-      return alert(
-        `Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`,
-      )
+      alert(`Minimum order is ${minForCounty} goat${minForCounty > 1 ? 's' : ''} for ${county}.`)
+      return
     }
     if (limit > 0 && quantity > limit) {
-      return alert(`You can add at most ${limit} goat(s) (based on available stock).`)
+      alert(`You can add at most ${limit} goat(s) (based on available stock).`)
+      return
     }
     if (limit === 0) {
-      return alert('This product is out of stock.')
+      alert('This product is out of stock.')
+      return
     }
 
     await addToCartCore()
@@ -293,9 +297,7 @@ export default function ProductDetail({ product }) {
                       loading={i === 0 ? 'eager' : 'lazy'}
                       fetchPriority={i === 0 ? 'high' : 'auto'}
                       decoding="async"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none'
-                      }}
+                      onError={(e) => { e.currentTarget.style.display = 'none' }}
                     />
                   </div>
                 ))}
@@ -323,7 +325,6 @@ export default function ProductDetail({ product }) {
               )}
             </div>
 
-            {/* ✅ do not preload video */}
             {product.video && (
               <video
                 controls
@@ -354,7 +355,7 @@ export default function ProductDetail({ product }) {
                 onClick={() => setQuantity(q => Math.max(minForCounty, q - 1))}
                 title={`Minimum ${minForCounty}`}
               >
-                –{/* keep as you had */}
+                –
               </button>
               <span className="mx-3">{quantity}</span>
               <button
@@ -367,30 +368,6 @@ export default function ProductDetail({ product }) {
                 +
               </button>
             </div>
-
-            <small className="text-muted mb-3 d-block">
-              {isAuction ? (
-                Number.isFinite(activeHops) ? (
-                  activeHops <= 3 ? (
-                    <>
-                      0–3 hops: Transport <strong>KSh {PER_GOAT_FEE.toLocaleString()}</strong> × {quantity} =
-                      <strong> KSh {(quantity * PER_GOAT_FEE).toLocaleString()}</strong> • Min <strong>{minForCounty}</strong>
-                    </>
-                  ) : (
-                    <>
-                      4+ hops: Transport <strong>KSh {FLAT_4PLUS.toLocaleString()}</strong> per 100 goats (ceil) • Min <strong>{minForCounty}</strong>
-                      <br />
-                      Lorries needed: <strong>{lorries}</strong> • Fee:{' '}
-                      <strong>KSh {(lorries * FLAT_4PLUS).toLocaleString()}</strong>
-                    </>
-                  )
-                ) : (
-                  <>Select your county to see transport.</>
-                )
-              ) : (
-                <>Transport not required for regular market listing.</>
-              )}
-            </small>
 
             <div className="card mb-3">
               <div className="card-body">
@@ -429,7 +406,6 @@ export default function ProductDetail({ product }) {
         </div>
       </div>
 
-      {/* County prompt (modal) */}
       {askCounty && (
         <div
           style={{
@@ -470,22 +446,6 @@ export default function ProductDetail({ product }) {
                   Cancel
                 </button>
               </div>
-
-              {county && (() => {
-                const preview = getNearestHub(county)
-                const h = preview.hops
-                const baseMin = Number.isFinite(preview.minGoats) ? preview.minGoats : 1
-                const minText = Number.isFinite(h) ? (h <= 3 ? 25 : baseMin) : 1
-
-                return (
-                  <div className="mt-3 small text-muted">
-                    Hops for <strong>{county}</strong>: <strong>{preview.hops}</strong> —{' '}
-                    {Number.isFinite(h) && h <= 3
-                      ? `KSh ${PER_GOAT_FEE.toLocaleString()} per goat, min ${minText}.`
-                      : `KSh ${FLAT_4PLUS.toLocaleString()} per 100 goats (ceil), min ${minText}.`}
-                  </div>
-                )
-              })()}
             </div>
           </div>
         </div>
@@ -496,7 +456,7 @@ export default function ProductDetail({ product }) {
 
 // ✅ SSG + ISR (replaces getServerSideProps)
 export async function getStaticPaths() {
-  return { paths: [], fallback: 'blocking' } // don’t build all IDs at deploy
+  return { paths: [], fallback: 'blocking' }
 }
 
 export async function getStaticProps({ params }) {
@@ -532,6 +492,6 @@ export async function getStaticProps({ params }) {
 
   return {
     props: { product },
-    revalidate: 30, // adjust (30–120s is typical)
+    revalidate: 30,
   }
 }
