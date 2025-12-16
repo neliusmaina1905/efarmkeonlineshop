@@ -3,7 +3,7 @@ import dbConnect from '../../../lib/mongodb'
 import Product from '../../../models/Product'
 import mongoose from 'mongoose'
 
-const FIXED_EXPIRES_SEC = 5 * 60 // 🔒 5 minutes hard limit
+const FIXED_EXPIRES_SEC = 5 * 60 // 🔒 always 5 minutes
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -15,10 +15,18 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
-  const { productId } = req.body || {}
+  // ✅ Align with frontend: accept both id and productId (and ignore client expiry)
+  const body = req.body || {}
+  const id = body.id || body.productId
 
-  if (!productId || !mongoose.isValidObjectId(productId)) {
-    return res.status(400).json({ error: 'Valid productId is required' })
+  // Accept these for compatibility/logging only (we hard-fix to 5 minutes)
+  const expiresInRaw = body.expiresIn ?? body.expiresInSeconds
+  if (expiresInRaw !== undefined && !Number.isFinite(Number(expiresInRaw))) {
+    return res.status(400).json({ error: 'expiresIn must be a number (seconds)' })
+  }
+
+  if (!id || !mongoose.isValidObjectId(id)) {
+    return res.status(400).json({ error: 'Valid product id is required' })
   }
 
   const now = Date.now()
@@ -35,15 +43,12 @@ export default async function handler(req, res) {
      */
     const updated = await Product.findOneAndUpdate(
       {
-        _id: productId,
+        _id: id,
         source: 'auction',
         reserveEnabled: true,
         sold: { $ne: true },
         quantity: { $gt: 0 },
-        $or: [
-          { reservedUntil: null },
-          { reservedUntil: { $lte: new Date(now) } },
-        ],
+        $or: [{ reservedUntil: null }, { reservedUntil: { $lte: new Date(now) } }],
       },
       {
         $set: {
@@ -55,38 +60,24 @@ export default async function handler(req, res) {
     ).lean()
 
     if (!updated) {
-      const current = await Product.findById(productId)
+      const current = await Product.findById(id)
         .select('source reserveEnabled reservedUntil sold quantity')
         .lean()
 
-      if (!current) {
-        return res.status(404).json({ error: 'Product not found' })
-      }
+      if (!current) return res.status(404).json({ error: 'Product not found' })
 
       if (current.source !== 'auction') {
-        return res.status(403).json({
-          error: 'Reserve is only allowed for auction goats',
-        })
+        return res.status(403).json({ error: 'Reserve is only allowed for auction goats' })
       }
 
       if (current.reserveEnabled !== true) {
-        return res.status(403).json({
-          error: 'Reserve is not enabled for this auction goat',
-        })
+        return res.status(403).json({ error: 'Reserve is not enabled for this auction goat' })
       }
 
-      if (current.sold) {
-        return res.status(409).json({ error: 'Product already sold' })
-      }
+      if (current.sold) return res.status(409).json({ error: 'Product already sold' })
+      if ((current.quantity ?? 0) <= 0) return res.status(409).json({ error: 'Out of stock' })
 
-      if ((current.quantity ?? 0) <= 0) {
-        return res.status(409).json({ error: 'Out of stock' })
-      }
-
-      if (
-        current.reservedUntil &&
-        new Date(current.reservedUntil).getTime() > now
-      ) {
+      if (current.reservedUntil && new Date(current.reservedUntil).getTime() > now) {
         return res.status(409).json({
           error: 'Product is currently reserved',
           reservedUntil: new Date(current.reservedUntil).toISOString(),
