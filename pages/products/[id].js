@@ -36,6 +36,11 @@ export default function ProductDetail({ product }) {
   // Normalise product fields from API/SSR
   const source = product.source || 'catalog'
   const isAuction = source === 'auction'
+
+  // ✅ reserve eligibility
+  const reserveEnabled = !!product.reserveEnabled
+  const shouldReserveOnAdd = isAuction && reserveEnabled
+
   const numericQty = Number.isFinite(Number(product.quantity))
     ? Number(product.quantity)
     : 0
@@ -118,6 +123,38 @@ export default function ProductDetail({ product }) {
   async function addToCartCore() {
     if (typeof window === 'undefined') return
 
+    // ✅ 1) Reserve FIRST (auction + reserveEnabled only)
+    if (shouldReserveOnAdd) {
+      try {
+        const res = await fetch('/api/products/reserve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productId: product._id,
+            expiresInSeconds: 15 * 60, // 15 minutes
+          }),
+        })
+
+        const data = await res.json().catch(() => ({}))
+
+        if (!res.ok) {
+          if (res.status === 409) {
+            alert('This goat is already reserved by someone else. Please refresh.')
+            return
+          }
+          alert(data.error || 'Failed to reserve this goat. Please try again.')
+          return
+        }
+
+        if (data.reservedUntil) setReservedUntil(data.reservedUntil)
+      } catch (err) {
+        console.error('reserve failed', err)
+        alert('Network error while reserving. Please try again.')
+        return
+      }
+    }
+
+    // ✅ 2) Only after successful reserve (or if not reservable), write to cart
     const raw = localStorage.getItem(CART_KEY) || '[]'
     const cart = JSON.parse(raw)
     const idx = cart.findIndex(i => i.id === product._id)
@@ -141,28 +178,17 @@ export default function ProductDetail({ product }) {
         perLorry: FLAT_4PLUS,
       },
       source,
+      // ✅ store reserve eligibility to prevent guessing later
+      reserveEnabled: shouldReserveOnAdd,
+      auctionId: product.auction || null,
       auctionHops: activeHops,
       auctionCounty: county,
     }
 
     if (idx > -1) cart[idx] = item
     else cart.push(item)
-    localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
-    // reserve on server for 5 minutes (best-effort)
-    try {
-      const res = await fetch('/api/products/reserve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: product._id, expiresIn: 300 }),
-      })
-      if (res.ok) {
-        const { reservedUntil: iso } = await res.json()
-        setReservedUntil(iso)
-      }
-    } catch (err) {
-      console.error('reserve failed', err)
-    }
+    localStorage.setItem(CART_KEY, JSON.stringify(cart))
 
     alert(
       `Added ${quantity} goat(s) to cart.\n` +
@@ -328,7 +354,7 @@ export default function ProductDetail({ product }) {
                 onClick={() => setQuantity(q => Math.max(minForCounty, q - 1))}
                 title={`Minimum ${minForCounty}`}
               >
-                –
+                –{/* keep as you had */}
               </button>
               <span className="mx-3">{quantity}</span>
               <button
@@ -498,6 +524,9 @@ export async function getStaticProps({ params }) {
     gender: doc.gender || '',
     ageRange: doc.ageRange || '',
     source: doc.source || 'catalog',
+    // ✅ include reserve flags so UI can enforce correct behavior
+    reserveEnabled: !!doc.reserveEnabled,
+    auction: doc.auction ? doc.auction.toString() : null,
     reservedUntil: doc.reservedUntil ? new Date(doc.reservedUntil).toISOString() : null,
   }
 
