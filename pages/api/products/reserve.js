@@ -3,8 +3,7 @@ import dbConnect from '../../../lib/mongodb'
 import Product from '../../../models/Product'
 import mongoose from 'mongoose'
 
-const MIN_EXPIRES_SEC = 30
-const MAX_EXPIRES_SEC = 15 * 60 // 15 minutes
+const FIXED_EXPIRES_SEC = 5 * 60 // 🔒 5 minutes hard limit
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -16,30 +15,27 @@ export default async function handler(req, res) {
 
   await dbConnect()
 
-  const { id, expiresIn } = req.body || {}
+  const { productId } = req.body || {}
 
-  if (!id || !mongoose.isValidObjectId(id)) {
-    return res.status(400).json({ error: 'Valid product id is required' })
+  if (!productId || !mongoose.isValidObjectId(productId)) {
+    return res.status(400).json({ error: 'Valid productId is required' })
   }
 
-  const exp = Number(expiresIn)
-  if (!Number.isFinite(exp)) {
-    return res.status(400).json({ error: 'expiresIn must be a number (seconds)' })
-  }
-
-  const expiresSec = Math.min(MAX_EXPIRES_SEC, Math.max(MIN_EXPIRES_SEC, exp))
   const now = Date.now()
-  const reservedUntil = new Date(now + expiresSec * 1000)
+  const reservedUntil = new Date(now + FIXED_EXPIRES_SEC * 1000)
 
   try {
     /**
-     * ✅ STRICT RESERVE RULE
-     * - AUCTION ONLY
-     * - MUST be reserveEnabled
+     * 🔒 STRICT RESERVE RULES
+     * - auction only
+     * - reserveEnabled must be true
+     * - not sold
+     * - quantity > 0
+     * - not already reserved (or reservation expired)
      */
     const updated = await Product.findOneAndUpdate(
       {
-        _id: id,
+        _id: productId,
         source: 'auction',
         reserveEnabled: true,
         sold: { $ne: true },
@@ -49,12 +45,17 @@ export default async function handler(req, res) {
           { reservedUntil: { $lte: new Date(now) } },
         ],
       },
-      { $set: { reservedUntil } },
+      {
+        $set: {
+          reservedUntil,
+          reservedAt: new Date(now),
+        },
+      },
       { new: true }
     ).lean()
 
     if (!updated) {
-      const current = await Product.findById(id)
+      const current = await Product.findById(productId)
         .select('source reserveEnabled reservedUntil sold quantity')
         .lean()
 
@@ -97,7 +98,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       reservedUntil: updated.reservedUntil.toISOString(),
-      expiresIn: expiresSec,
+      expiresIn: FIXED_EXPIRES_SEC,
     })
   } catch (err) {
     console.error('Failed to reserve product:', err)
