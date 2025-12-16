@@ -5,6 +5,8 @@ import dbConnect from '../../../lib/mongodb'
 import Auction from '../../../models/Auction'
 import Product from '../../../models/Product'
 import { computePerGoatSplit, computeLotSplit } from '../../../lib/revenue'
+// ✅ direct upload (same as catalog products)
+import { uploadToSpacesDirect } from '../../../lib/directUpload'
 
 const AGE_RANGES = ['1-6 months', '7-12 months', '13-24 months', '25+ months']
 
@@ -639,12 +641,8 @@ export default function AdminAuctionDetail({ auction, products }) {
   const onVideo = (e) => setVideoFile(e.target.files?.[0] || null)
 
   const uploadFile = async (file) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    const r = await fetch('/api/upload', { method: 'POST', body: fd })
-    if (!r.ok) throw new Error((await r.text()) || 'Upload failed')
-    return (await r.json()).url
-  }
+  return uploadToSpacesDirect(file)
+}
 
   const resetForm = () => {
     setEditingId(null)
