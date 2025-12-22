@@ -17,18 +17,18 @@ export default function Analytics() {
   // =========================
   const AVG_PRICE_KES = 6300
 
-  // Funnel (Annual) — counts are per-order journey
+  // Funnel (Annual)
   const funnel = {
     visits: 320021,
     addToCart: 18324,
     checkouts: 6453,
-    purchases: 975, // completed orders
+    purchases: 975,
   }
 
-  // Business model context
-  const AVG_GOATS_PER_ORDER = 5
+  // Totals (Annual)
   const totalGoatsSold = 5040
-  const totalOrders = 5040 // matches report line “Total Orders/Purchases: 5,040”
+  const avgGoatsPerOrder = 5
+  const totalOrdersPurchases = 5040
   const estimatedTurnover = 31752000 // 5,040 × 6,300
   const SALES_TARGET = 100000
 
@@ -39,7 +39,7 @@ export default function Analytics() {
     total: 43,
   }
 
-  // Customer segmentation (Annual) - sum = 975
+  // Customer segmentation (Annual) - total = 975
   const customerCounts = {
     new: 708,
     returning: 267,
@@ -66,7 +66,7 @@ export default function Analytics() {
     { name: 'Dorper Sheep', value: 790 }
   ]
 
-  // Revenue by Month (Annual) - from your report table
+  // Revenue by Month (Annual) - from report
   const revenueByMonthData = [
     { month: 'Jan', revenue: 3100000 },
     { month: 'Feb', revenue: 3800000 },
@@ -82,11 +82,7 @@ export default function Analytics() {
     { month: 'Dec', revenue: 4400000 }
   ]
 
-  // =========================
-  // ✅ Varying monthly units
-  // (Totals exactly 5,040)
-  // Shaped to loosely follow revenue highs/lows
-  // =========================
+  // ✅ Varying monthly units (Totals exactly 5,040)
   const monthlySoldData = useMemo(() => ([
     { month: 'Jan', sold: 392 },
     { month: 'Feb', sold: 430 },
@@ -102,13 +98,13 @@ export default function Analytics() {
     { month: 'Dec', sold: 260 }
   ]), [])
 
-  // Funnel chart data (for funnel-shaped chart)
+  // Funnel chart data
   const funnelChartData = useMemo(() => ([
     { name: 'Visits', value: funnel.visits },
     { name: 'Add to Cart', value: funnel.addToCart },
     { name: 'Checkouts', value: funnel.checkouts },
     { name: 'Purchases', value: funnel.purchases },
-  ]), [])
+  ]), [funnel])
 
   // Conversion rates
   const conversion = useMemo(() => {
@@ -119,7 +115,7 @@ export default function Analytics() {
       checkoutToPurchase: safeRate(funnel.purchases, funnel.checkouts),
       visitToPurchase: safeRate(funnel.purchases, funnel.visits),
     }
-  }, [])
+  }, [funnel])
 
   const COLORS = ['#001f3f', '#38a169', '#FFC107', '#FF5722', '#6610f2', '#20c997', '#0d6efd', '#6c757d']
 
@@ -226,7 +222,7 @@ export default function Analytics() {
                 <li><strong>New Customers:</strong> {((customerCounts.new / customerCounts.total) * 100).toFixed(1)}% ({fmtInt(customerCounts.new)})</li>
                 <li><strong>Returning Customers:</strong> {((customerCounts.returning / customerCounts.total) * 100).toFixed(1)}% ({fmtInt(customerCounts.returning)})</li>
                 <li><strong>Total Orders:</strong> {fmtInt(customerCounts.total)}</li>
-                <li><strong>Average goats per order:</strong> {AVG_GOATS_PER_ORDER}</li>
+                <li><strong>Average goats per order:</strong> {avgGoatsPerOrder}</li>
               </ul>
             </div>
             <div className="col-md-6">
@@ -286,33 +282,41 @@ export default function Analytics() {
 
         <div className="row gy-5">
 
-          {/* ✅ Funnel chart (Funnel-shaped like your screenshot) */}
+          {/* ✅ Funnel chart (bulged + visible grey numbers) */}
           <div className="col-lg-6">
             <div ref={funnelRef} className="card p-3 shadow-sm">
               <h5 className="card-title">Conversion Funnel</h5>
-              <ResponsiveContainer width="100%" height={260}>
+
+              <ResponsiveContainer width="100%" height={280}>
                 <FunnelChart>
                   <Tooltip formatter={(val) => Number(val).toLocaleString()} />
+
                   <Funnel
                     dataKey="value"
                     data={funnelChartData}
                     isAnimationActive={false}
+                    shape="trapezoid"
+                    neckWidth="45%"
+                    neckHeight="28%"
+                    fill="#808080"
                   >
                     <LabelList
-                      position="right"
-                      dataKey="value"
-                      formatter={(val) => Number(val).toLocaleString()}
-                      fill="#111"
+                      dataKey="name"
+                      position="center"
+                      fill="#ffffff"
+                      style={{ fontWeight: 700, fontSize: 12 }}
                     />
                     <LabelList
-                      position="center"
-                      dataKey="name"
-                      fill="#fff"
-                      style={{ fontWeight: 600 }}
+                      dataKey="value"
+                      position="right"
+                      fill="#6c757d"
+                      formatter={(v) => Number(v).toLocaleString()}
+                      style={{ fontWeight: 700, fontSize: 12 }}
                     />
                   </Funnel>
                 </FunnelChart>
               </ResponsiveContainer>
+
               <div className="text-muted small mt-2">
                 Visits {fmtInt(funnel.visits)} · Add to Cart {fmtInt(funnel.addToCart)} · Checkouts {fmtInt(funnel.checkouts)} · Purchases {fmtInt(funnel.purchases)}
               </div>
@@ -326,7 +330,7 @@ export default function Analytics() {
             </button>
           </div>
 
-          {/* ✅ Livestock sold by month (VARIES) */}
+          {/* Livestock sold by month (varies) */}
           <div className="col-lg-6">
             <div ref={salesRef} className="card p-3 shadow-sm">
               <h5 className="card-title">Livestock Sold by Month (Units)</h5>
@@ -380,8 +384,13 @@ export default function Analytics() {
               <h5 className="card-title">Livestock Type Distribution</h5>
               <ResponsiveContainer width="100%" height={250}>
                 <PieChart>
-                  <Pie data={typeData} dataKey="value" nameKey="name" outerRadius={80}
-                       label={(e) => e.value.toLocaleString()}>
+                  <Pie
+                    data={typeData}
+                    dataKey="value"
+                    nameKey="name"
+                    outerRadius={80}
+                    label={(e) => e.value.toLocaleString()}
+                  >
                     {typeData.map((entry, idx) => (
                       <Cell key={idx} fill={COLORS[idx]} />
                     ))}
@@ -405,8 +414,13 @@ export default function Analytics() {
               <h5 className="card-title">Sales by County</h5>
               <ResponsiveContainer width="100%" height={250}>
                 <PieChart>
-                  <Pie data={countyData} dataKey="value" nameKey="name" outerRadius={80}
-                       label={(e) => e.value.toLocaleString()}>
+                  <Pie
+                    data={countyData}
+                    dataKey="value"
+                    nameKey="name"
+                    outerRadius={80}
+                    label={(e) => e.value.toLocaleString()}
+                  >
                     {countyData.map((entry, idx) => (
                       <Cell key={idx} fill={COLORS[idx]} />
                     ))}
@@ -427,7 +441,7 @@ export default function Analytics() {
         </div>
 
         <div className="text-muted small mt-4">
-          Note: Funnel values represent the customer journey for completed orders. Units sold represent livestock supplied across the year.
+          Note: Funnel values represent the annual customer journey for completed orders. Units sold represent livestock supplied across the year.
         </div>
       </main>
 
