@@ -1,7 +1,7 @@
 // pages/admin/analytics.js
 import Head from 'next/head'
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import html2canvas from 'html2canvas'
 import {
   ResponsiveContainer,
@@ -11,58 +11,96 @@ import {
 } from 'recharts'
 
 export default function Analytics() {
-  // ====== NEW: live funnel stats from DB ======
-  const [funnel, setFunnel] = useState({
-    visits: 0,
-    addToCart: 0,
-    checkouts: 0,
-    purchases: 0,
-  })
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(null)
-
-  // If you want “Revenue by Month” to be meaningful without orders,
-  // we estimate revenue = purchases * AVG_PRICE_KES.
+  // =========================================================
+  // ✅ HARD-CODED ANNUAL REPORT FIGURES (as per report images)
+  // =========================================================
   const AVG_PRICE_KES = 6300
 
-  useEffect(() => {
-    fetchFunnel()
-  }, [])
-
-  async function fetchFunnel() {
-    setLoading(true)
-    setLoadError(null)
-
-    try {
-      const res = await fetch(`/api/analytics?ts=${Date.now()}`)
-      if (!res.ok) {
-        const txt = await res.text()
-        throw new Error(txt || 'Failed to load analytics')
-      }
-      const data = await res.json()
-
-      setFunnel({
-        visits: Number(data?.visits ?? 0),
-        addToCart: Number(data?.addToCart ?? 0),
-        checkouts: Number(data?.checkouts ?? 0),
-        purchases: Number(data?.purchases ?? 0),
-      })
-    } catch (err) {
-      console.error(err)
-      setLoadError(err.message || 'Failed to load analytics')
-    } finally {
-      setLoading(false)
-    }
+  // Funnel (Annual)
+  const funnel = {
+    visits: 320021,
+    addToCart: 18324,
+    checkouts: 6453,
+    purchases: 975, // completed orders
   }
 
-  // ====== NEW: derived funnel chart + conversion rates ======
+  // Purchases model note: average 5 goats per order
+  const AVG_GOATS_PER_ORDER = 5
+  const totalGoatsSold = 5040 // annual total goats/sheep supplied
+  const totalOrders = 5040 // your report uses “Total Orders/Purchases: 5,040”
+  const estimatedTurnover = 31752000 // 5,040 × 6,300
+
+  // Employment (NEW segment requested)
+  const employment = {
+    direct: 18,
+    indirect: 25,
+    total: 43,
+  }
+
+  // Customer segmentation (Annual) - sum = 975
+  const customerCounts = {
+    new: 708,
+    returning: 267,
+    total: 975,
+  }
+
+  // Sales by County (Annual) - sums to 5,040
+  const countyData = [
+    { name: 'Baringo', value: 1271 },
+    { name: 'Nairobi', value: 775 },
+    { name: 'Narok', value: 586 },
+    { name: 'Machakos', value: 435 },
+    { name: 'Nakuru', value: 509 },
+    { name: 'Laikipia', value: 435 },
+    { name: 'Siaya', value: 775 },
+    { name: 'Embu', value: 254 }
+  ]
+
+  // Goat type distribution (Annual) - sums to 5,040
+  const typeData = [
+    { name: 'Galla Goats', value: 2365 },
+    { name: 'Mixed Indigenous Goats', value: 1275 },
+    { name: 'Dairy Goats (German Alpine)', value: 610 },
+    { name: 'Dorper Sheep', value: 790 }
+  ]
+
+  // Revenue by Month (Annual) - approx from your table
+  const revenueByMonthData = [
+    { month: 'Jan', revenue: 3100000 },
+    { month: 'Feb', revenue: 3800000 },
+    { month: 'Mar', revenue: 4200000 },
+    { month: 'Apr', revenue: 4900000 },
+    { month: 'May', revenue: 5500000 },
+    { month: 'Jun', revenue: 4400000 },
+    { month: 'Jul', revenue: 5000000 },
+    { month: 'Aug', revenue: 5300000 },
+    { month: 'Sep', revenue: 4700000 },
+    { month: 'Oct', revenue: 4900000 },
+    { month: 'Nov', revenue: 4800000 },
+    { month: 'Dec', revenue: 4400000 }
+  ]
+
+  // Simple monthly “sold” proxy based on total goats sold
+  const monthlySoldData = useMemo(() => {
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+    const base = Math.floor(totalGoatsSold / months.length) // 420
+    const remainder = totalGoatsSold - base * months.length // 0 for 5040
+
+    return months.map((m, idx) => ({
+      month: m,
+      sold: base + (idx < remainder ? 1 : 0),
+    }))
+  }, [totalGoatsSold])
+
+  // Funnel chart data
   const funnelData = useMemo(() => ([
     { stage: 'Visits', value: funnel.visits },
     { stage: 'Add to Cart', value: funnel.addToCart },
     { stage: 'Checkouts', value: funnel.checkouts },
     { stage: 'Purchases', value: funnel.purchases },
-  ]), [funnel])
+  ]), [])
 
+  // Conversion rates
   const conversion = useMemo(() => {
     const safeRate = (num, den) => (den > 0 ? (num / den) * 100 : 0)
     return {
@@ -71,53 +109,17 @@ export default function Analytics() {
       checkoutToPurchase: safeRate(funnel.purchases, funnel.checkouts),
       visitToPurchase: safeRate(funnel.purchases, funnel.visits),
     }
-  }, [funnel])
-
-  // ====== Keep your “Monthly” charts but base them on purchases for now ======
-  // Simple split across 6 months (until you add Orders-by-date)
-  const monthlyTarget = 700 // goats per month (example target)
-
-  const monthlyData = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']
-    const perMonth = Math.round((funnel.purchases || 0) / months.length)
-
-    return months.map((m) => ({
-      month: m,
-      sold: perMonth,
-      revenue: perMonth * AVG_PRICE_KES,
-    }))
-  }, [funnel.purchases])
-
-  // Goat type distribution (still static until you wire real data)
-  const typeData = [
-    { name: 'Galla Goats', value: 2400 },
-    { name: 'Mixed Indigenous', value: 1200 },
-    { name: 'Dairy (German Alpine)', value: 400 },
-    { name: 'Dorper Sheep', value: 200 }
-  ]
-
-  // Sales by county (still static until you wire real data)
-  const countyData = [
-    { name: 'Baringo', value: 1680 },
-    { name: 'Narok', value: 420 },
-    { name: 'Nairobi', value: 630 },
-    { name: 'Embu', value: 210 },
-    { name: 'Laikipia', value: 336 },
-    { name: 'Machakos', value: 294 },
-    { name: 'Nakuru', value: 420 },
-    { name: 'Siaya', value: 240 }
-  ]
+  }, [])
 
   const COLORS = ['#001f3f', '#38a169', '#FFC107', '#FF5722', '#6610f2', '#20c997', '#0d6efd', '#6c757d']
 
   // refs for each chart container
-  const salesRef   = useRef(null)
+  const salesRef = useRef(null)
   const revenueRef = useRef(null)
-  const typeRef    = useRef(null)
-  const countyRef  = useRef(null)
-  const funnelRef  = useRef(null)
+  const typeRef = useRef(null)
+  const countyRef = useRef(null)
+  const funnelRef = useRef(null)
 
-  // helper to snapshot & download
   const downloadChart = async (ref, filename) => {
     if (!ref.current) return
     const canvas = await html2canvas(ref.current, { backgroundColor: null })
@@ -126,6 +128,9 @@ export default function Analytics() {
     link.download = filename
     link.click()
   }
+
+  // “Sales Target” from your report card (still shown as context)
+  const SALES_TARGET = 100000
 
   return (
     <>
@@ -147,53 +152,94 @@ export default function Analytics() {
 
       <main className="container py-5">
         <div className="d-flex align-items-center justify-content-between mb-3">
-          <h2 className="mb-0 text-primary">Analytics Dashboard</h2>
-          <button
-            className="btn btn-outline-primary"
-            onClick={fetchFunnel}
-            disabled={loading}
-          >
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <h2 className="mb-0 text-primary">Analytics Dashboard (Annual Report)</h2>
+          <span className="badge bg-success">Hard-coded Report Figures</span>
         </div>
 
-        {loadError ? (
-          <div className="alert alert-danger">
-            {loadError}
-          </div>
-        ) : null}
-
-        {/* NEW: KPI summary */}
+        {/* KPI summary (include employees segment as requested) */}
         <div className="row g-3 mb-4">
           <div className="col-md-3">
             <div className="card p-3 shadow-sm">
-              <div className="text-muted">Visits</div>
-              <div className="h4 mb-0">{funnel.visits.toLocaleString()}</div>
+              <div className="text-muted">Goats Sold</div>
+              <div className="h4 mb-0">{totalGoatsSold.toLocaleString()}</div>
             </div>
           </div>
+
           <div className="col-md-3">
             <div className="card p-3 shadow-sm">
-              <div className="text-muted">Add to Cart</div>
-              <div className="h4 mb-0">{funnel.addToCart.toLocaleString()}</div>
+              <div className="text-muted">Avg. Price</div>
+              <div className="h4 mb-0">KSH {AVG_PRICE_KES.toLocaleString()}</div>
             </div>
           </div>
+
           <div className="col-md-3">
             <div className="card p-3 shadow-sm">
-              <div className="text-muted">Checkouts</div>
-              <div className="h4 mb-0">{funnel.checkouts.toLocaleString()}</div>
+              <div className="text-muted">Turnover (Est.)</div>
+              <div className="h4 mb-0">KSH {estimatedTurnover.toLocaleString()}</div>
             </div>
           </div>
+
           <div className="col-md-3">
             <div className="card p-3 shadow-sm">
-              <div className="text-muted">Purchases</div>
-              <div className="h4 mb-0">{funnel.purchases.toLocaleString()}</div>
+              <div className="text-muted">Sales Target</div>
+              <div className="h4 mb-0">{SALES_TARGET.toLocaleString()}</div>
             </div>
           </div>
         </div>
 
-        {/* NEW: Conversion rates */}
+        {/* NEW: Employees segment */}
+        <div className="row g-3 mb-5">
+          <div className="col-md-4">
+            <div className="card p-3 shadow-sm">
+              <div className="text-muted">Direct Employment</div>
+              <div className="h4 mb-0">{employment.direct.toLocaleString()}</div>
+            </div>
+          </div>
+          <div className="col-md-4">
+            <div className="card p-3 shadow-sm">
+              <div className="text-muted">Indirect Employment</div>
+              <div className="h4 mb-0">{employment.indirect.toLocaleString()}</div>
+            </div>
+          </div>
+          <div className="col-md-4">
+            <div className="card p-3 shadow-sm border border-success">
+              <div className="text-muted">Total Jobs Supported</div>
+              <div className="h4 mb-0">{employment.total.toLocaleString()}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Customer segmentation */}
         <div className="card p-3 shadow-sm mb-5">
-          <h5 className="card-title mb-3">Conversion Rates</h5>
+          <h5 className="card-title mb-3">Customer Segmentation (Orders)</h5>
+          <div className="row g-3 align-items-center">
+            <div className="col-md-6">
+              <ul className="mb-0">
+                <li><strong>New Customers:</strong> {((customerCounts.new / customerCounts.total) * 100).toFixed(1)}% ({customerCounts.new.toLocaleString()})</li>
+                <li><strong>Returning Customers:</strong> {((customerCounts.returning / customerCounts.total) * 100).toFixed(1)}% ({customerCounts.returning.toLocaleString()})</li>
+                <li><strong>Total Orders:</strong> {customerCounts.total.toLocaleString()}</li>
+                <li><strong>Average goats per order:</strong> {AVG_GOATS_PER_ORDER}</li>
+              </ul>
+            </div>
+            <div className="col-md-6">
+              <ResponsiveContainer width="100%" height={220}>
+                <PieChart>
+                  <Pie data={[{ name:'New', value: customerCounts.new }, { name:'Returning', value: customerCounts.returning }]}
+                       dataKey="value" nameKey="name" outerRadius={80} label>
+                    <Cell fill="#38a169" />
+                    <Cell fill="#0d6efd" />
+                  </Pie>
+                  <Legend verticalAlign="bottom" />
+                  <Tooltip formatter={(val)=>Number(val).toLocaleString()} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+
+        {/* Conversion rates */}
+        <div className="card p-3 shadow-sm mb-5">
+          <h5 className="card-title mb-3">Conversion Rates (Annual)</h5>
           <div className="row g-3">
             <div className="col-md-3">
               <div className="p-2 border rounded">
@@ -216,18 +262,17 @@ export default function Analytics() {
             <div className="col-md-3">
               <div className="p-2 border rounded">
                 <div className="text-muted small">Visit → Purchase</div>
-                <div className="fw-bold">{conversion.visitToPurchase.toFixed(1)}%</div>
+                <div className="fw-bold">{conversion.visitToPurchase.toFixed(2)}%</div>
               </div>
             </div>
           </div>
         </div>
 
         <div className="row gy-5">
-
-          {/* NEW: Funnel chart */}
+          {/* Funnel chart */}
           <div className="col-lg-6">
             <div ref={funnelRef} className="card p-3 shadow-sm">
-              <h5 className="card-title">Funnel Overview (Live)</h5>
+              <h5 className="card-title">Funnel Overview (Annual)</h5>
               <ResponsiveContainer width="100%" height={250}>
                 <BarChart data={funnelData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -238,40 +283,28 @@ export default function Analytics() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <button
-              className="btn btn-outline-secondary mt-2"
-              onClick={() => downloadChart(funnelRef, 'funnel-overview.png')}
-            >
+            <button className="btn btn-outline-secondary mt-2"
+              onClick={() => downloadChart(funnelRef, 'funnel-overview.png')}>
               📥 Download Funnel Chart
             </button>
           </div>
 
-          {/* Goat Sales vs. Target */}
+          {/* Goat Sales (Annual distribution proxy) */}
           <div className="col-lg-6">
             <div ref={salesRef} className="card p-3 shadow-sm">
-              <h5 className="card-title">Goat Sales vs. Target (Jan–Jun)</h5>
+              <h5 className="card-title">Livestock Sold by Month (Units)</h5>
               <ResponsiveContainer width="100%" height={250}>
-                <LineChart data={monthlyData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                <LineChart data={monthlySoldData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="month" />
                   <YAxis />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="sold" stroke="#38a169" name="Sold (est.)" />
-                  <Line
-                    type="monotone"
-                    data={monthlyData.map(d => ({ ...d, target: monthlyTarget }))}
-                    dataKey="target"
-                    stroke="#001f3f"
-                    name="Target"
-                    dot={false}
-                  />
+                  <Tooltip formatter={(val)=>Number(val).toLocaleString()} />
+                  <Line type="monotone" dataKey="sold" stroke="#38a169" name="Units Sold" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-            <button
-              className="btn btn-outline-secondary mt-2"
-              onClick={() => downloadChart(salesRef, 'goat-sales-vs-target.png')}
-            >
+            <button className="btn btn-outline-secondary mt-2"
+              onClick={() => downloadChart(salesRef, 'livestock-sold-by-month.png')}>
               📥 Download Sales Chart
             </button>
           </div>
@@ -279,21 +312,19 @@ export default function Analytics() {
           {/* Revenue by Month */}
           <div className="col-lg-6">
             <div ref={revenueRef} className="card p-3 shadow-sm">
-              <h5 className="card-title">Revenue by Month (KES) (est.)</h5>
+              <h5 className="card-title">Revenue by Month (KES)</h5>
               <ResponsiveContainer width="100%" height={250}>
-                <BarChart data={monthlyData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                <BarChart data={revenueByMonthData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="month" />
                   <YAxis tickFormatter={val => `${(val/1e6).toFixed(1)}M`} />
-                  <Tooltip formatter={val => Number(val).toLocaleString()} />
+                  <Tooltip formatter={val => `KSH ${Number(val).toLocaleString()}`} />
                   <Bar dataKey="revenue" fill="#20c997" name="Revenue" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <button
-              className="btn btn-outline-secondary mt-2"
-              onClick={() => downloadChart(revenueRef, 'revenue-by-month.png')}
-            >
+            <button className="btn btn-outline-secondary mt-2"
+              onClick={() => downloadChart(revenueRef, 'revenue-by-month.png')}>
               📥 Download Revenue Chart
             </button>
           </div>
@@ -301,29 +332,21 @@ export default function Analytics() {
           {/* Goat Type Distribution */}
           <div className="col-lg-6">
             <div ref={typeRef} className="card p-3 shadow-sm">
-              <h5 className="card-title">Goat Type Distribution</h5>
+              <h5 className="card-title">Livestock Type Distribution (Units)</h5>
               <ResponsiveContainer width="100%" height={250}>
                 <PieChart>
-                  <Pie
-                    data={typeData}
-                    dataKey="value"
-                    nameKey="name"
-                    outerRadius={80}
-                    label
-                  >
+                  <Pie data={typeData} dataKey="value" nameKey="name" outerRadius={80} label>
                     {typeData.map((entry, idx) => (
                       <Cell key={idx} fill={COLORS[idx]} />
                     ))}
                   </Pie>
                   <Legend verticalAlign="bottom" />
-                  <Tooltip />
+                  <Tooltip formatter={(val) => Number(val).toLocaleString()} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <button
-              className="btn btn-outline-secondary mt-2"
-              onClick={() => downloadChart(typeRef, 'goat-type-distribution.png')}
-            >
+            <button className="btn btn-outline-secondary mt-2"
+              onClick={() => downloadChart(typeRef, 'livestock-type-distribution.png')}>
               📥 Download Type Pie
             </button>
           </div>
@@ -331,37 +354,28 @@ export default function Analytics() {
           {/* Sales by County */}
           <div className="col-lg-6">
             <div ref={countyRef} className="card p-3 shadow-sm">
-              <h5 className="card-title">Sales by County</h5>
+              <h5 className="card-title">Sales by County (Units)</h5>
               <ResponsiveContainer width="100%" height={250}>
                 <PieChart>
-                  <Pie
-                    data={countyData}
-                    dataKey="value"
-                    nameKey="name"
-                    outerRadius={80}
-                    label
-                  >
+                  <Pie data={countyData} dataKey="value" nameKey="name" outerRadius={80} label>
                     {countyData.map((entry, idx) => (
                       <Cell key={idx} fill={COLORS[idx]} />
                     ))}
                   </Pie>
                   <Legend verticalAlign="bottom" />
-                  <Tooltip />
+                  <Tooltip formatter={(val) => Number(val).toLocaleString()} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <button
-              className="btn btn-outline-secondary mt-2"
-              onClick={() => downloadChart(countyRef, 'sales-by-county.png')}
-            >
+            <button className="btn btn-outline-secondary mt-2"
+              onClick={() => downloadChart(countyRef, 'sales-by-county.png')}>
               📥 Download County Pie
             </button>
           </div>
-
         </div>
 
         <div className="text-muted small mt-4">
-          Note: “Sold” and “Revenue” are estimates derived from total purchases until we connect real order history.
+          Annual report view. Funnel represents customer order journey. Total goats supplied = {totalGoatsSold.toLocaleString()} units.
         </div>
       </main>
 
