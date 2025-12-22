@@ -57,7 +57,7 @@ export default function Home() {
             <div className="text-center mb-5">
               <Link href="/auctions" prefetch={false} legacyBehavior>
                 <a className="btn btn-auctions btn-lg px-3 px-md-4">
-                  Upcoming Auctions
+                  Kimalel Annual Goat Auction 2025
                 </a>
               </Link>
             </div>
