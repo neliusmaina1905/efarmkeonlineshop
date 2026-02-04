@@ -1,14 +1,6 @@
 // pages/index.js
 import Head from 'next/head'
-import Link from 'next/link'
-import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
-
-// Homepage-only announcement (uses localStorage, so disable SSR)
-const HomeAnnouncement = dynamic(
-  () => import('../components/HomeAnnouncement'),
-  { ssr: false }
-)
 
 export default function Home() {
   const { basePath } = useRouter()
@@ -17,7 +9,7 @@ export default function Home() {
   return (
     <>
       <Head>
-        <title>EfarmerKE | Marketplace for Goats</title>
+        <title>EfarmerKE | Under Maintenance</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link
           rel="stylesheet"
@@ -25,119 +17,62 @@ export default function Home() {
         />
       </Head>
 
-      {/* Homepage-only announcement */}
-      <HomeAnnouncement />
-
-      {/* Hero Section with background image */}
+      {/* Maintenance Hero Section (keeps theme colors + background image) */}
       <section
         className="hero-section text-white"
         style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
       >
         <div className="overlay">
           <div className="container-fluid px-3 text-center hero-content">
-            <h1 className="display-4 fw-bold mb-3 text-nowrap">
-              Welcome to EfarmerKE
-            </h1>
+            <div className="gears mb-3" aria-hidden="true">
+              <i className="bi bi-gear-fill gear gear-1"></i>
+              <i className="bi bi-gear-fill gear gear-2"></i>
+              <i className="bi bi-gear-fill gear gear-3"></i>
+            </div>
+
+            <h1 className="display-4 fw-bold mb-3">We’re Under Maintenance</h1>
+
             <p className="lead mb-4">
-              Kenya’s premier online marketplace for quality goats.
+              We’re currently performing scheduled updates to improve your
+              experience.
               <br />
-              Enjoy seamless payments, real-time tracking, and verified sellers.
+              For inquiries, please call:{' '}
+              <a className="phone-link" href="tel:0743665298">
+                0743665298
+              </a>
             </p>
 
-            {/* Browse Goats button */}
-            <div className="mb-4 d-grid" style={{ justifyContent: 'center' }}>
-              <Link href="/products" prefetch={false} legacyBehavior>
-                <a className="btn btn-success btn-lg px-3 px-md-4">
-                  Browse Goats
-                </a>
-              </Link>
-            </div>
-
-            {/* Upcoming Auctions button with visible gold color */}
-            <div className="text-center mb-5">
-              <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-auctions btn-lg px-3 px-md-4">
-                  Kimalel Annual Goat Auction 2025
-                </a>
-              </Link>
+            <div className="badge-wrap">
+              <span className="status-badge">
+                <i className="bi bi-tools me-2"></i>
+                Maintenance in progress
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Powered By section */}
-      <section className="powered-by">
-        <div className="container-fluid py-4">
-          <h6 className="text-center text-uppercase mb-3 powered-title">
-            Powered By
-          </h6>
-          <div className="powered-row">
-            {/* Left: Baringo County */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/Baring county logo.png')}
-                  alt="Baringo County Government"
-                />
-              </div>
-              <span>Baringo County Government</span>
-            </div>
-
-            {/* Center: KCB Bank */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/KCB BANK LOGO.png')}
-                  alt="KCB Bank"
-                />
-              </div>
-              <span>KCB Bank</span>
-            </div>
-
-            {/* Right: SokoMoja360 */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/sokomoja360 logo.png')}
-                  alt="SokoMoja360"
-                />
-              </div>
-              <span>SokoMoja360</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Fixed-position call & WhatsApp icons */}
+      {/* Keep a fixed call icon but point it to the inquiry number */}
       <a
-        href="tel:+254704155710"
+        href="tel:0743665298"
         className="call-icon text-white"
-        aria-label="Call us"
+        aria-label="Call 0743665298"
       >
         <i className="bi bi-telephone-fill"></i>
-      </a>
-      <a
-        href="https://wa.me/254719204143"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="whatsapp-icon"
-        aria-label="Chat on WhatsApp"
-      >
-        <i className="bi bi-whatsapp"></i>
       </a>
 
       <style jsx>{`
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-color: #001f3f; /* fallback behind the image */
-          background-size: contain; /* zoomed-out: show more of the image */
+          background-color: #001f3f; /* theme fallback */
+          background-size: contain;
           background-repeat: no-repeat;
           background-position: center top;
         }
 
         .overlay {
-          background: rgba(0, 0, 0, 0.55);
+          background: rgba(0, 0, 0, 0.6);
           width: 100%;
           height: 100%;
           display: flex;
@@ -153,87 +88,91 @@ export default function Home() {
           align-items: center;
         }
 
-        /* Custom gold button for Upcoming Auctions */
-        .btn-auctions {
-          background-color: #ffb400;
-          color: #001f3f;
-          font-weight: 600;
-          border: none;
+        /* Phone link matches theme */
+        .phone-link {
+          color: #ffb400; /* gold */
+          font-weight: 700;
+          text-decoration: none;
+          border-bottom: 1px dashed rgba(255, 180, 0, 0.6);
         }
-        .btn-auctions:hover {
-          background-color: #e0a800;
+        .phone-link:hover {
           color: #fff;
+          border-bottom-color: rgba(255, 255, 255, 0.7);
         }
 
-        .call-icon,
-        .whatsapp-icon {
-          position: fixed;
-          bottom: 1rem;
-          font-size: 2.5rem;
-          z-index: 1000;
+        /* Status badge */
+        .badge-wrap {
+          margin-top: 0.25rem;
         }
-        .call-icon {
-          left: 1rem;
-        }
-        .whatsapp-icon {
-          right: 1rem;
-          color: #25d366;
-        }
-
-        /* Powered By strip */
-        .powered-by {
-          background: #002b6b; /* dark blue to match navbar feel */
+        .status-badge {
+          display: inline-flex;
+          align-items: center;
+          padding: 0.5rem 0.9rem;
+          border-radius: 999px;
+          background: rgba(0, 43, 107, 0.55); /* theme blue */
+          border: 1px solid rgba(255, 180, 0, 0.35); /* gold tint */
           color: #f8f9fa;
-        }
-
-        .powered-title {
-          letter-spacing: 0.16em;
           font-weight: 600;
-          opacity: 0.9;
+          letter-spacing: 0.02em;
         }
 
-        .powered-row {
-          max-width: 900px;
-          margin: 0 auto;
-          display: flex;
-          align-items: center;
-          justify-content: space-between; /* left, center, right */
-          gap: 1rem;
-        }
-
-        .powered-item {
-          flex: 1 1 0;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          text-align: center;
-        }
-
-        .powered-item span {
-          font-size: 0.8rem;
-          margin-top: 0.4rem;
-          opacity: 0.9;
-        }
-
-        .logo-wrap {
-          background: #ffffff;
-          border-radius: 0.75rem;
-          padding: 0.25rem;
-          width: 80px;
-          height: 80px;
+        /* Gear icons + animation */
+        .gears {
           display: flex;
           align-items: center;
           justify-content: center;
-          box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.25);
+          gap: 0.75rem;
+          filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.4));
         }
 
-        .logo-wrap img {
-          max-width: 100%;
-          max-height: 100%;
-          object-fit: contain;
+        .gear {
+          color: #ffb400; /* gold */
+          opacity: 0.95;
         }
 
-        /* On very small screens, revert to cover to avoid empty bands */
+        .gear-1 {
+          font-size: 3.25rem;
+          animation: spin 2.6s linear infinite;
+        }
+        .gear-2 {
+          font-size: 2.6rem;
+          margin-top: 0.6rem;
+          animation: spinReverse 2.1s linear infinite;
+        }
+        .gear-3 {
+          font-size: 2.1rem;
+          margin-top: -0.25rem;
+          animation: spin 3.2s linear infinite;
+        }
+
+        @keyframes spin {
+          from {
+            transform: rotate(0deg);
+          }
+          to {
+            transform: rotate(360deg);
+          }
+        }
+        @keyframes spinReverse {
+          from {
+            transform: rotate(360deg);
+          }
+          to {
+            transform: rotate(0deg);
+          }
+        }
+
+        /* Fixed call icon */
+        .call-icon {
+          position: fixed;
+          bottom: 1rem;
+          left: 1rem;
+          font-size: 2.5rem;
+          z-index: 1000;
+          text-decoration: none;
+        }
+
+        /* Mobile tweaks */
         @media (max-width: 576px) {
           .display-4 {
             font-size: 1.75rem;
@@ -241,27 +180,18 @@ export default function Home() {
           .lead {
             font-size: 1rem;
           }
-          .btn-lg {
-            font-size: 1rem;
-            line-height: 1.4;
-          }
           .hero-section {
             background-size: cover;
             background-position: center;
           }
-
-          .powered-row {
-            max-width: 100%;
-            padding: 0 1rem;
+          .gear-1 {
+            font-size: 2.8rem;
           }
-
-          .logo-wrap {
-            width: 64px;
-            height: 64px;
+          .gear-2 {
+            font-size: 2.25rem;
           }
-
-          .powered-item span {
-            font-size: 0.72rem;
+          .gear-3 {
+            font-size: 1.9rem;
           }
         }
       `}</style>
