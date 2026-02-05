@@ -36,10 +36,7 @@ export default function Home() {
               We’re currently performing scheduled updates to improve your
               experience.
               <br />
-              For inquiries, please call:{' '}
-              <a className="phone-link" href="tel:0743665298">
-                0743665298
-              </a>
+              Please check back shortly.
             </p>
 
             <div className="badge-wrap">
@@ -51,15 +48,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-
-      {/* Keep a fixed call icon but point it to the inquiry number */}
-      <a
-        href="tel:0743665298"
-        className="call-icon text-white"
-        aria-label="Call 0743665298"
-      >
-        <i className="bi bi-telephone-fill"></i>
-      </a>
 
       <style jsx>{`
         .hero-section {
@@ -86,18 +74,6 @@ export default function Home() {
           flex-direction: column;
           justify-content: center;
           align-items: center;
-        }
-
-        /* Phone link matches theme */
-        .phone-link {
-          color: #ffb400; /* gold */
-          font-weight: 700;
-          text-decoration: none;
-          border-bottom: 1px dashed rgba(255, 180, 0, 0.6);
-        }
-        .phone-link:hover {
-          color: #fff;
-          border-bottom-color: rgba(255, 255, 255, 0.7);
         }
 
         /* Status badge */
@@ -160,16 +136,6 @@ export default function Home() {
           to {
             transform: rotate(0deg);
           }
-        }
-
-        /* Fixed call icon */
-        .call-icon {
-          position: fixed;
-          bottom: 1rem;
-          left: 1rem;
-          font-size: 2.5rem;
-          z-index: 1000;
-          text-decoration: none;
         }
 
         /* Mobile tweaks */
