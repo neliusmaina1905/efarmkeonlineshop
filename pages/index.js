@@ -38,6 +38,7 @@ export default function Home() {
             <h1 className="display-4 fw-bold mb-3 text-nowrap">
               Welcome to EfarmerKE
             </h1>
+
             <p className="lead mb-4">
               Kenya’s premier online marketplace for quality goats.
               <br />
@@ -51,58 +52,6 @@ export default function Home() {
                   Browse Goats
                 </a>
               </Link>
-            </div>
-
-            {/* Upcoming Auctions button with visible gold color */}
-            <div className="text-center mb-5">
-              <Link href="/auctions" prefetch={false} legacyBehavior>
-                <a className="btn btn-auctions btn-lg px-3 px-md-4">
-                  Kimalel Annual Goat Auction 2025
-                </a>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Powered By section */}
-      <section className="powered-by">
-        <div className="container-fluid py-4">
-          <h6 className="text-center text-uppercase mb-3 powered-title">
-            Powered By
-          </h6>
-          <div className="powered-row">
-            {/* Left: Baringo County */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/Baring county logo.png')}
-                  alt="Baringo County Government"
-                />
-              </div>
-              <span>Baringo County Government</span>
-            </div>
-
-            {/* Center: KCB Bank */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/KCB BANK LOGO.png')}
-                  alt="KCB Bank"
-                />
-              </div>
-              <span>KCB Bank</span>
-            </div>
-
-            {/* Right: SokoMoja360 */}
-            <div className="powered-item">
-              <div className="logo-wrap">
-                <img
-                  src={asset('/sokomoja360 logo.png')}
-                  alt="SokoMoja360"
-                />
-              </div>
-              <span>SokoMoja360</span>
             </div>
           </div>
         </div>
@@ -154,19 +103,6 @@ export default function Home() {
           align-items: center;
         }
 
-        /* Custom gold button */
-        .btn-auctions {
-          background-color: #ffb400;
-          color: #001f3f;
-          font-weight: 600;
-          border: none;
-        }
-
-        .btn-auctions:hover {
-          background-color: #e0a800;
-          color: #fff;
-        }
-
         .call-icon,
         .whatsapp-icon {
           position: fixed;
@@ -182,59 +118,6 @@ export default function Home() {
         .whatsapp-icon {
           right: 1rem;
           color: #25d366;
-        }
-
-        /* Powered By strip */
-        .powered-by {
-          background: #002b6b;
-          color: #f8f9fa;
-        }
-
-        .powered-title {
-          letter-spacing: 0.16em;
-          font-weight: 600;
-          opacity: 0.9;
-        }
-
-        .powered-row {
-          max-width: 900px;
-          margin: 0 auto;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 1rem;
-        }
-
-        .powered-item {
-          flex: 1 1 0;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          text-align: center;
-        }
-
-        .powered-item span {
-          font-size: 0.8rem;
-          margin-top: 0.4rem;
-          opacity: 0.9;
-        }
-
-        .logo-wrap {
-          background: #ffffff;
-          border-radius: 0.75rem;
-          padding: 0.25rem;
-          width: 80px;
-          height: 80px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          box-shadow: 0 0.125rem 0.25rem rgba(0,0,0,0.25);
-        }
-
-        .logo-wrap img {
-          max-width: 100%;
-          max-height: 100%;
-          object-fit: contain;
         }
 
         @media (max-width: 576px) {
@@ -254,20 +137,6 @@ export default function Home() {
           .hero-section {
             background-size: cover;
             background-position: center;
-          }
-
-          .powered-row {
-            max-width: 100%;
-            padding: 0 1rem;
-          }
-
-          .logo-wrap {
-            width: 64px;
-            height: 64px;
-          }
-
-          .powered-item span {
-            font-size: 0.72rem;
           }
         }
       `}</style>
