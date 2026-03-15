@@ -12,7 +12,7 @@ const HomeAnnouncement = dynamic(
 
 export default function Home() {
   const { basePath } = useRouter()
-  const asset = (p) => ${basePath || ''}${p}
+  const asset = (p) => `${basePath || ''}${p}`
 
   return (
     <>
@@ -31,7 +31,7 @@ export default function Home() {
       {/* Hero Section with background image */}
       <section
         className="hero-section text-white"
-        style={{ backgroundImage: url('${asset('/goats-hero.jpg')}') }}
+        style={{ backgroundImage: `url('${asset('/goats-hero.jpg')}')` }}
       >
         <div className="overlay">
           <div className="container-fluid px-3 text-center hero-content">
@@ -116,6 +116,7 @@ export default function Home() {
       >
         <i className="bi bi-telephone-fill"></i>
       </a>
+
       <a
         href="https://wa.me/254719204143"
         target="_blank"
@@ -126,12 +127,12 @@ export default function Home() {
         <i className="bi bi-whatsapp"></i>
       </a>
 
-      <style jsx>{
+      <style jsx>{`
         .hero-section {
           position: relative;
           min-height: calc(100vh - 56px);
-          background-color: #001f3f; /* fallback behind the image */
-          background-size: contain; /* zoomed-out: show more of the image */
+          background-color: #001f3f;
+          background-size: contain;
           background-repeat: no-repeat;
           background-position: center top;
         }
@@ -153,13 +154,14 @@ export default function Home() {
           align-items: center;
         }
 
-        /* Custom gold button for Upcoming Auctions */
+        /* Custom gold button */
         .btn-auctions {
           background-color: #ffb400;
           color: #001f3f;
           font-weight: 600;
           border: none;
         }
+
         .btn-auctions:hover {
           background-color: #e0a800;
           color: #fff;
@@ -172,9 +174,11 @@ export default function Home() {
           font-size: 2.5rem;
           z-index: 1000;
         }
+
         .call-icon {
           left: 1rem;
         }
+
         .whatsapp-icon {
           right: 1rem;
           color: #25d366;
@@ -182,7 +186,7 @@ export default function Home() {
 
         /* Powered By strip */
         .powered-by {
-          background: #002b6b; /* dark blue to match navbar feel */
+          background: #002b6b;
           color: #f8f9fa;
         }
 
@@ -197,7 +201,7 @@ export default function Home() {
           margin: 0 auto;
           display: flex;
           align-items: center;
-          justify-content: space-between; /* left, center, right */
+          justify-content: space-between;
           gap: 1rem;
         }
 
@@ -224,7 +228,7 @@ export default function Home() {
           display: flex;
           align-items: center;
           justify-content: center;
-          box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.25);
+          box-shadow: 0 0.125rem 0.25rem rgba(0,0,0,0.25);
         }
 
         .logo-wrap img {
@@ -233,18 +237,20 @@ export default function Home() {
           object-fit: contain;
         }
 
-        /* On very small screens, revert to cover to avoid empty bands */
         @media (max-width: 576px) {
           .display-4 {
             font-size: 1.75rem;
           }
+
           .lead {
             font-size: 1rem;
           }
+
           .btn-lg {
             font-size: 1rem;
             line-height: 1.4;
           }
+
           .hero-section {
             background-size: cover;
             background-position: center;
@@ -264,7 +270,7 @@ export default function Home() {
             font-size: 0.72rem;
           }
         }
-      }</style>
+      `}</style>
     </>
   )
 }
