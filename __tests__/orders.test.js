@@ -82,4 +82,94 @@ describe('POST /api/orders - cart stock validation', () => {
 
     expect(res._getStatusCode()).toBe(201)
   })
+
+  test('rejects cart when single product quantity exceeds available stock', async () => {
+    mockProduct(3)
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      body: {
+        ...baseOrder,
+        cart: [
+          { id: '507f1f77bcf86cd799439011', quantity: 5, name: 'Goat', price: 5000 },
+        ],
+      },
+    })
+
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(409)
+    expect(JSON.parse(res._getData()).error).toMatch(/out of stock/i)
+  })
+
+  test('accepts cart when single product quantity is within available stock', async () => {
+    mockProduct(10)
+    Order.create.mockResolvedValue({ _id: 'order123', ...baseOrder })
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      body: {
+        ...baseOrder,
+        cart: [
+          { id: '507f1f77bcf86cd799439011', quantity: 5, name: 'Goat', price: 5000 },
+        ],
+      },
+    })
+
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(201)
+  })
+
+  test('rejects cart with three duplicate entries that together exceed stock', async () => {
+    mockProduct(5)
+
+    const { req, res } = createMocks({
+      method: 'POST',
+      body: {
+        ...baseOrder,
+        cart: [
+          { id: '507f1f77bcf86cd799439011', quantity: 2, name: 'Goat', price: 5000 },
+          { id: '507f1f77bcf86cd799439011', quantity: 2, name: 'Goat', price: 5000 },
+          { id: '507f1f77bcf86cd799439011', quantity: 2, name: 'Goat', price: 5000 },
+        ],
+      },
+    })
+
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(409)
+    expect(JSON.parse(res._getData()).error).toMatch(/out of stock/i)
+  })
+
+  test('rejects order when cart is empty', async () => {
+    const { req, res } = createMocks({
+      method: 'POST',
+      body: {
+        ...baseOrder,
+        cart: [],
+      },
+    })
+
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(400)
+  })
+
+  test('rejects order when customerName is missing', async () => {
+    const { req, res } = createMocks({
+      method: 'POST',
+      body: {
+        ...baseOrder,
+        customerName: undefined,
+        cart: [
+          { id: '507f1f77bcf86cd799439011', quantity: 1, name: 'Goat', price: 5000 },
+        ],
+      },
+    })
+
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(400)
+  })
 })
