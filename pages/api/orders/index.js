@@ -41,7 +41,6 @@ export default async function handler(req, res) {
           transportMeta,
         } = body || {}
 
-        // ---- validations ----
         if (!customerName) {
           return res.status(400).json({ error: 'Missing customerName' })
         }
@@ -52,7 +51,6 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'Missing total or balance' })
         }
 
-        // schema requires these
         if (!county || !constituency || !ward || !town) {
           return res.status(400).json({
             error: 'County, constituency, ward, and town are required',
@@ -63,7 +61,6 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'Cart must contain at least one item' })
         }
 
-        // IMPORTANT: schema enum is ['mpesa','link','cash']
         if (!paymentMethod) {
           return res.status(400).json({ error: 'paymentMethod is required' })
         }
@@ -72,14 +69,13 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: 'Invalid paymentMethod' })
         }
 
-        // ---- normalize address ----
         const cs = String(constituency || '').trim()
         const wd = String(ward || '').trim()
         const tw = String(town || '').trim()
         const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
-        // ✅ NO RESERVATIONS:
-        // just validate each cart item exists and has enough stock right now
+        // Aggregate quantities per product to catch duplicate cart entries
+        const qtyMap = {}
         for (const item of cart) {
           const productId = item?.id
           const qty = Number(item?.quantity || 0)
@@ -91,6 +87,10 @@ export default async function handler(req, res) {
             })
           }
 
+          qtyMap[productId] = (qtyMap[productId] || 0) + qty
+        }
+
+        for (const [productId, qty] of Object.entries(qtyMap)) {
           const product = await Product.findById(productId)
             .select('quantity sold approved')
             .lean()
@@ -117,8 +117,6 @@ export default async function handler(req, res) {
           }
         }
 
-        // ✅ Tracking rule:
-        // never store "INIT"; omit tracking field until STK gives CheckoutRequestID
         const cleanedTracking =
           tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
             ? String(tracking).trim()
