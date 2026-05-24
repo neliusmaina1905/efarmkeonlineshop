@@ -78,8 +78,9 @@ export default async function handler(req, res) {
         const tw = String(town || '').trim()
         const address = [tw, wd, cs, county].filter(Boolean).join(', ')
 
-        // ✅ NO RESERVATIONS:
+        // âœ… NO RESERVATIONS:
         // just validate each cart item exists and has enough stock right now
+        const qtyMap = {}
         for (const item of cart) {
           const productId = item?.id
           const qty = Number(item?.quantity || 0)
@@ -91,6 +92,10 @@ export default async function handler(req, res) {
             })
           }
 
+          qtyMap[productId] = (qtyMap[productId] || 0) + qty
+        }
+
+        for (const [productId, totalQty] of Object.entries(qtyMap)) {
           const product = await Product.findById(productId)
             .select('quantity sold approved')
             .lean()
@@ -98,26 +103,26 @@ export default async function handler(req, res) {
           if (!product) {
             return res.status(409).json({
               error: 'One or more items are out of stock',
-              failedItem: { id: String(productId), qty },
+              failedItem: { id: String(productId), qty: totalQty },
             })
           }
 
           if (product.sold === true || product.approved === false) {
             return res.status(409).json({
               error: 'One or more items are out of stock',
-              failedItem: { id: String(productId), qty },
+              failedItem: { id: String(productId), qty: totalQty },
             })
           }
 
-          if (Number(product.quantity || 0) < qty) {
+          if (Number(product.quantity || 0) < totalQty) {
             return res.status(409).json({
               error: 'One or more items are out of stock',
-              failedItem: { id: String(productId), qty },
+              failedItem: { id: String(productId), qty: totalQty },
             })
           }
         }
 
-        // ✅ Tracking rule:
+        // âœ… Tracking rule:
         // never store "INIT"; omit tracking field until STK gives CheckoutRequestID
         const cleanedTracking =
           tracking && String(tracking).trim() && String(tracking).trim() !== 'INIT'
