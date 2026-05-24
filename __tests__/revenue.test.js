@@ -1,3 +1,4 @@
+// cart stock validation suite included
 import { computePerGoatSplit, computeLotSplit } from '../lib/revenue';
 import { createMocks } from 'node-mocks-http'
 import orderHandler from '../pages/api/orders/index'
