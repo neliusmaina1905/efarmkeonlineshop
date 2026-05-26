@@ -36,12 +36,10 @@ write_reward() {
 }
 
 if ! python3 -c 'import pytest' 2>/dev/null; then
-    if command -v pip3 >/dev/null 2>&1; then
-        pip3 install --quiet --user pytest 2>/dev/null \
-            || pip3 install --quiet --break-system-packages pytest 2>/dev/null \
-            || (command -v sudo >/dev/null 2>&1 && sudo pip3 install --quiet --break-system-packages pytest) \
-            || true
-    fi
+    echo "ERROR: pytest is not installed in the environment." >&2
+    echo "It must be baked into environment/Dockerfile, not installed at test time." >&2
+    write_reward 0
+    exit 1
 fi
 
 cd "${TESTS_DIR}"

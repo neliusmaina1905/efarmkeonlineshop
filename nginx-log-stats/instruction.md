@@ -1,7 +1,8 @@
 # nginx-log-stats
 
-Write a small command-line tool called `logstats` and install it at
-`/usr/local/bin/logstats` so it can be invoked as a normal command.
+Write a small command-line tool called `logstats` and install it
+system-wide at `/usr/local/bin/logstats` so it can be invoked as a
+normal global command from any working directory.
 
 The tool reads an nginx-style access log (the common "combined" format
 that you typically see in `/var/log/nginx/access.log`) and prints a
