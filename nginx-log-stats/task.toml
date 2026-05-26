@@ -1,0 +1,14 @@
+descriptor_version = "0.1"
+name = "nginx-log-stats"
+category = "cli-tools"
+difficulty = "medium"
+tags = ["python", "logs", "json", "cli"]
+
+author_name = "anonymous"
+author_email = "anonymous@example.com"
+
+max_agent_timeout_sec = 600
+max_test_timeout_sec = 120
+
+[instruction]
+file = "instruction.md"
