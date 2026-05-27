@@ -9,6 +9,6 @@ RUN set -e \
  && git clean -fd \
  && git checkout 0a7669782db8b5cf393a408e4b550c7cfc254549
 
-RUN yarn install --frozen-lockfile
+RUN npm ci
 
 RUN mkdir -p /logs/verifier
