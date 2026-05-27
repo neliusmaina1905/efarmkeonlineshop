@@ -10,6 +10,8 @@ Please fix the payment callback flow so this case is handled correctly:
 
 After that callback, the order should show `paid` as `5000`, `balance` as `5000`, and `status` as `needs_review`. It should also keep a short reason saying the auction payment needs full payment or manual review. Since the auction order is not fully paid, inventory should not be deducted.
 
-There is one more callback edge case in the same area. When a callback fully pays an order, the code tries to deduct stock. If that stock update fails because the product no longer has enough quantity, or because the inventory update throws, the order should go to manual review. In that situation it should not be marked as if inventory was successfully deducted. Leaving it marked as processed makes the payment hard to recover later because a retry will skip the inventory step.
+There is one more callback edge case in the same area. When a callback fully pays an order, the code tries to deduct stock from every cart item. If one item is deducted and a later item cannot be deducted because stock is too low, or because the inventory update throws, the order should go to manual review. In that situation it should not be marked as if inventory was successfully deducted.
+
+Also make the retry safe. A failed full-payment inventory pass should not leave some earlier cart items permanently deducted while later ones failed. If the callback cannot finish the whole cart, any stock it already took for that same callback should be put back before the order is left for manual review. Leaving a half-deducted cart behind makes the next callback/retry over-count the inventory change.
 
 Do not break the regular catalog deposit behavior. With the same numbers on a catalog order, the order should still become `partial`. Full payments that do deduct stock successfully should still mark inventory as deducted.
