@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-cd "/app/efarmerke"
+cd "/app"
 
 cat > /tmp/solution.patch <<'__SOLUTION__'
 diff --git a/models/Order.js b/models/Order.js

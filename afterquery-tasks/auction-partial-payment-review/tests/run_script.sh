@@ -5,14 +5,14 @@ set -e
 # --- CONFIGURE THIS SECTION ---
 run_all_tests() {
   echo "Running all tests..."
-  cd /app/efarmerke
+  cd /app
   npx jest --verbose --silent --maxWorkers=1 --forceExit 2>&1 || true
 }
 
 run_selected_tests() {
   local test_files=("$@")
   echo "Running selected tests: ${test_files[@]}"
-  cd /app/efarmerke
+  cd /app
   npx jest --verbose --silent --maxWorkers=1 --forceExit "${test_files[@]}" 2>&1 || true
 }
 # --- END CONFIGURATION SECTION ---

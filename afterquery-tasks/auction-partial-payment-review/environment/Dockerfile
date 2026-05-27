@@ -2,7 +2,7 @@ FROM us-docker.pkg.dev/afterqueryai/silver-repo-images/efarmerke-kvyh4:v1@sha256
 
 ENTRYPOINT []
 
-WORKDIR "/app/efarmerke"
+WORKDIR "/app"
 
 RUN set -e \
  && git reset --hard 0a7669782db8b5cf393a408e4b550c7cfc254549 \
