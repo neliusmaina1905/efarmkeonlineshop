@@ -33,6 +33,23 @@ diff --git a/pages/api/pay/mpesa/callback.js b/pages/api/pay/mpesa/callback.js
  
      if (order.paid >= total) {
        order.status = 'paid'
+@@ -126,13 +127,14 @@ export default async function handler(req, res) {
+         }
+       }
+ 
+-      order.inventoryDeducted = true
+-
+       if (hadInventoryIssue) {
+         // ✅ Fix: use schema status, not needsReview boolean
+         order.status = 'needs_review'
+         order.failedReason =
+           order.failedReason || 'Inventory issue after payment (manual review required)'
++        order.inventoryDeducted = false
++      } else {
++        order.inventoryDeducted = true
+       }
+ 
+       await order.save()
 __SOLUTION__
 
 git apply --verbose /tmp/solution.patch
