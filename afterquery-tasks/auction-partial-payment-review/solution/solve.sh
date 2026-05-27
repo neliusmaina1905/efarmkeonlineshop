@@ -7,7 +7,7 @@ cat > /tmp/solution.patch <<'__SOLUTION__'
 diff --git a/models/Order.js b/models/Order.js
 --- a/models/Order.js
 +++ b/models/Order.js
-@@ -41,6 +41,13 @@ const OrderSchema = new mongoose.Schema(
+@@ -41,5 +41,12 @@ const OrderSchema = new mongoose.Schema(
      // ✅ IMPORTANT: do NOT store null before STK (missing field avoids unique conflicts)
      tracking: { type: String, default: undefined },
  
@@ -20,7 +20,6 @@ diff --git a/models/Order.js b/models/Order.js
 +
      customerName: { type: String, required: true },
      phone:        { type: String, required: true },
- 
 __SOLUTION__
 
 git apply --verbose /tmp/solution.patch
