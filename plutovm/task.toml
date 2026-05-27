@@ -7,73 +7,9 @@ author_name = "anonymous"
 author_email = "anonymous@example.com"
 
 difficulty = "hard"
-difficulty_explanation = """\
-The agent must implement a complete stack-based virtual machine
-("PlutoVM v1") with byte-exact stdout/stderr behaviour and exit
-codes. The task pulls together more than two dozen opcodes whose
-semantics deliberately deviate from Python defaults: 32-bit signed
-integer values requiring two's-complement wrap on every arithmetic
-op, DIV and MOD that truncate toward zero with the remainder taking
-the sign of the dividend (Python's // and % do the opposite for
-mixed-sign inputs), an arithmetic right shift SHR vs a logical
-right shift USHR with the count masked to its low 5 bits before
-the shift, signed comparison ops side by side with unsigned LT_U
-and GT_U over the 32-bit unsigned representation, NEG that must
-return INT_MIN unchanged, and PRINTH that prints exactly 8 lowercase
-hex digits of the unsigned representation. The function calling
-convention pops k values from the operand stack but assigns them
-to locals[0..k-1] in source-code order (so locals[0] is the FIRST
-value pushed by the caller, not the last popped). Each error
-condition has a specific stderr string ending in ` at line N` using
-the 1-based source line; a missing or wrong line number breaks
-multiple tests at once. The combination of opcode count, semantic
-gotchas, and byte-exact I/O places the task firmly in the hard
-band.\
-"""
-
-solution_explanation = """\
-The reference solution installs a single Python script at
-/usr/local/bin/plutovm. The parser strips inline `;` comments,
-ignores blank lines, recognises `name:` label lines and otherwise
-splits the line into an opcode plus optional operand, recording
-each instruction's source line number for error messages. A
-helper s32(n) re-normalises every produced value to the signed
-32-bit range, while u32(n) takes its unsigned representation;
-trunc_div / trunc_mod implement DIV and MOD with rounding toward
-zero. The interpreter loop dispatches on opcode, treats SHR as
-a Python arithmetic shift on the signed value (Python's `>>`),
-USHR as a logical shift on u32, and masks every shift count
-with `& 0x1F`. CALL inspects the target's first instruction; if
-it is `ARGS k`, k values are popped, reversed, and assigned as
-the new frame's locals. RET pops a return value, discards the
-frame, and pushes the return value back. PRINT/PRINTU/PRINTC/
-PRINTH format exactly per spec; READ reads one stripped line and
-parses it with the same signed-decimal regex used for PUSH
-operands. Every error condition raises an exception that the
-top-level handler renders as `ERROR: <reason> at line <N>` on
-stderr with exit status 1.\
-"""
-
-verification_explanation = """\
-A pytest suite drives /usr/local/bin/plutovm as a subprocess on
-many tiny `.pvm` programs written into tmp_path. Each test
-exercises a single facet of the spec: each stack op (PUSH/POP/
-DUP/SWAP/OVER/ROT) on minimal stacks; each arithmetic op including
-mixed-sign DIV and MOD that disagree with Python's // and %;
-INT_MAX+1 wrap; NEG of INT_MIN; bitwise AND/OR/XOR/NOT_BIT; SHL
-with a count >= 32 (must be masked); SHR negative-arithmetic and
-USHR negative-logical and the difference between them; signed vs
-unsigned comparisons (-1 LT_U 1 == 0); JMP/JZ/JNZ control flow;
-recursion via CALL/RET (factorial, fibonacci); the calling
-convention's argument order (locals[0] is first push, not last
-popped); LOAD with default 0; PRINT/PRINTU/PRINTC/PRINTH exact
-formatting; READ from stdin; HALT exit code low-8-bits truncation;
-and every error path: divide by zero, stack underflow, unknown
-opcode, unknown label, invalid operand, invalid local index, call
-stack overflow, read failed, duplicate label - each verifying both
-the exact stderr string and exit code 1. tests/test.sh writes 1
-to /logs/verifier/reward.txt iff every test passes, otherwise 0.\
-"""
+difficulty_explanation = "The agent must implement a complete stack-based virtual machine (PlutoVM v1) with byte-exact stdout/stderr and exit codes. The semantics deliberately deviate from Python defaults: 32-bit signed two's-complement wrap on every op, DIV/MOD that truncate toward zero with sign-of-dividend remainder (opposite of Python // and %), arithmetic SHR vs logical USHR with shift count masked to low 5 bits, unsigned LT_U/GT_U over the u32 representation, NEG INT_MIN == INT_MIN, a CALL convention that stores popped args in source-code push order (locals[0] is the FIRST value pushed by the caller, not the last popped), HALT that masks exit code to low 8 bits, PRINTH that zero-pads to 8 lowercase hex digits, and 9 byte-exact stderr error strings each tagged with the 1-based source line number. The agent must install the binary system-wide at /usr/local/bin/plutovm so it can be invoked as a normal global command. Any single mismatch breaks several of the 76 tests at once."
+solution_explanation = "The reference solution installs a Python script at /usr/local/bin/plutovm. The parser strips inline ; comments, ignores blank lines, recognises name: label declarations, and otherwise splits each line into an opcode plus optional operand while recording its 1-based source line number. Helpers s32(n) and u32(n) normalise to signed and unsigned 32-bit integers respectively; trunc_div and trunc_mod implement DIV and MOD with rounding toward zero. The interpreter loop dispatches on opcode, treats SHR as a Python arithmetic right shift on the signed value (Python's >>) with the count masked & 0x1F, treats USHR as a logical right shift on u32 with the same masking, normalises every result through s32, and uses a manual unsigned comparison for LT_U/GT_U. CALL inspects the target's first instruction; if it is ARGS k, k values are popped, reversed, and stored as the new frame's locals[0..k-1]. RET pops a return value, discards the frame, jumps back to one past the originating CALL, and pushes the return value back on the operand stack. PRINT/PRINTU/PRINTC/PRINTH format exactly per spec; READ reads one stripped line and parses signed decimal. Every error raises an exception that the top-level handler renders as 'ERROR: <reason> at line <N>' on stderr with exit status 1."
+verification_explanation = "A pytest suite drives /usr/local/bin/plutovm as a subprocess on many tiny .pvm programs written into tmp_path. Each test exercises a single facet: each stack op (PUSH/POP/DUP/SWAP/OVER/ROT) on minimal stacks; each arithmetic op including mixed-sign DIV and MOD that disagree with Python's // and %; INT_MAX+1 wrap; INT_MIN-1 wrap; NEG INT_MIN; MUL overflow; bitwise AND/OR/XOR/NOT_BIT; SHL with count >= 32 (must be masked); SHR negative-arithmetic; USHR negative-logical; signed vs unsigned comparisons (-1 LT_U 1 == 0); JMP/JZ/JNZ control flow; recursion via CALL/RET (factorial of 6, fibonacci of 10); the calling convention's argument order; LOAD with default 0; STORE then LOAD; PRINT/PRINTU/PRINTC/PRINTH exact formatting; PRINTC low-byte masking; PRINTH zero-padding to 8 lowercase hex digits; READ from stdin; HALT exit code low-8-bits truncation; --arg flag left-to-right ordering; comments stripped; blank lines ignored; and every error path: divide by zero, mod by zero, stack underflow, unknown opcode, unknown label, invalid operand, invalid local index, duplicate label, call stack overflow, read EOF, with an additional test that blank lines and comments still bump source-line numbering. tests/test.sh writes 1 to /logs/verifier/reward.txt iff every test passes, otherwise 0."
 
 expert_time_estimate_hours = 8.0
 
