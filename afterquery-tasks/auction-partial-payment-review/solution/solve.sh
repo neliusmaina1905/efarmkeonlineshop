@@ -20,6 +20,19 @@ diff --git a/models/Order.js b/models/Order.js
 +
      customerName: { type: String, required: true },
      phone:        { type: String, required: true },
+diff --git a/pages/api/pay/mpesa/callback.js b/pages/api/pay/mpesa/callback.js
+--- a/pages/api/pay/mpesa/callback.js
++++ b/pages/api/pay/mpesa/callback.js
+@@ -69,7 +69,8 @@ export default async function handler(req, res) {
+     // ✅ Deposit rules:
+     // - catalog: allow partial (deposit)
+     // - auction: requires full payment (otherwise flag for manual review)
+-    const src = String(order.source || 'catalog').toLowerCase()
++    const orderSource = String(order.source || 'catalog').toLowerCase()
++    const src = orderSource === 'auction' ? 'auction' : 'catalog'
+ 
+     if (order.paid >= total) {
+       order.status = 'paid'
 __SOLUTION__
 
 git apply --verbose /tmp/solution.patch
