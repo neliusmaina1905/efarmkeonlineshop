@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the pytest suite for nginx-log-stats and emit the reward marker.
+# Run the pytest suite for nginx-traffic-forensics and emit the reward marker.
 set -u
 
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -43,7 +43,7 @@ if ! python3 -c 'import pytest' 2>/dev/null; then
 fi
 
 cd "${TESTS_DIR}"
-if python3 -m pytest -v --color=no "${TESTS_DIR}"; then
+if python3 -m pytest -v --color=no -p no:cacheprovider "${TESTS_DIR}"; then
     write_reward 1
     echo "ALL TESTS PASSED"
     exit 0
