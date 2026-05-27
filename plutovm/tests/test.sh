@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the pytest suite for plutopack-archive and emit the reward marker.
+# Run the pytest suite for plutovm and emit the reward marker.
 set -u
 
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
