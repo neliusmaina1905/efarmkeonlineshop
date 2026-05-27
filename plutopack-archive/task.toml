@@ -1,0 +1,81 @@
+descriptor_version = "0.1"
+name = "plutopack-archive"
+category = "binary-formats"
+tags = ["python", "binary", "archive", "hmac", "pbkdf2", "crc32", "zlib", "leb128", "cli"]
+
+author_name = "anonymous"
+author_email = "anonymous@example.com"
+
+difficulty = "hard"
+difficulty_explanation = """\
+The agent must implement, from scratch and to byte-exact precision,
+a custom container format ("PlutoPack v1") with a 12-byte fixed
+header, variable-length LEB128 fields, big-endian fixed-width offsets,
+three compression methods chosen by a strict heuristic with a precise
+0.9 threshold, a 44-byte trailer carrying an HMAC-SHA256 signature
+whose key is derived via PBKDF2-HMAC-SHA256 (iterations=100000, salt
+=b"plutopack-v1-salt", dklen=32), exact UTF-8 byte-wise filename sort
+order, deterministic packing, and four sub-commands with very specific
+stdout/stderr contracts. The HMAC must cover everything from offset
+zero through the trailer-offset bytes inclusive but NOT the HMAC
+itself. Five distinct error strings must be produced byte-for-byte
+on stderr in a specific verification order. Each part of the spec is
+independently easy to mis-implement: the wrong PBKDF2 parameters, the
+wrong HMAC coverage range, off-by-one on the 0.9 threshold, missing
+the rle1 short-circuit for uniform files, sorting names by codepoint
+in NFC instead of UTF-8 bytes, omitting the version-then-magic
+ordering, padding hex/octal incorrectly, or printing errors on stdout
+will each break multiple tests at once. The combination places the
+task firmly in the hard band.\
+"""
+
+solution_explanation = """\
+The reference solution installs a single Python script at
+/usr/local/bin/pbpack. Pack walks the input directory with os.walk
+(followlinks=False), filters to regular files, computes each path
+relative to the input root with forward slashes, sorts by name.encode
+("utf-8") ascending, then for each file picks the compression method
+in strict order: rle1 if every byte equals raw[0]; otherwise zlib
+level 9 if RawSize > 32 and len(zlib.compress(raw, 9)) < int
+(RawSize * 0.9); otherwise raw. It computes per-file zlib.crc32 and
+encodes a header plus a per-entry header plus the data section, then
+appends the 8-byte trailer offset, computes HMAC-SHA256 over all bytes
+written so far using PBKDF2-derived key, and emits the 32-byte HMAC
+and the 4-byte "PLE1" tag. Unpack/verify/list parse the archive in
+the verification order specified by the instruction, raising the
+exact error strings on stderr and exiting non-zero on the first
+failure. Unpack additionally rejects entries whose resolved path
+escapes the output directory.\
+"""
+
+verification_explanation = """\
+A pytest suite drives /usr/local/bin/pbpack as a subprocess, building
+fixtures in tmp_path and asserting on the resulting archives at the
+byte level. Tests check: --help mentions the program name; pack is
+deterministic across two invocations on different temp inputs; the
+12-byte header is exactly "PLUTOPK\\x01" plus a uint32 BE entry
+count; entries are sorted by UTF-8 byte order including a deliberate
+mix of upper- and lower-case names; the three compression methods
+are chosen exactly by the documented rules (random small file -> raw,
+highly compressible big file -> zlib9, all-bytes-equal file -> rle1
+with 1 byte stored); CRC32 in the entry header equals zlib.crc32 of
+the raw bytes; pack -> unpack round-trips both content and 12-bit
+mode (0o600, 0o644, 0o755); list output starts with the documented
+header, has tab-separated columns, four-digit zero-padded octal
+modes and 8-digit lowercase hex CRCs; verify prints "OK" with exit 0;
+verify reports "ERROR: missing trailer" on a truncated file,
+"ERROR: bad magic" on corrupted magic, "ERROR: unsupported version"
+on a bumped version byte, "ERROR: hmac mismatch" with the wrong key
+or with tampered data, and "ERROR: crc mismatch: <name>" when the
+stored CRC has been mutated and the HMAC patched to still validate.
+tests/test.sh writes 1 to /logs/verifier/reward.txt iff every test
+passes, otherwise 0.\
+"""
+
+expert_time_estimate_hours = 5.0
+
+max_agent_timeout_sec = 3600
+max_test_timeout_sec = 300
+
+[instruction]
+file = "instruction.md"

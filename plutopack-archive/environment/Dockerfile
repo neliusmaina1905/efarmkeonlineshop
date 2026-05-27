@@ -9,7 +9,6 @@ RUN apt-get update \
         bash \
         ca-certificates \
         coreutils \
-        gzip \
         sudo \
  && rm -rf /var/lib/apt/lists/*
 
