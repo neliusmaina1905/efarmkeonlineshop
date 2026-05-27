@@ -14,4 +14,6 @@ There is one more callback edge case in the same area. When a callback fully pay
 
 Also make the retry safe. A failed full-payment inventory pass should not leave some earlier cart items permanently deducted while later ones failed. If the callback cannot finish the whole cart, any stock it already took for that same callback should be put back before the order is left for manual review. Leaving a half-deducted cart behind makes the next callback/retry over-count the inventory change.
 
+There is also a retry case that matters after staff correct stock manually. If Safaricom sends the same successful receipt again for an order that is already paid but still in manual review because inventory failed earlier, the callback should retry the stock step without adding the payment a second time. Once inventory succeeds, the order can leave review as paid. If inventory was already deducted for that receipt, the duplicate callback should remain a no-op.
+
 Do not break the regular catalog deposit behavior. With the same numbers on a catalog order, the order should still become `partial`. Full payments that do deduct stock successfully should still mark inventory as deducted.
