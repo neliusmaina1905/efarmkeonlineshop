@@ -1,18 +1,13 @@
-## Problem
+Auction checkout is supposed to be stricter than the normal marketplace checkout. A catalog buyer can pay a deposit through M-Pesa and leave the order in `partial`, but an auction buyer should not get that same treatment. Auction orders need the full amount before they are accepted.
 
-M-Pesa callbacks currently classify partial payments correctly for catalog orders, but auction orders must follow a stricter rule: an auction order is only valid after the full amount is paid.
+Right now, a successful M-Pesa callback for an auction order can still leave the order looking like an ordinary catalog deposit when the amount paid is below the total.
 
-When a successful M-Pesa callback is received for an auction order and the paid amount is less than the order total, the order should be sent to manual review instead of being treated as a normal catalog deposit.
+Please fix the payment callback flow so this case is handled correctly:
 
-## Expected behavior
+- auction order total: `10000`
+- amount already paid before the callback: `0`
+- successful callback amount: `5000`
 
-For an auction order with a total of `10000`, an existing paid amount of `0`, and a successful callback amount of `5000`:
+After that callback, the order should show `paid` as `5000`, `balance` as `5000`, and `status` as `needs_review`. It should also keep a short reason saying the auction payment needs full payment or manual review. Since the auction order is not fully paid, inventory should not be deducted.
 
-- the order balance should become `5000`
-- the order status should become `needs_review`
-- the order should include a failure/review reason explaining that auction orders require full payment or manual review
-- inventory should not be deducted
-
-Catalog orders should continue to allow partial M-Pesa deposits. For the same amounts on a catalog order, the status should still become `partial`.
-
-The relevant flow is the order data used by checkout/admin order creation and the successful callback handling in `pages/api/pay/mpesa/callback.js`.
+Do not break the regular catalog deposit behavior. With the same numbers on a catalog order, the order should still become `partial`.

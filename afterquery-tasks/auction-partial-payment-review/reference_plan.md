@@ -1,16 +1,5 @@
-## Root cause
+I traced this from the checkout payload into the M-Pesa callback. The checkout/admin order code sends whether the order is for the catalog or an auction, and the callback already has a branch that treats auctions differently. The catch is that the order document does not actually keep that value, so by the time the callback reads the order it falls back to the catalog path.
 
-The callback code already branches on the order type and intends to send partial auction payments to `needs_review`. However, the order type supplied by checkout/admin order creation is not persisted on `Order` documents because the model does not define that field. Mongoose strict mode drops the value, so the callback falls back to `catalog` and marks partial auction payments as `partial`.
+The intended fix is small: make sure the order record remembers whether it is a catalog or auction order. Once that survives the normal create/find flow, the existing callback rule can tell that a partial auction payment belongs in manual review.
 
-## Intended fix
-
-Persist the order source/type on `Order` documents with the existing catalog/auction values so callback processing can distinguish auction orders from catalog orders. The callback behavior itself can remain the same once the order type survives document creation and lookup.
-
-## Test plan
-
-Add focused Jest coverage for the M-Pesa callback:
-
-- a successful partial callback for an auction order should update the order to `needs_review`, set a review reason, update the balance, and avoid inventory deduction
-- a successful partial callback for a catalog order should continue to update the order to `partial`
-
-The test uses the actual `Order` model document behavior and mocks database connection, order lookup, and product inventory updates. This exposes the schema/API mismatch at the base commit while keeping the test deterministic and independent of external M-Pesa or MongoDB services.
+The tests exercise the callback without calling Safaricom or MongoDB. They create real `Order` model instances, mock the lookup, and mock product inventory updates. Two cases should fail at the base commit: a new partial auction payment and a second partial payment that still leaves the auction order underpaid. The other cases are guardrails: catalog deposits still work, full auction payments still deduct stock, duplicate receipt callbacks remain idempotent, and failed callbacks do not touch inventory.
