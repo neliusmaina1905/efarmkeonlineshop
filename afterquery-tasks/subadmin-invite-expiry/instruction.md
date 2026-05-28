@@ -1,13 +1,14 @@
-An admin can invite someone to become a sub-admin. That link is meant to be temporary; after about a week, the token should no longer open the registration form or create an account.
+The sub-admin onboarding screen has a security hole around invitation age.
 
-I found that the cutoff is not surviving a round trip through the database. If an invite is created, the app can later read the token back without any usable expiry on it. That makes an old registration link behave like it is still fresh.
+Repro I used:
 
-Please make the invite record keep the lifecycle dates it already uses:
+1. An admin sends a sub-admin invite.
+2. The recipient ignores the link for more than a week.
+3. The recipient opens the old link and can still reach the registration flow.
+4. Submitting the form can still create the account.
 
-- a newly generated invite should remember its expiration time
-- an invite older than the allowed window should be rejected when the registration page checks the token
-- the same expired token should also be rejected when the signup form is submitted
-- an unused invite that is still fresh should keep working
-- a token that has already been used should still be blocked as used
+That should not happen. These invite URLs are meant to be short-lived. Once the stored invite is past its deadline, both parts of the registration flow should treat the token as expired: the page-load check and the final signup request.
 
-Also keep the timestamp for when a successful registration consumes an invite. This is useful audit information and should still be present after the invite is saved.
+Please fix the stored invite data so the existing expiration checks have the information they need after the invite has been saved and loaded again. A brand-new invite should still work, and a token that has already been spent should still be rejected as already used.
+
+One more small audit detail: after a token is successfully used, the invite record should keep the time it was consumed.
