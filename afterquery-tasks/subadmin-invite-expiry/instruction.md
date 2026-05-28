@@ -9,6 +9,8 @@ Repro I used:
 
 That should not happen. These invite URLs are meant to be short-lived. Once the stored invite is past its deadline, both parts of the registration flow should treat the token as expired: the page-load check and the final signup request.
 
-Please fix the stored invite data so the existing expiration checks have the information they need after the invite has been saved and loaded again. A brand-new invite should still work, and a token that has already been spent should still be rejected as already used.
+Please fix the stored invite data so new invites keep the deadline after they have been saved and loaded again. Also handle older invite records that were created before the deadline was stored. If one of those older records is already more than a week old, do not let it become a permanent invite just because the explicit deadline is missing.
+
+A brand-new invite should still work, and a token that has already been spent should still be rejected as already used.
 
 One more small audit detail: after a token is successfully used, the invite record should keep the time it was consumed.

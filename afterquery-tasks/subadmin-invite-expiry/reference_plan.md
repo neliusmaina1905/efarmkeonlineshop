@@ -4,10 +4,12 @@ The invite and registration routes are mostly fine. The invite route creates a d
 
 `SubadminInvite` only has fields for the email, token, role, and used flag. Mongoose drops anything else. That means `expiresAt` is lost on create, and `usedAt` is also lost when a successful signup marks the invite consumed.
 
+There is a legacy-data wrinkle too. Records that were created before the schema started storing an explicit deadline will still exist without `expiresAt`. Those should not become non-expiring links. The registration check should fall back to the invite creation time and the same one-week window when the explicit deadline is absent.
+
 Reference fix:
 
-Add the two lifecycle dates to the invite schema. No route rewrite is needed for the main expiry behavior because the route checks are already there.
+Add the two lifecycle dates to the invite schema. Then make the registration expiry check use an effective deadline: the stored `expiresAt` when present, or `createdAt + seven days` for older invite records.
 
 Test notes:
 
-The test file uses a fake in-memory collection, but it still creates real `SubadminInvite` documents before saving snapshots. That keeps the strict-schema behavior visible without needing MongoDB. The failing tests cover saved invite deadlines, stale-token rejection through GET and POST, and the consumed timestamp after signup. The passing tests make sure new links, spent links, account creation, and bad invite email handling keep their current behavior.
+The test file uses a fake in-memory collection, but it still creates real `SubadminInvite` documents before saving snapshots. That keeps the strict-schema behavior visible without needing MongoDB. The failing tests cover saved invite deadlines, stale-token rejection through GET and POST, legacy stale tokens that only have `createdAt`, and the consumed timestamp after signup. The passing tests make sure new links, spent links, account creation, and bad invite email handling keep their current behavior.
