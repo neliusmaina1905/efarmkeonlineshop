@@ -18,7 +18,7 @@ index 195ee4c..8bb8ba3 100644
    { timestamps: true }
  )
 diff --git a/pages/api/subadmins/register.js b/pages/api/subadmins/register.js
-index 8ccdbe1..e772b1d 100644
+index 8ccdbe1..faba51c 100644
 --- a/pages/api/subadmins/register.js
 +++ b/pages/api/subadmins/register.js
 @@ -4,6 +4,20 @@ import SubadminInvite from '../../../models/SubadminInvite'
@@ -60,6 +60,42 @@ index 8ccdbe1..e772b1d 100644
          return res.status(410).json({ error: 'Invite has expired' })
        }
  
+@@ -71,12 +85,22 @@ export default async function handler(req, res) {
+           .json({ error: 'An account with this email already exists' })
+       }
+ 
++      const claimedInvite = await SubadminInvite.findOneAndUpdate(
++        { token, used: { $ne: true } },
++        { $set: { used: true, usedAt: new Date() } },
++        { new: true }
++      )
++
++      if (!claimedInvite) {
++        return res.status(410).json({ error: 'Invite already used' })
++      }
++
+       const hash = await bcrypt.hash(password, 10)
+ 
+       // Build a user payload that adapts to your schema
+       const payload = {
+-        name: name || invite.email.split('@')[0],
+-        email: invite.email,
++        name: name || claimedInvite.email.split('@')[0],
++        email: claimedInvite.email,
+         role: 'subadmin',
+       }
+ 
+@@ -97,10 +121,6 @@ export default async function handler(req, res) {
+ 
+       const user = await User.create(payload)
+ 
+-      invite.used = true
+-      invite.usedAt = new Date()
+-      await invite.save()
+-
+       return res.status(201).json({
+         ok: true,
+         userId: user._id.toString(),
 __SOLUTION__
 
 git apply --verbose /tmp/solution.patch

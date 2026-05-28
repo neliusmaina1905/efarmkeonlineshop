@@ -13,4 +13,6 @@ Please fix the stored invite data so new invites keep the deadline after they ha
 
 A brand-new invite should still work, and a token that has already been spent should still be rejected as already used.
 
+There is also a double-submit case to close. If the registration form is submitted twice for the same valid token, only one request should be able to consume the invite and create a sub-admin account. The other request should see the token as already used.
+
 One more small audit detail: after a token is successfully used, the invite record should keep the time it was consumed.
