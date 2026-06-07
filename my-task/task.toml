@@ -1,19 +1,11 @@
 schema_version = "1.0"
-
 instance_id = "instance_benjamin-korir__efarmerke-0a76697--auction-reservation-release-ownership-v4"
 repo = "efarmerke"
 base_commit = "0a7669782db8b5cf393a408e4b550c7cfc254549"
 
 [task]
 title = "Auction reservation ownership bug"
-summary = """
-POST /api/products/reserve creates a timed hold via reservedUntil but stores no holder
-ownership, and POST /api/products/release clears any active hold given only the product
-id. Any caller who knows an auction product id can release another buyer's reservation.
-Reserve must issue and persist an opaque reservation token, and release must require and
-verify that token (accepting the legacy `token` alias), while preserving all existing
-reserve/release behavior.
-"""
+summary = "POST /api/products/reserve creates a timed hold via reservedUntil but stores no holder ownership, and POST /api/products/release clears any active hold given only the product id, so any caller who knows an auction product id can release another buyer reservation. Reserve must issue and persist an opaque reservation token, and release must require and verify that token (accepting the legacy token alias), while preserving all existing reserve and release behavior."
 difficulty = "medium"
 tags = ["nextjs", "api", "mongoose", "auth", "concurrency", "backward-compat"]
 
