@@ -1,21 +1,28 @@
 #!/bin/bash
-# Runs the selected Jest test file inside the repo (/app) and emits the raw Jest
-# JSON report to stdout. Human-readable Jest output is sent to a side log so stdout
-# stays pure JSON for the parser.
-set -uo pipefail
+set -e
 
-cd /app
+run_all_tests() {
+  echo "Running all tests..."
+  cd /app
+  npx jest --verbose --silent --maxWorkers=1 --forceExit 2>&1 || true
+}
 
-TEST_FILE="${1:-__tests__/auctionReservationOwnership.test.js}"
-REPORT="$(mktemp /tmp/jest_report.XXXXXX.json)"
+run_selected_tests() {
+  local test_files=("$@")
+  echo "Running selected tests: ${test_files[@]}"
+  cd /app
+  npx jest --verbose --silent --maxWorkers=1 --forceExit "${test_files[@]}" 2>&1 || true
+}
 
-# --runInBand keeps everything in one process (deterministic, no DB needed because the
-# test mocks lib/mongodb and models/Product). We never fail the script here so the
-# parser always runs on whatever Jest produced.
-npx jest "$TEST_FILE" --runInBand --json --outputFile="$REPORT" \
-  >/tmp/jest_human.log 2>&1 || true
+if [ $# -eq 0 ]; then
+  run_all_tests
+  exit $?
+fi
 
-# Surface the human log on stderr for debugging without polluting stdout JSON.
-cat /tmp/jest_human.log >&2 || true
+if [[ "$1" == *","* ]]; then
+  IFS=',' read -r -a TEST_FILES <<< "$1"
+else
+  TEST_FILES=("$@")
+fi
 
-cat "$REPORT"
+run_selected_tests "${TEST_FILES[@]}"

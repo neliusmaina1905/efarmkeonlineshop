@@ -1,67 +1,74 @@
 #!/usr/bin/env python3
-"""Parse a Jest --json report into a normalized {test_name: STATUS} mapping.
-
-Reads the Jest JSON report from a file path (first CLI arg) or from stdin, and prints
-a JSON object on stdout mapping each test to one of: PASSED, FAILED, SKIPPED.
-
-Both the leaf test title (e.g. "reserve returns a reservation token to the holder")
-and the full name (e.g. "Auction reservation ownership reserve returns ...") are
-emitted as keys so the harness can match on either convention. The names here are the
-ones referenced by fail_to_pass / pass_to_pass in config.json.
-"""
 import json
+import re
 import sys
 
-STATUS_MAP = {
-    "passed": "PASSED",
-    "failed": "FAILED",
-    "pending": "SKIPPED",
-    "skipped": "SKIPPED",
-    "todo": "SKIPPED",
-    "disabled": "SKIPPED",
-}
+TEST_LINE = re.compile(r"^(\s+)(✓|✕|○)\s+(.+?)(?:\s+\(\d+\s*ms\))?\s*$")
+DESC_LINE = re.compile(r"^(\s+)(\S[^\n]*?)\s*$")
+FILE_LINE = re.compile(r"^(PASS|FAIL)\s+(\S+\.(?:ts|tsx|js|jsx))(?:\s|$)")
 
 
-def load_report(raw):
-    raw = raw.strip()
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        # In case anything leaked before the JSON object, retry from the first brace.
-        start = raw.find("{")
-        if start == -1:
-            return None
-        try:
-            return json.loads(raw[start:])
-        except json.JSONDecodeError:
-            return None
+def parse(stdout: str, stderr: str) -> dict:
+    tests = []
+    desc_stack = []
+    indent_stack = []
+    current_file = None
 
+    text = (stdout or "") + "\n" + (stderr or "")
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line:
+            continue
 
-def main():
-    if len(sys.argv) > 1:
-        with open(sys.argv[1], "r", encoding="utf-8") as fh:
-            raw = fh.read()
-    else:
-        raw = sys.stdin.read()
+        fm = FILE_LINE.match(line)
+        if fm:
+            current_file = fm.group(2).split("/")[-1]
+            desc_stack = []
+            indent_stack = []
+            continue
 
-    report = load_report(raw)
-    results = {}
+        tm = TEST_LINE.match(line)
+        if tm:
+            indent = len(tm.group(1))
+            sym = tm.group(2)
+            name = tm.group(3).strip()
+            while indent_stack and indent_stack[-1] >= indent:
+                indent_stack.pop()
+                desc_stack.pop()
+            fq_name = " > ".join(desc_stack + [name]) if desc_stack else name
+            if current_file:
+                fq_name = f"{current_file}::{fq_name}"
+            status = {"✓": "PASSED", "✕": "FAILED", "○": "SKIPPED"}[sym]
+            tests.append({"name": fq_name, "status": status})
+            continue
 
-    if report:
-        for suite in report.get("testResults", []):
-            for case in suite.get("assertionResults", []):
-                status = STATUS_MAP.get(case.get("status", ""), "FAILED")
-                title = case.get("title")
-                full = case.get("fullName")
-                if title:
-                    results[title] = status
-                if full and full != title:
-                    results[full] = status
+        dm = DESC_LINE.match(line)
+        if dm:
+            indent = len(dm.group(1))
+            label = dm.group(2).strip()
+            if any(
+                label.startswith(s)
+                for s in (
+                    "at ", "●", "---", "===",
+                    "Expected:", "Received:",
+                    "Test Suites:", "Tests:", "Snapshots:", "Time:", "Ran all",
+                )
+            ):
+                continue
+            while indent_stack and indent_stack[-1] >= indent:
+                indent_stack.pop()
+                desc_stack.pop()
+            desc_stack.append(label)
+            indent_stack.append(indent)
+            continue
 
-    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return {"tests": tests}
 
 
 if __name__ == "__main__":
-    main()
+    with open(sys.argv[1]) as f:
+        stdout = f.read()
+    with open(sys.argv[2]) as f:
+        stderr = f.read()
+    with open(sys.argv[3], "w") as out:
+        json.dump(parse(stdout, stderr), out, indent=2)
