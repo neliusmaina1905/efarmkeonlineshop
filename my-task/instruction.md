@@ -29,15 +29,11 @@ Reservations must be owned. Stated purely in terms of what an API client can obs
 - A successful reserve must hand the caller back proof of ownership: an opaque,
   unpredictable `reservationToken` in the response body. The hold the server keeps must
   remember that proof so it can be checked when the hold is later cancelled.
-- Release must demand that proof before it will cancel anything. Current clients send it
-  in the request body as `reservationToken`. Note, however, that this endpoint has an
-  installed base of older clients that submit the exact same proof under the legacy field
-  name `token`, and the fix must not break them — both spellings of the field have to go
-  on being honored as carrying the buyer's proof. A release that carries no genuinely
-  usable proof must be refused and must leave the hold untouched; treat an absent value
-  and an empty or whitespace-only value alike, since neither is real proof, and reject it
-  the way this handler already rejects a missing/invalid product id — with a `400` —
-  rather than with an auth-style status.
+- Release must demand that proof before it will cancel anything; a request that carries
+  no genuinely usable proof must be refused and must leave the hold untouched. Treat an
+  absent value and an empty or whitespace-only value alike, since neither is real proof,
+  and reject it the way this handler already rejects a missing/invalid product id — with
+  a `400` — rather than with an auth-style status.
 - Proof that does not match the hold's owner must be rejected, and must leave the hold
   exactly as it was. This is the entire point of the change: a stranger's request can
   never free another buyer's goat.
@@ -60,6 +56,10 @@ every one of them working exactly as before:
 - Release stays safe and idempotent whenever there is nothing legitimate to cancel: an
   already-sold goat is never freed, and asking to release a goat that is not currently
   holding a live reservation simply reports that nothing happened.
+- Backward compatibility extends to the request body, not only to responses. Reserve
+  hands the proof back to the caller under a particular field name, but integrations that
+  predate that naming still send the cancellation proof under its earlier key, `token`;
+  those requests must keep being accepted unchanged.
 
 ## Notes
 
