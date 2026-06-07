@@ -4,10 +4,10 @@ author_email = "kchepsoo@gmail.com"
 difficulty = "medium"
 category = "debugging"
 tags = ["debugging", "auction", "reservation", "ownership", "nextjs", "mongoose", "swe-bench-pro"]
-human_solve_time = ""
+human_solve_time = "1h"
 requires_internet = false
-repo_type = ""
-task_type = ""
+repo_type = "nextjs"
+task_type = "bug_fix"
 verifier_runtime_sec = 0
 
 [verifier]

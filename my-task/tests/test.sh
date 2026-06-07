@@ -29,8 +29,38 @@ if patch and not patch.startswith('<PASTE'):
 " > "$TEST_PATCH_FILE" 2>/dev/null || true
 
 if [ -s "$TEST_PATCH_FILE" ]; then
-    echo "Applying test_patch from config.json"
-    git apply --verbose "$TEST_PATCH_FILE" || { echo "ERROR: test_patch apply failed"; rm -f "$TEST_PATCH_FILE"; exit 1; }
+    echo "Restoring gold test files and applying test_patch from config.json"
+
+    # Verifier integrity: force every path the test_patch touches back to the
+    # gold/base state BEFORE applying, so an agent-authored or pre-created copy of a
+    # test file can never be graded in place of the gold tests.
+    TARGET_FILES=$(python3 -c "
+import re, sys
+paths = set()
+with open('$TEST_PATCH_FILE', encoding='utf-8', errors='replace') as fh:
+    for line in fh:
+        m = re.match(r'^\+\+\+ b/(.+?)\s*\$', line)
+        if m and m.group(1) != '/dev/null':
+            paths.add(m.group(1))
+        m = re.match(r'^diff --git a/(.+?) b/(.+?)\s*\$', line)
+        if m:
+            paths.add(m.group(2))
+for p in sorted(paths):
+    print(p)
+" 2>/dev/null || echo "")
+
+    if [ -n "$TARGET_FILES" ]; then
+        while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            # Tracked file modified by the agent -> restore to base; untracked file
+            # created by the agent -> remove it. Together these guarantee the gold
+            # version is the one that gets written by git apply below.
+            git checkout -- "$f" 2>/dev/null || true
+            git clean -fdq -- "$f" 2>/dev/null || true
+        done <<< "$TARGET_FILES"
+    fi
+
+    git apply --whitespace=nowarn --verbose "$TEST_PATCH_FILE" || { echo "ERROR: test_patch apply failed"; rm -f "$TEST_PATCH_FILE"; exit 1; }
 fi
 rm -f "$TEST_PATCH_FILE"
 
