@@ -1,78 +1,67 @@
-# Auction reservation ownership bug
+# Bug report: auction buyers are losing reservations they paid attention to
 
-## Context
+## Summary
 
-`efarmerke` is a Next.js marketplace for buying and selling goats. Auction goats can
-be placed on a short, timed hold ("reservation") by a buyer while they complete
-checkout. Two API routes implement this flow:
+On the auction side of the marketplace a buyer can place a short, timed hold on a
+goat while they finish checkout, and can cancel that hold to put the goat back up for
+grabs. We are getting complaints that buyers lose holds they never released: a goat a
+buyer has reserved suddenly goes free and is taken by somebody else, well before the
+first buyer's window runs out.
 
-- `POST /api/products/reserve` — places a timed hold on an auction product by setting
-  `reservedUntil` to a fixed window in the future.
-- `POST /api/products/release` — clears an active hold so the product becomes
-  reservable again.
+## Endpoints involved
 
-## The bug
+- `POST /api/products/reserve` — places the hold.
+- `POST /api/products/release` — cancels a hold.
 
-At the current commit, a reservation has **no concept of ownership**.
+## What is going wrong
 
-- `reserve` creates the hold but never returns anything that identifies the buyer who
-  placed it, and it never persists any ownership marker alongside the hold.
-- `release` only requires the product `id`. It will clear *any* active hold for that
-  product.
+Today the two endpoints treat a hold as anonymous. Reserve records *that* a hold
+exists and *when* it expires, but nothing ties the hold to the buyer who created it.
+Release then acts on a product by its id alone. So anyone who can discover an auction
+product's id can cancel a hold they did not place — and immediately grab the goat for
+themselves. Holds have to belong to the buyer who created them, and only that buyer may
+cancel one.
 
-This means **any caller who knows an auction product id can release (steal) another
-buyer's reservation**, then immediately reserve it themselves. Reservations must be
-owned by the buyer who created them.
+## Required behavior after the fix
 
-## Required behavior
+Reservations must be owned. Stated purely in terms of what an API client can observe:
 
-Fix the reserve/release flow so that holds are owned by the buyer who created them.
+- A successful reserve must hand the caller back proof of ownership: an opaque,
+  unpredictable `reservationToken` in the response body. The hold the server keeps must
+  remember that proof so it can be checked when the hold is later cancelled.
+- Release must demand that proof before it will cancel anything. The caller sends it as
+  `reservationToken`. Some existing clients already send the same value under the older
+  name `token`, and that spelling must keep working. A release that arrives without a
+  usable proof must be refused — in the same way, and with the same kind of response,
+  that this handler already refuses a request that is missing a valid product id — and
+  it must leave the hold untouched.
+- Proof that does not match the hold's owner must be rejected, and must leave the hold
+  exactly as it was. This is the entire point of the change: a stranger's request can
+  never free another buyer's goat.
+- Only a caller presenting the matching proof may cancel the hold. When they do, the
+  hold and the ownership proof tied to it are both retired together.
 
-### Reserve (`POST /api/products/reserve`)
+## Behavior that must not regress
 
-1. On a successful reservation, the response **must include an opaque reservation
-   token** that identifies the holder.
-2. The token **must be persisted on the product** together with the active hold (so a
-   later release can verify ownership).
-3. The token must be unguessable (generate it with a cryptographically strong random
-   source).
-4. All existing reserve rules must remain intact:
-   - Accept both `id` and the `productId` alias in the request body.
-   - Reject a non-numeric `expiresIn` / `expiresInSeconds` with `400`.
-   - Reject catalog (non-auction) products with `403`.
-   - Reject auction products that are not reserve-enabled with `403`.
-   - An **active, unexpired** hold must **not** be replaced or re-tokenized by a new
-     reserve call — it must still return `409` ("currently reserved").
-   - An **expired** hold must be replaceable: a new reserve call issues a **fresh**
-     token and overwrites the stale one.
+The reservation flow already enforces rules that customers rely on. The fix must keep
+every one of them working exactly as before:
 
-### Release (`POST /api/products/release`)
+- Reserve still accepts the product under either `id` or `productId`.
+- Reserve still turns away non-auction (catalog) goats, and auction goats that are not
+  reserve-enabled.
+- A live hold is exclusive. While a buyer's unexpired hold stands, a second reserve
+  attempt must neither take it over nor mint a competing proof for it. Once a hold's
+  window has lapsed, however, the goat is available again and a brand-new reservation
+  stands entirely on its own — proof from the lapsed hold must never carry over to it.
+- Release stays safe and idempotent whenever there is nothing legitimate to cancel: an
+  already-sold goat is never freed, and asking to release a goat that is not currently
+  holding a live reservation simply reports that nothing happened.
 
-1. Release **must require a reservation token**.
-   - Accept the token under the field name `reservationToken`.
-   - Also accept it under the legacy alias `token` for backward compatibility.
-   - A missing or blank/whitespace-only token must be rejected with `400` and must
-     **not** clear the hold.
-2. A **wrong** token (under either field name) must **not** clear the hold — the other
-   buyer's reservation must remain intact.
-3. A **matching** token must clear the hold: both the `reservedUntil` window and the
-   stored ownership token must be cleared.
-4. Existing release semantics must remain intact:
-   - Releasing a product that is **not currently reserved** is an idempotent no-op
-     that returns `200` with `released: false`.
-   - A **sold** product must never be cleared, even when a matching token is supplied.
-5. After an expired hold is replaced by a new reservation, the **previous** token must
-   **not** be able to release the new hold.
+## Notes
 
-## Scope
-
-You will need to reason across three files that work together:
-
-- `models/Product.js` — persistence of the ownership marker.
-- `pages/api/products/reserve.js` — issuing and storing the token atomically.
-- `pages/api/products/release.js` — requiring and verifying the token atomically,
-  including the backward-compatible alias and the no-op/sold cases.
-
-Do not break any existing behavior. The atomic Mongo conditions matter: ownership must
-be enforced inside the `findOneAndUpdate` query so the check and the clear happen
-together.
+This is a security fix, so be deliberate about the relationship between the ownership
+check and the state change — a correct solution must not leave a gap in which the check
+appears to pass while the hold is actually claimed or cleared by someone else. The
+behavior you need to change lives in the product model and in the two API route
+handlers above; the existing reserve/release logic and its error responses are your
+guide for the conventions to follow.
