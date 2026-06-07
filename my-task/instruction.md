@@ -29,23 +29,15 @@ Reservations must be owned. Stated purely in terms of what an API client can obs
 - A successful reserve must hand the caller back proof of ownership: an opaque,
   unpredictable `reservationToken` in the response body. The hold the server keeps must
   remember that proof so it can be checked when the hold is later cancelled.
-- Release must demand that proof before it will cancel anything. It reads the proof from
-  the request body under **two accepted field names**, and must support **both**:
-  - `reservationToken` — the current field name, and
-  - `token` — a legacy field name that older clients still send.
-
-  These two field names are interchangeable: a request may carry the proof under either
-  one, and the endpoint must treat them identically. In particular, a *matching* value
-  supplied under the legacy `token` field must cancel the hold exactly as the same
-  matching value supplied under `reservationToken` would, and a *wrong* value under
-  either field must be rejected. (If a request somehow includes both, prefer
-  `reservationToken`.)
-
-  A release that arrives without a genuinely usable proof under either field name must be
-  refused and must leave the hold untouched. Treat an absent value, and an empty or
-  whitespace-only value, the same way: there is no proof, so reject it the way this
-  handler already rejects a missing/invalid product id — with a `400` — rather than with
-  an auth-style status.
+- Release must demand that proof before it will cancel anything. Current clients send it
+  in the request body as `reservationToken`. Note, however, that this endpoint has an
+  installed base of older clients that submit the exact same proof under the legacy field
+  name `token`, and the fix must not break them — both spellings of the field have to go
+  on being honored as carrying the buyer's proof. A release that carries no genuinely
+  usable proof must be refused and must leave the hold untouched; treat an absent value
+  and an empty or whitespace-only value alike, since neither is real proof, and reject it
+  the way this handler already rejects a missing/invalid product id — with a `400` —
+  rather than with an auth-style status.
 - Proof that does not match the hold's owner must be rejected, and must leave the hold
   exactly as it was. This is the entire point of the change: a stranger's request can
   never free another buyer's goat.
