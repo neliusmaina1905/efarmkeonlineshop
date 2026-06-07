@@ -32,14 +32,16 @@ Reservations must be owned. Stated purely in terms of what an API client can obs
 - Release must demand that proof before it will cancel anything. The caller sends it as
   `reservationToken`. Some existing clients already send the same value under the older
   name `token`, and that spelling must keep working. A release that arrives without a
-  usable proof must be refused — in the same way, and with the same kind of response,
-  that this handler already refuses a request that is missing a valid product id — and
-  it must leave the hold untouched.
+  genuinely usable proof must be refused and must leave the hold untouched. Treat an
+  absent value, and an empty or whitespace-only value, the same way: there is no proof,
+  so reject it the way this handler already rejects a missing/invalid product id — with
+  a `400` — rather than with an auth-style status.
 - Proof that does not match the hold's owner must be rejected, and must leave the hold
   exactly as it was. This is the entire point of the change: a stranger's request can
   never free another buyer's goat.
-- Only a caller presenting the matching proof may cancel the hold. When they do, the
-  hold and the ownership proof tied to it are both retired together.
+- Only a caller presenting the matching proof may cancel the hold. When they do, clear
+  the hold itself *and* wipe the stored ownership proof along with it, so that the exact
+  proof just used (or any older one) can never be replayed to cancel a future hold.
 
 ## Behavior that must not regress
 
