@@ -9,6 +9,8 @@ import stream from 'stream'
 
 const pipeline = promisify(stream.pipeline)
 
+const PAGE_BOTTOM = 770
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', ['GET'])
@@ -57,19 +59,6 @@ export default async function handler(req, res) {
       }
     })
 
-    // totals
-    const totals = rows.reduce(
-      (acc, r) => {
-        acc.goats += r.goats
-        acc.gross += r.gross
-        acc.county += r.county
-        acc.platform += r.platform
-        acc.farmerNet += r.farmerNet
-        return acc
-      },
-      { goats: 0, gross: 0, county: 0, platform: 0, farmerNet: 0 }
-    )
-
     // --- PDF generation ---
     const doc = new PDFDocument({
       size: 'A4',
@@ -82,8 +71,8 @@ export default async function handler(req, res) {
     )
     res.setHeader('Content-Type', 'application/pdf')
 
-    // stream PDF to response
-    await pipeline(doc, res)
+    // begin streaming the document to the response
+    const streamDone = pipeline(doc, res)
 
     // logos – adjust paths to your /public logos
     const efarmerLogo = path.join(process.cwd(), 'public', 'efarmer-logo.png')
@@ -138,7 +127,6 @@ export default async function handler(req, res) {
 
     doc.moveDown()
 
-    const tableTop = doc.y + 10
     const col = {
       idx: 55,
       name: 80,
@@ -152,28 +140,45 @@ export default async function handler(req, res) {
       farmer: 660,
     }
 
-    doc.fontSize(9).font('Helvetica-Bold')
-    doc.text('#', col.idx, tableTop)
-    doc.text('Name', col.name, tableTop)
-    doc.text('Phone', col.phone, tableTop)
-    doc.text('Constituency', col.consti, tableTop)
-    doc.text('Ward', col.ward, tableTop)
-    doc.text('Goats', col.goats, tableTop, { width: 40, align: 'right' })
-    doc.text('Gross', col.gross, tableTop, { width: 50, align: 'right' })
-    doc.text('County', col.county, tableTop, { width: 50, align: 'right' })
-    doc.text('Platform', col.platform, tableTop, { width: 55, align: 'right' })
-    doc.text('Farmer Net', col.farmer, tableTop, { width: 70, align: 'right' })
+    const drawHeaderRow = top => {
+      doc.fontSize(9).font('Helvetica-Bold')
+      doc.text('#', col.idx, top)
+      doc.text('Name', col.name, top)
+      doc.text('Phone', col.phone, top)
+      doc.text('Constituency', col.consti, top)
+      doc.text('Ward', col.ward, top)
+      doc.text('Goats', col.goats, top, { width: 40, align: 'right' })
+      doc.text('Gross', col.gross, top, { width: 50, align: 'right' })
+      doc.text('County', col.county, top, { width: 50, align: 'right' })
+      doc.text('Platform', col.platform, top, { width: 55, align: 'right' })
+      doc.text('Farmer Net', col.farmer, top, { width: 70, align: 'right' })
+    }
+
+    const tableTop = doc.y + 10
+    drawHeaderRow(tableTop)
 
     let y = tableTop + 16
     doc.font('Helvetica')
 
     const format = n => (n || 0).toLocaleString('en-KE')
 
-    rows.forEach(r => {
-      if (y > 770) {
+    // running totals accumulated as each farmer row is written out
+    const totals = { goats: 0, gross: 0, county: 0, platform: 0, farmerNet: 0 }
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]
+
+      if (y > PAGE_BOTTOM) {
+        // ran out of room: open a fresh page and re-draw the column headers,
+        // then move on to lay out the remaining farmers
         doc.addPage()
         y = 60
+        drawHeaderRow(y)
+        y += 16
+        doc.fontSize(9).font('Helvetica')
+        continue
       }
+
       doc.text(r.index, col.idx, y)
       doc.text(r.farmerName, col.name, y, { width: 120 })
       doc.text(r.phone, col.phone, y, { width: 90 })
@@ -182,46 +187,36 @@ export default async function handler(req, res) {
       doc.text(r.goats, col.goats, y, { width: 40, align: 'right' })
       doc.text(format(r.gross), col.gross, y, { width: 50, align: 'right' })
       doc.text(format(r.county), col.county, y, { width: 50, align: 'right' })
-      doc.text(format(r.platform), col.platform, y, {
-        width: 55,
-        align: 'right',
-      })
-      doc.text(format(r.farmerNet), col.farmer, y, {
-        width: 70,
-        align: 'right',
-      })
+      doc.text(format(r.platform), col.platform, y, { width: 55, align: 'right' })
+      doc.text(format(r.farmerNet), col.farmer, y, { width: 70, align: 'right' })
+
+      totals.goats += r.goats
+      totals.gross += r.gross
+      totals.county += r.county
+      totals.platform += r.platform
+      totals.farmerNet += r.farmerNet
+
       y += 16
-    })
+    }
 
     // totals row
-    if (y > 770) {
+    if (y > PAGE_BOTTOM) {
       doc.addPage()
       y = 60
     }
 
     doc.moveTo(50, y + 2).lineTo(545, y + 2).stroke()
 
-    doc.font('Helvetica-Bold')
+    doc.fontSize(9).font('Helvetica-Bold')
     doc.text('Totals', col.name, y + 6)
     doc.text(totals.goats, col.goats, y + 6, { width: 40, align: 'right' })
-    doc.text(format(totals.gross), col.gross, y + 6, {
-      width: 50,
-      align: 'right',
-    })
-    doc.text(format(totals.county), col.county, y + 6, {
-      width: 50,
-      align: 'right',
-    })
-    doc.text(format(totals.platform), col.platform, y + 6, {
-      width: 55,
-      align: 'right',
-    })
-    doc.text(format(totals.farmerNet), col.farmer, y + 6, {
-      width: 70,
-      align: 'right',
-    })
+    doc.text(format(totals.gross), col.gross, y + 6, { width: 50, align: 'right' })
+    doc.text(format(totals.county), col.county, y + 6, { width: 50, align: 'right' })
+    doc.text(format(totals.platform), col.platform, y + 6, { width: 55, align: 'right' })
+    doc.text(format(totals.farmerNet), col.farmer, y + 6, { width: 70, align: 'right' })
 
     doc.end()
+    await streamDone
   } catch (err) {
     console.error('farmer-payouts-pdf error', err)
     if (!res.headersSent) {
