@@ -1,40 +1,102 @@
 #!/usr/bin/env bash
-# Harness entrypoint. Applies the test patch, runs the language runner, parses
-# its output, checks that every fail_to_pass and pass_to_pass test passed, and
-# writes 1/0 to /logs/verifier/reward.txt.
-set -uo pipefail
+set -euo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$HERE/..")}"
-CONFIG="$HERE/config.json"
+LOG_DIR="/logs/verifier"
+mkdir -p "$LOG_DIR"
 
-mkdir -p /logs/verifier 2>/dev/null || true
-REWARD_FILE="${REWARD_FILE:-/logs/verifier/reward.txt}"
+STDOUT_LOG="$LOG_DIR/run-script-stdout.txt"
+STDERR_LOG="$LOG_DIR/run-script-stderr.txt"
+OUTPUT_JSON="$LOG_DIR/output.json"
+REWARD_FILE="$LOG_DIR/reward.txt"
 
-cd "$REPO_ROOT"
+echo 0 > "$REWARD_FILE"
 
-# Apply the test patch (adds the behavioral test file) if it isn't there yet.
-TEST_FILE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["selected_test_files_to_run"][0])' "$CONFIG")"
-if [ ! -f "$TEST_FILE" ]; then
-  python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["test_patch"])' "$CONFIG" | git apply -
-fi
+echo "Applying test_patch from config.json"
 
-# Run the language runner and capture stdout.
-RAW="$(bash "$HERE/run_script.sh" 2>/dev/null)"
+python3 - <<'PY'
+import json
+import subprocess
+from pathlib import Path
 
-# Parse into JSON records and decide pass/fail against the contract.
-echo "$RAW" | python3 "$HERE/parser.py" > /tmp/parsed_results.json
+config = json.loads(Path("/tests/config.json").read_text())
+patch = config.get("test_patch", "")
 
-PASS=$(python3 - "$CONFIG" /tmp/parsed_results.json <<'PY'
-import json, sys
-cfg = json.load(open(sys.argv[1]))
-results = {r["name"]: r["status"] for r in json.load(open(sys.argv[2]))}
-required = list(cfg.get("fail_to_pass", [])) + list(cfg.get("pass_to_pass", []))
-ok = all(results.get(name) == "passed" for name in required)
-print("1" if ok else "0")
-PY
+if not isinstance(patch, str) or not patch.strip():
+    print("ERROR: test_patch is empty or not a string")
+    raise SystemExit(1)
+
+check = subprocess.run(
+    ["git", "apply", "--check", "-"],
+    input=patch,
+    text=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
 )
 
-echo "$PASS" > "$REWARD_FILE"
-echo "reward=$PASS"
-[ "$PASS" = "1" ]
+if check.returncode != 0:
+    print(check.stdout)
+    print(check.stderr)
+    raise SystemExit(check.returncode)
+
+apply = subprocess.run(
+    ["git", "apply", "--whitespace=nowarn", "-"],
+    input=patch,
+    text=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+)
+
+if apply.returncode != 0:
+    print(apply.stdout)
+    print(apply.stderr)
+    raise SystemExit(apply.returncode)
+PY
+
+set +e
+bash /tests/run_script.sh tests/auction_farmer_payout_report.test.js >"$STDOUT_LOG" 2>"$STDERR_LOG"
+set -e
+
+cat "$STDOUT_LOG"
+cat "$STDERR_LOG" >&2
+
+python3 /tests/parser.py "$STDOUT_LOG" "$STDERR_LOG" "$OUTPUT_JSON"
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+
+config = json.loads(Path("/tests/config.json").read_text())
+raw = json.loads(Path("/logs/verifier/output.json").read_text())
+
+results = raw.get("tests", []) if isinstance(raw, dict) else raw
+
+required = list(config["fail_to_pass"]) + list(config["pass_to_pass"])
+status_by_name = {item.get("name"): item.get("status") for item in results}
+
+passed = [name for name in required if status_by_name.get(name) == "passed"]
+missing = [name for name in required if name not in status_by_name]
+failed = [
+    name for name in required
+    if name in status_by_name and status_by_name.get(name) != "passed"
+]
+
+print(f"Required tests: {len(required)}")
+print(f"Passed tests: {len(passed)}")
+print(f"Required tests that passed: {len(passed)}")
+
+if missing:
+    print("Missing tests:", missing)
+
+if failed:
+    print("Failed tests:", failed)
+
+reward = 1 if len(passed) == len(required) else 0
+Path("/logs/verifier/reward.txt").write_text(str(reward))
+
+if reward == 1:
+    print("RESULT: PASSED")
+else:
+    print("RESULT: FAILED")
+
+raise SystemExit(0 if reward == 1 else 1)
+PY

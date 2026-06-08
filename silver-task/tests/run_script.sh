@@ -1,9 +1,48 @@
-#!/usr/bin/env bash
-# Language test runner: execute the standalone behavioral harness with Node and
-# emit its raw stdout (PASS <name> / FAIL <name> lines) for the parser.
-set -uo pipefail
+#!/bin/bash
+set -e
 
-cd "${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo .)}"
+cd_repo() {
+  if [ -d /app/efarmerke ]; then
+    cd /app/efarmerke
+  elif [ -d /app ]; then
+    cd /app
+  else
+    cd "$(pwd)"
+  fi
+}
 
-node tests/auction_farmer_payout_report.test.js
-exit 0
+run_all_tests() {
+  echo "Running all tests..."
+  cd_repo
+  node tests/auction_farmer_payout_report.test.js 2>&1 || true
+}
+
+run_selected_tests() {
+  local test_files=("$@")
+  echo "Running selected tests: ${test_files[@]}"
+  cd_repo
+
+  local normalized=()
+  for file in "${test_files[@]}"; do
+    if [[ "$file" == /tests/* ]]; then
+      normalized+=("tests/${file#/tests/}")
+    else
+      normalized+=("$file")
+    fi
+  done
+
+  node "${normalized[@]}" 2>&1 || true
+}
+
+if [ $# -eq 0 ]; then
+  run_all_tests
+  exit $?
+fi
+
+if [[ "$1" == *,* ]]; then
+  IFS=',' read -r -a TEST_FILES <<< "$1"
+else
+  TEST_FILES=("$@")
+fi
+
+run_selected_tests "${TEST_FILES[@]}"
